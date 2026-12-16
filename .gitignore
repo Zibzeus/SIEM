@@ -24,3 +24,7 @@ docs-site/
 .DS_Store
 *.log
 *.tmp
+
+# Rust build artifacts
+rust/**/target/
+target/

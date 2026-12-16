@@ -1,6 +1,6 @@
 [Unit]
 Description=RastroSOC API & AI Advisor (Gunicorn)
-After=network.target clickhouse-server.service wazuh-dashboard.service
+After=network.target clickhouse-server.service
 
 [Service]
 Type=simple
@@ -8,7 +8,7 @@ User=root
 Group=wazuh
 WorkingDirectory=/opt/rastrosoc
 EnvironmentFile=-/etc/rastrosoc/rastro.env
-ExecStart=/usr/bin/gunicorn --workers 3 --bind 127.0.0.1:8090 --timeout 120 app:app
+ExecStart=/usr/bin/gunicorn --worker-class gthread --workers 3 --threads 16 --bind 127.0.0.1:8090 --timeout 120 app:app
 Restart=always
 RestartSec=3
 

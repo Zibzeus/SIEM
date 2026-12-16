@@ -40,6 +40,7 @@ from edr_ioa import (
     scan_behavioral_ioas,
     search_process_telemetry,
 )
+import rastro_auth
 from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
 from reports_engine import (
     evaluate_compliance_posture,
@@ -89,59 +90,26 @@ CONFIG_PATH = "/etc/rastrosoc/config.json"
 SKILLS_DIR = "/opt/rastrosoc/skills"
 AUDIT_LOCK = "/var/lib/rastrosoc/audit.lock"
 CH_URL = "http://127.0.0.1:8123/"
-OSD_AUTH_URL = "https://127.0.0.1:5601/api/v1/auth/authinfo"
-IDX_URL = "https://127.0.0.1:9200"
+INGESTOR_METRICS_URL = os.environ.get("RASTRO_INGESTOR_METRICS_URL", "http://127.0.0.1:9108/metrics")
 SYSTEM_SERVICE_USERS = {"kibanaserver", "kibanaro", "logstash", "readall", "snapshotrestore", "anomalyadmin"}
 PROTECTED_USERS = SYSTEM_SERVICE_USERS | {"admin"}
 VALID_RBAC_ROLES = {"containment_approver", "tier1_analyst", "executive_readonly"}
+_AUTH_INITIALIZED = False
 
 
-def _get_indexer_auth():
-    return (
-        os.environ.get("RASTRO_INDEXER_USER", "admin"),
-        os.environ.get("RASTRO_INDEXER_PASS", ""),
-    )
+def _ensure_native_auth(cfg=None):
+    global _AUTH_INITIALIZED
+    if not _AUTH_INITIALIZED or not os.path.exists(rastro_auth.AUTH_DB_PATH):
+        rastro_auth.ensure_auth_db(cfg or load_config(), os.environ.get("RASTRO_ADMIN_PASSWORD", ""))
+        _AUTH_INITIALIZED = True
 
 
 def _validate_password_strength(pw):
-    s = str(pw or "")
-    if len(s) < 8:
-        return False, "Password must be at least 8 characters"
-    if not any(c.isupper() for c in s):
-        return False, "Password must include at least one uppercase letter"
-    if not any(c.islower() for c in s):
-        return False, "Password must include at least one lowercase letter"
-    if not any(c.isdigit() for c in s):
-        return False, "Password must include at least one digit"
-    if not any(not c.isalnum() for c in s):
-        return False, "Password must include at least one symbol"
-    return True, ""
+    return rastro_auth.validate_password_strength(pw)
 
 
 def _parse_tenants_list(val, role="tier1_analyst"):
-    if isinstance(val, str):
-        items = [x.strip() for x in val.split(",") if x.strip()]
-    elif isinstance(val, list):
-        items = [str(x).strip() for x in val if str(x).strip()]
-    else:
-        items = []
-    if items:
-        return items
-    return ["*"] if role == "containment_approver" else ["rastro-hq"]
-
-
-def _parse_sec_api_error(res, default_msg="Failed to update user"):
-    reason = ""
-    try:
-        j = res.json() or {}
-        reason = str(j.get("reason") or j.get("message") or "").strip()
-    except Exception:
-        reason = str(getattr(res, "text", "") or "").strip()[:140]
-    if "weak password" in reason.lower():
-        return 400, "Password ditolak karena terlalu umum/lemah (Weak password). Hindari pola umum seperti 'P@ssw0rd' atau '1234'; gunakan kombinasi unik (contoh: Vrt#SOC84!)."
-    if 400 <= int(getattr(res, "status_code", 500)) < 500:
-        return res.status_code, f"{default_msg}: {reason or ('HTTP ' + str(res.status_code))}"
-    return 502, f"{default_msg}: HTTP {res.status_code} {reason[:140]}"
+    return rastro_auth._parse_tenants(val, role)
 
 app = Flask(__name__, template_folder="/opt/rastrosoc/templates")
 
@@ -461,42 +429,27 @@ def append_audit(event_type, actor, agent_name, action, target="", policy_decisi
             fcntl.flock(lf, fcntl.LOCK_UN)
 
 
-# ------------------------------------------------------------------ Auth
+# ------------------------------------------------------------------ Native Auth & TOTP 2FA
 def verify_user_request():
-    now = time.time()
-    cookie = request.cookies.get("security_authentication")
-    auth_hdr = request.headers.get("Authorization")
-
+    _ensure_native_auth()
+    cookie = request.cookies.get("rastro_session")
     if cookie:
-        ckey = "c:" + hashlib.sha256(cookie.encode()).hexdigest()
-        cached = _AUTH_CACHE.get(ckey)
-        if cached and cached[0] > now:
-            return cached[1]
-        try:
-            r = requests.get(OSD_AUTH_URL, cookies={"security_authentication": cookie}, verify=False, timeout=5)
-            if r.status_code == 200:
-                info = r.json()
-                user = info.get("user_name") or info.get("username") or "admin"
-                _AUTH_CACHE[ckey] = (now + 60, user)
-                return user
-        except Exception:
-            pass
+        uname = rastro_auth.validate_session(cookie)
+        if uname:
+            return uname
 
+    auth_hdr = request.headers.get("Authorization")
     if auth_hdr and auth_hdr.lower().startswith("basic "):
-        akey = "b:" + hashlib.sha256(auth_hdr.encode()).hexdigest()
-        cached = _AUTH_CACHE.get(akey)
-        if cached and cached[0] > now:
-            return cached[1]
+        import base64
         try:
-            r = requests.get(IDX_URL + "/_plugins/_security/authinfo", headers={"Authorization": auth_hdr}, verify=False, timeout=5)
-            if r.status_code == 200:
-                info = r.json()
-                user = info.get("user_name") or "admin"
-                _AUTH_CACHE[akey] = (now + 60, user)
-                return user
+            raw = base64.b64decode(auth_hdr[6:].strip()).decode("utf-8", errors="replace")
+            if ":" in raw:
+                u, p = raw.split(":", 1)
+                uname = rastro_auth.authenticate_basic(u.strip(), p)
+                if uname:
+                    return uname
         except Exception:
             pass
-
     return None
 
 
@@ -523,6 +476,128 @@ def require_auth(is_api=True):
             return fn(*args, **kwargs)
         return wrapper
     return decorator
+
+
+@app.route("/rastro-api/auth/login", methods=["POST"])
+@app.route("/auth/login", methods=["POST"])
+def native_login_endpoint():
+    cfg = load_config()
+    _ensure_native_auth(cfg)
+    body = request.get_json(silent=True) or {}
+    uname = str(body.get("username") or "").strip()
+    pw = str(body.get("password") or "")
+    totp_in = str(body.get("totp_code") or "").strip()
+    ip = (request.headers.get("X-Real-IP") or request.remote_addr or "unknown").split(",")[0].strip()
+    rl_key = f"{ip}:{uname.lower()}"
+
+    allowed, wait_sec = rastro_auth.check_rate_limit(rl_key)
+    if not allowed:
+        return jsonify({"ok": False, "error": f"Terlalu banyak percobaan login gagal. Coba lagi dalam {wait_sec} detik."}), 429
+
+    u = rastro_auth.get_user(uname, include_secrets=True)
+    if not u or not rastro_auth.verify_password(pw, u.get("pw_hash", "")):
+        fails, lock_s = rastro_auth.record_login_fail(rl_key)
+        append_audit("auth_login", uname or "unknown", "human", "login_failed", target=ip, policy_decision="DENY", details={"fails": fails})
+        msg = f"Akun terkunci sementara {lock_s}s." if lock_s else "Username atau password salah."
+        return jsonify({"ok": False, "error": msg}), 401
+
+    if u.get("totp_enabled") and u.get("totp_secret"):
+        if not totp_in:
+            return jsonify({"ok": False, "mfa_required": True, "username": u["username"]}), 200
+        if not rastro_auth.verify_totp(u["totp_secret"], totp_in, window=1):
+            rastro_auth.record_login_fail(rl_key)
+            append_audit("auth_login", u["username"], "human", "mfa_failed", target=ip, policy_decision="DENY")
+            return jsonify({"ok": False, "mfa_required": True, "error": "Kode TOTP 6-digit salah atau kadaluwarsa."}), 401
+
+    rastro_auth.clear_login_fail(rl_key)
+    tok = rastro_auth.create_session(u["username"], ip=ip, ua=request.headers.get("User-Agent", ""))
+    append_audit("auth_login", u["username"], "human", "login_success", target=ip, policy_decision="ALLOW", details={"totp": bool(u.get("totp_enabled"))})
+    resp = jsonify({
+        "ok": True,
+        "username": u["username"],
+        "role": u["role"],
+        "tenants": u["tenants"],
+        "totp_enabled": bool(u.get("totp_enabled")),
+    })
+    is_https = request.is_secure or (request.headers.get("X-Forwarded-Proto", "").lower() == "https")
+    resp.set_cookie("rastro_session", tok, max_age=86400, httponly=True, samesite="Lax", secure=is_https, path="/")
+    return resp
+
+
+@app.route("/rastro-api/auth/logout", methods=["POST"])
+@app.route("/api/v1/auth/logout", methods=["POST"])
+def native_logout_endpoint():
+    cookie = request.cookies.get("rastro_session")
+    if cookie:
+        rastro_auth.revoke_session(cookie)
+    resp = jsonify({"ok": True})
+    resp.delete_cookie("rastro_session", path="/")
+    return resp
+
+
+@app.route("/rastro-api/auth/me")
+@require_auth(is_api=True)
+def auth_me_endpoint():
+    cfg = load_config()
+    u = rastro_auth.get_user(request.rastro_user)
+    if not u:
+        return jsonify({"error": "User not found"}), 404
+    return jsonify({"ok": True, "user": u, "rbac": resolve_user_rbac(request.rastro_user, cfg)})
+
+
+@app.route("/rastro-api/auth/change-password", methods=["POST"])
+@require_auth(is_api=True)
+def auth_change_pw_endpoint():
+    body = request.get_json(silent=True) or {}
+    cur_pw = str(body.get("current_password") or "")
+    new_pw = str(body.get("new_password") or "")
+    u = rastro_auth.get_user(request.rastro_user, include_secrets=True)
+    if not u or not rastro_auth.verify_password(cur_pw, u.get("pw_hash", "")):
+        return jsonify({"error": "Password saat ini salah."}), 401
+    ok, res = rastro_auth.update_user(request.rastro_user, password=new_pw)
+    if not ok:
+        return jsonify({"error": res}), 400
+    append_audit("user_mgmt", request.rastro_user, "human", "change_own_password", target=request.rastro_user, policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
+@app.route("/rastro-api/auth/2fa/setup", methods=["POST"])
+@require_auth(is_api=True)
+def auth_2fa_setup():
+    sec = rastro_auth.generate_totp_secret()
+    rastro_auth.set_totp_pending(request.rastro_user, sec)
+    uri = rastro_auth.build_otpauth_uri(request.rastro_user, sec, issuer="RastroSOC")
+    qr_svg = rastro_auth.render_qr_svg(uri)
+    return jsonify({"ok": True, "secret": sec, "otpauth_uri": uri, "qr_svg": qr_svg})
+
+
+@app.route("/rastro-api/auth/2fa/enable", methods=["POST"])
+@require_auth(is_api=True)
+def auth_2fa_enable():
+    body = request.get_json(silent=True) or {}
+    code = str(body.get("code") or "").strip()
+    ok, msg = rastro_auth.enable_totp(request.rastro_user, code)
+    if not ok:
+        return jsonify({"error": msg}), 400
+    append_audit("user_mgmt", request.rastro_user, "human", "mfa_enable", target=request.rastro_user, policy_decision="ALLOW")
+    return jsonify({"ok": True, "totp_enabled": True})
+
+
+@app.route("/rastro-api/auth/2fa/disable", methods=["POST"])
+@require_auth(is_api=True)
+def auth_2fa_disable():
+    body = request.get_json(silent=True) or {}
+    pw = str(body.get("password") or "")
+    code = str(body.get("code") or "").strip()
+    u = rastro_auth.get_user(request.rastro_user, include_secrets=True)
+    if not u:
+        return jsonify({"error": "User not found"}), 404
+    verified = (pw and rastro_auth.verify_password(pw, u.get("pw_hash", ""))) or (code and rastro_auth.verify_totp(u.get("totp_secret", ""), code))
+    if not verified:
+        return jsonify({"error": "Masukkan password akun atau kode TOTP yang valid untuk menonaktifkan 2FA."}), 401
+    rastro_auth.disable_totp(request.rastro_user)
+    append_audit("user_mgmt", request.rastro_user, "human", "mfa_disable", target=request.rastro_user, policy_decision="ALLOW")
+    return jsonify({"ok": True, "totp_enabled": False})
 
 
 # ------------------------------------------------------------------ Search
@@ -1058,17 +1133,8 @@ def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="rastr
 
 
 def index_advisory_opensearch(adv):
-    idx_pass = os.environ.get("RASTRO_INDEXER_PASS", "")
-    if not idx_pass:
-        return
-    try:
-        idx_user = os.environ.get("RASTRO_INDEXER_USER", "admin")
-        idx_name = "rastro-ai-advisory-" + datetime.now(timezone.utc).strftime("%Y.%m")
-        doc = dict(adv)
-        doc["@timestamp"] = datetime.now(timezone.utc).isoformat()
-        requests.post(f"{IDX_URL}/{idx_name}/_doc", auth=(idx_user, idx_pass), json=doc, verify=False, timeout=5)
-    except Exception:
-        pass
+    # Legacy OpenSearch indexer replaced by ClickHouse rastrosoc.ai_advisories.
+    return None
 
 
 def gather_host_context(alert_row, cfg):
@@ -1355,9 +1421,17 @@ def health():
     cfg = load_config()
     budget = check_budget_status(cfg) if ch_ok else {}
     cur_user = verify_user_request()
+    ing_metrics = {}
+    try:
+        mr = requests.get(INGESTOR_METRICS_URL, timeout=0.4)
+        if mr.status_code == 200:
+            ing_metrics = mr.json()
+    except Exception:
+        pass
     return jsonify({
         "ok": True,
         "clickhouse": ch_ok,
+        "auth_mode": "native_sqlite_bcrypt",
         "alerts_count": alerts_count,
         "pending_approvals": pending_approvals,
         "open_cases": open_cases,
@@ -1366,6 +1440,7 @@ def health():
         "phase_mode": (cfg.get("policy") or {}).get("phase_mode", "phase2_pilot"),
         "safe_stop": bool((cfg.get("policy") or {}).get("safe_stop")),
         "budget": budget,
+        "ingestor_metrics": ing_metrics,
         "rbac": resolve_user_rbac(cur_user, cfg) if cur_user else None,
         "tenants": [{"id": t["id"], "name": t["name"]} for t in (cfg.get("tenants") or DEFAULT_TENANTS)],
     })
@@ -2955,50 +3030,13 @@ def rbac_endpoint():
 @require_auth(is_api=True)
 def users_endpoint():
     cfg = load_config()
+    _ensure_native_auth(cfg)
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
-    idx_user, idx_pass = _get_indexer_auth()
-    if not idx_pass:
-        return jsonify({"error": "Indexer admin credentials not configured (RASTRO_INDEXER_PASS)"}), 500
     rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
 
     if request.method == "GET":
-        try:
-            r = requests.get(f"{IDX_URL}/_plugins/_security/api/internalusers", auth=(idx_user, idx_pass), verify=False, timeout=6)
-            if r.status_code != 200:
-                return jsonify({"error": f"Security API error: HTTP {r.status_code}"}), 502
-            raw_users = r.json() or {}
-        except Exception as exc:
-            return jsonify({"error": f"Failed to fetch users: {exc}"}), 502
-
-        users = []
-        for uname, umeta in raw_users.items():
-            if uname.lower() in SYSTEM_SERVICE_USERS:
-                continue
-            r_rec = rbac.get(uname)
-            if r_rec:
-                role = r_rec.get("role", "tier1_analyst")
-                tenants = r_rec.get("tenants") or (["*"] if role == "containment_approver" else ["rastro-hq"])
-            elif uname == "admin":
-                role = "containment_approver"
-                tenants = ["*"]
-            else:
-                role = "tier1_analyst"
-                tenants = ["rastro-hq"]
-            attrs = (umeta or {}).get("attributes") or {}
-            users.append(
-                {
-                    "username": uname,
-                    "role": role,
-                    "tenants": tenants,
-                    "department": str((r_rec or {}).get("department") or attrs.get("department") or "SOC"),
-                    "description": str((r_rec or {}).get("description") or (umeta or {}).get("description") or ""),
-                    "is_system": uname == "admin",
-                    "can_delete": (uname.lower() not in PROTECTED_USERS) and (uname != request.rastro_user),
-                    "has_login": True,
-                }
-            )
-        users.sort(key=lambda x: (0 if x["username"] == "admin" else 1, x["username"].lower()))
+        users = rastro_auth.list_users(current_user=request.rastro_user)
         return jsonify(
             {
                 "ok": True,
@@ -3020,39 +3058,15 @@ def users_endpoint():
         return jsonify({"error": "Username must be 3-32 chars (letters, digits, ., _, -)"}), 400
     if uname.lower() in PROTECTED_USERS:
         return jsonify({"error": f"Username '{uname}' is reserved"}), 400
-    if role not in VALID_RBAC_ROLES:
-        return jsonify({"error": f"Invalid role: {role}"}), 400
-    pw_ok, pw_err = _validate_password_strength(password)
-    if not pw_ok:
-        return jsonify({"error": pw_err}), 400
 
-    try:
-        chk = requests.get(f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}", auth=(idx_user, idx_pass), verify=False, timeout=5)
-        if chk.status_code == 200:
-            return jsonify({"error": f"Username '{uname}' already exists"}), 409
-        sec_payload = {
-            "password": password,
-            "backend_roles": ["kibanauser", "readall"],
-            "attributes": {"department": department, "rastro_role": role},
-            "description": description or f"RastroSOC {role}",
-        }
-        res = requests.put(
-            f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
-            auth=(idx_user, idx_pass),
-            json=sec_payload,
-            verify=False,
-            timeout=6,
-        )
-        if res.status_code not in (200, 201):
-            code, msg = _parse_sec_api_error(res, "Failed to create login user")
-            return jsonify({"error": msg}), code
-    except Exception as exc:
-        return jsonify({"error": f"Security API error: {exc}"}), 502
+    ok, res = rastro_auth.create_user(uname, password, role, tenants, department, description)
+    if not ok:
+        code = 409 if "already exists" in str(res).lower() else 400
+        return jsonify({"error": res}), code
 
     rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description or f"RastroSOC {role}"}
     cfg["rbac"] = rbac
     save_config(cfg)
-    _AUTH_CACHE.clear()
     append_audit(
         "user_mgmt",
         request.rastro_user,
@@ -3062,13 +3076,14 @@ def users_endpoint():
         policy_decision="ALLOW",
         details={"role": role, "tenants": tenants, "department": department},
     )
-    return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department}), 201
+    return jsonify({"ok": True, **res}), 201
 
 
 @app.route("/rastro-api/users/<username>", methods=["PUT", "DELETE"])
 @require_auth(is_api=True)
 def user_detail_endpoint(username):
     cfg = load_config()
+    _ensure_native_auth(cfg)
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
     uname = str(username or "").strip()
@@ -3076,10 +3091,6 @@ def user_detail_endpoint(username):
         return jsonify({"error": "Invalid username"}), 400
     if uname.lower() in SYSTEM_SERVICE_USERS:
         return jsonify({"error": "System service account cannot be modified"}), 403
-
-    idx_user, idx_pass = _get_indexer_auth()
-    if not idx_pass:
-        return jsonify({"error": "Indexer admin credentials not configured (RASTRO_INDEXER_PASS)"}), 500
     rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
 
     if request.method == "DELETE":
@@ -3087,65 +3098,36 @@ def user_detail_endpoint(username):
             return jsonify({"error": "System user cannot be deleted"}), 403
         if uname == request.rastro_user:
             return jsonify({"error": "Cannot delete your own active account"}), 400
-        try:
-            res = requests.delete(
-                f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
-                auth=(idx_user, idx_pass),
-                verify=False,
-                timeout=6,
-            )
-            if res.status_code not in (200, 404):
-                return jsonify({"error": f"Failed to delete login user: HTTP {res.status_code}"}), 502
-        except Exception as exc:
-            return jsonify({"error": f"Security API error: {exc}"}), 502
-
+        deleted = rastro_auth.delete_user(uname)
+        if not deleted:
+            return jsonify({"error": f"User '{uname}' not found"}), 404
         rbac.pop(uname, None)
         cfg["rbac"] = rbac
         save_config(cfg)
-        _AUTH_CACHE.clear()
         append_audit("user_mgmt", request.rastro_user, "human", "delete_user", target=uname, policy_decision="ALLOW")
         return jsonify({"ok": True, "deleted": uname})
 
     body = request.get_json(silent=True) or {}
-    existing_rec = dict(rbac.get(uname) or {"role": "containment_approver" if uname == "admin" else "tier1_analyst", "tenants": ["*"] if uname == "admin" else ["rastro-hq"]})
-    role = str(body.get("role") or existing_rec.get("role") or "tier1_analyst").strip()
-    if role not in VALID_RBAC_ROLES:
-        return jsonify({"error": f"Invalid role: {role}"}), 400
-    tenants = _parse_tenants_list(body.get("tenants") if "tenants" in body else existing_rec.get("tenants"), role)
-    department = str(body.get("department") if "department" in body else existing_rec.get("department") or "SOC").strip() or "SOC"
-    description = str(body.get("description") if "description" in body else existing_rec.get("description") or "").strip()
     new_pw = str(body.get("password") or "")
+    reset_2fa = bool(body.get("reset_2fa", False))
+    if new_pw and uname == "admin":
+        return jsonify({"error": "Gunakan tab Change My Password untuk mengubah password akun admin yang sedang login."}), 400
 
-    if new_pw:
-        if uname == "admin":
-            return jsonify({"error": "Built-in admin password cannot be reset from this form"}), 400
-        pw_ok, pw_err = _validate_password_strength(new_pw)
-        if not pw_ok:
-            return jsonify({"error": pw_err}), 400
-        try:
-            sec_payload = {
-                "password": new_pw,
-                "backend_roles": ["kibanauser", "readall"],
-                "attributes": {"department": department, "rastro_role": role},
-                "description": description or f"RastroSOC {role}",
-            }
-            res = requests.put(
-                f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
-                auth=(idx_user, idx_pass),
-                json=sec_payload,
-                verify=False,
-                timeout=6,
-            )
-            if res.status_code not in (200, 201):
-                code, msg = _parse_sec_api_error(res, "Failed to reset password")
-                return jsonify({"error": msg}), code
-        except Exception as exc:
-            return jsonify({"error": f"Security API error: {exc}"}), 502
+    ok, res = rastro_auth.update_user(
+        uname,
+        role=str(body.get("role")).strip() if body.get("role") else None,
+        tenants=body.get("tenants") if "tenants" in body else None,
+        department=body.get("department") if "department" in body else None,
+        description=body.get("description") if "description" in body else None,
+        password=new_pw or None,
+        reset_2fa=reset_2fa,
+    )
+    if not ok:
+        return jsonify({"error": res}), 404 if "not found" in str(res).lower() else 400
 
-    rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description}
+    rbac[uname] = {"role": res["role"], "tenants": res["tenants"], "department": res["department"], "description": f"RastroSOC {res['role']}"}
     cfg["rbac"] = rbac
     save_config(cfg)
-    _AUTH_CACHE.clear()
     append_audit(
         "user_mgmt",
         request.rastro_user,
@@ -3153,9 +3135,9 @@ def user_detail_endpoint(username):
         "reset_password_and_update" if new_pw else "update_user",
         target=uname,
         policy_decision="ALLOW",
-        details={"role": role, "tenants": tenants, "department": department, "password_changed": bool(new_pw)},
+        details={"role": res["role"], "tenants": res["tenants"], "department": res["department"], "password_changed": bool(new_pw), "totp_reset": reset_2fa},
     )
-    return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department, "password_updated": bool(new_pw)})
+    return jsonify({"ok": True, **res})
 
 
 # ------------------------------------------------------------------ Rastro EDR Sensor Fleet, Installers, Process & IOA Engine
@@ -3425,6 +3407,156 @@ def rtr_sync_core_endpoint():
     res = sync_rtr_core_to_shared(cfg)
     append_audit("rtr_sync", request.rastro_user, "rastro_rtr", "sync_core_shared", target="shared/default", policy_decision="ALLOW", details=res)
     return jsonify(res)
+
+
+# ------------------------------------------------------------------ Rust Native Agent Channel
+def _get_agent_auth_token(cfg=None):
+    c = cfg or load_config()
+    tok = str(c.get("agent_auth_token") or "").strip()
+    if not tok:
+        tok = secrets.token_hex(24)
+        c["agent_auth_token"] = tok
+        save_config(c)
+    return tok
+
+
+def _verify_rust_agent_req():
+    tok = request.headers.get("X-Rastro-Agent-Token", "").strip()
+    expected = _get_agent_auth_token()
+    return bool(tok and expected and secrets.compare_digest(tok, expected))
+
+
+def _update_rust_agents_file(agent_id, rec):
+    p = "/var/lib/rastrosoc/rust_agents.json"
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    lock_p = p + ".lock"
+    with open(lock_p, "w") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            cur = {}
+            if os.path.exists(p):
+                try:
+                    cur = json.load(open(p, "r")) or {}
+                except Exception:
+                    cur = {}
+            old = cur.get(agent_id) or {}
+            old.update(rec)
+            cur[agent_id] = old
+            tmp = p + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(cur, f, indent=2)
+            os.replace(tmp, p)
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+
+
+@app.route("/rastro-api/agent/register", methods=["POST"])
+def rust_agent_register():
+    if not _verify_rust_agent_req():
+        return jsonify({"error": "Forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    aid = re.sub(r"[^a-zA-Z0-9._-]", "_", str(body.get("agent_id") or "").strip())
+    if not aid:
+        return jsonify({"error": "agent_id required"}), 400
+    now_ts = time.time()
+    now_wib = utc_str_to_wib(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+    rec = {
+        "agent_id": aid,
+        "sensor_id": str(body.get("sensor_id") or aid),
+        "hostname": str(body.get("hostname") or aid),
+        "ip": str(body.get("ip") or request.headers.get("X-Real-IP") or request.remote_addr or "-"),
+        "os": str(body.get("os") or body.get("platform") or "linux"),
+        "platform": str(body.get("platform") or "linux"),
+        "arch": str(body.get("arch") or "x86_64"),
+        "version": str(body.get("version") or "1.0.0"),
+        "rss_mb": float(body.get("rss_mb") or 0.0),
+        "last_seen_ts": now_ts,
+        "last_seen_wib": now_wib,
+    }
+    if body.get("capabilities"):
+        rec["capabilities"] = body["capabilities"]
+    _update_rust_agents_file(aid, rec)
+    return jsonify({"ok": True, "agent_id": aid, "sensor_id": rec["sensor_id"]})
+
+
+@app.route("/rastro-api/agent/poll")
+def rust_agent_poll():
+    if not _verify_rust_agent_req():
+        return jsonify({"error": "Forbidden"}), 403
+    aid = re.sub(r"[^a-zA-Z0-9._-]", "_", str(request.args.get("agent_id") or "").strip())
+    if not aid:
+        return jsonify({"error": "agent_id required"}), 400
+    timeout_s = max(1, min(25, int(request.args.get("timeout", 18))))
+    qdir = os.path.join("/var/lib/rastrosoc/agent_queues", aid)
+    os.makedirs(qdir, exist_ok=True)
+    _update_rust_agents_file(aid, {
+        "last_seen_ts": time.time(),
+        "last_seen_wib": utc_str_to_wib(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
+    })
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        files = sorted(f for f in os.listdir(qdir) if f.endswith(".json"))
+        if files:
+            fp = os.path.join(qdir, files[0])
+            try:
+                job = json.load(open(fp, "r"))
+                os.remove(fp)
+                return jsonify(job), 200
+            except Exception:
+                try:
+                    os.remove(fp)
+                except Exception:
+                    pass
+        time.sleep(0.03)
+    return ("", 204)
+
+
+@app.route("/rastro-api/agent/result", methods=["POST"])
+def rust_agent_result():
+    if not _verify_rust_agent_req():
+        return jsonify({"error": "Forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    jid = re.sub(r"[^a-zA-Z0-9._-]", "_", str(body.get("job_id") or "").strip())
+    if not jid:
+        return jsonify({"error": "job_id required"}), 400
+    rdir = "/var/lib/rastrosoc/agent_results"
+    os.makedirs(rdir, exist_ok=True)
+    p = os.path.join(rdir, f"{jid}.json")
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(body, f)
+    os.replace(tmp, p)
+    return jsonify({"ok": True})
+
+
+@app.route("/rastro-api/agent/installer-command", methods=["POST"])
+@require_auth(is_api=True)
+def rust_agent_installer_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    srv = str(body.get("server_ip") or "10.100.31.111").strip()
+    os_k = str(body.get("os") or "windows").lower().strip()
+    sid = re.sub(r"[^a-zA-Z0-9._-]", "", str(body.get("sensor_id") or "").strip())
+    tok = _get_agent_auth_token(cfg)
+    sid_arg = f" --sensor-id {sid}" if sid else ""
+    if os_k == "windows":
+        bin_url = f"https://{srv}/rastro-assets/rastro-agent-windows-amd64.exe"
+        ps_sid = f', "--sensor-id", "{sid}"' if sid else ""
+        cmd = (
+            "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; "
+            '$d="C:\\Program Files\\RastroAgent"; New-Item -ItemType Directory -Force -Path $d | Out-Null; '
+            f'Invoke-WebRequest -Uri "{bin_url}" -OutFile "$d\\rastro-agent.exe" -UseBasicParsing; '
+            f'Start-Process -FilePath "$d\\rastro-agent.exe" -ArgumentList "--server","https://{srv}","--token","{tok}","--insecure"{ps_sid} -WindowStyle Hidden'
+        )
+    else:
+        bin_url = f"https://{srv}/rastro-assets/rastro-agent-linux-amd64"
+        cmd = (
+            f"curl -skL \"{bin_url}\" -o /usr/local/bin/rastro-agent && chmod +x /usr/local/bin/rastro-agent && "
+            f"nohup /usr/local/bin/rastro-agent --server https://{srv} --token {tok}{sid_arg} --insecure >/var/log/rastro-agent.log 2>&1 &"
+        )
+    return jsonify({"ok": True, "os": os_k, "bin_url": bin_url, "command": cmd, "token_preview": tok[:6] + "..."})
 
 
 @app.route("/rastro-api/ioa/rules", methods=["GET", "POST"])

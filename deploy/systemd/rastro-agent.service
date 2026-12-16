@@ -1,0 +1,15 @@
+[Unit]
+Description=RastroSOC Native Rust EDR & Real-Time RTR Agent
+After=network.target rastrosoc-api.service nginx.service
+Wants=rastrosoc-api.service
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/rastrosoc/agent.env
+ExecStart=/opt/rastrosoc/bin/rastro-agent
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

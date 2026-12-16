@@ -680,6 +680,7 @@
         <select id="active-tenant" onchange="onTenantChange()" style="padding:4px 8px; font-size:11.5px; width:auto" title="Active MSSP Tenant"><option value="rastro-hq">Rastro HQ (Default)</option></select>
         <span class="pill" id="st-role">Role: ...</span>
         <span class="pill ok" id="st-ch">ClickHouse: ...</span>
+        <span class="pill" id="st-ing" style="display:none">Ingestor: ...</span>
         <span class="pill" id="st-phase">Phase: ...</span>
         <span class="pill" id="st-ai">AI: ...</span>
         <span class="pill" id="st-budget">Budget: ...</span>
@@ -1256,6 +1257,24 @@
               </div>
               <div id="inst-notes" class="mono" style="margin-top:10px; font-size:11.5px; color:var(--muted)"></div>
             </div>
+          </div>
+
+          <div class="card" style="margin-top:14px">
+            <div class="card-hdr">
+              <div>
+                <h3>Rust Native RTR Agent (Zero Dependency — Linux &amp; Windows .exe)</h3>
+                <div class="card-sub">Single static binary Rust (&lt;10 MB RAM, tanpa Python/PowerShell) untuk eksekusi RTR real-time &lt;100ms.</div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap">
+                <a class="btn good sm" href="/rastro-assets/rastro-agent-windows-amd64.exe" download>Download Windows .exe</a>
+                <a class="btn primary sm" href="/rastro-assets/rastro-agent-linux-amd64" download>Download Linux ELF</a>
+              </div>
+            </div>
+            <div class="grid-2" style="gap:8px">
+              <div class="field"><label>Rust Target OS</label><select id="rust-inst-os" onchange="loadRustAgentInstaller()"><option value="windows">Windows (.exe)</option><option value="linux">Linux (x86_64)</option></select></div>
+              <div class="field"><label>Map to Sensor ID (optional, mis. 001 untuk juju-wsvr22)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
+            </div>
+            <div class="field"><label>1-Line Native Rust Agent Command</label><textarea id="rust-inst-cmd" rows="3" class="mono" readonly></textarea></div>
           </div>
         </div>
       </section>
@@ -1923,11 +1942,53 @@
                   <div class="field"><label>Department</label><input id="usr-ed-dept" type="text" /></div>
                   <div class="field"><label>New Password (opsional, kosongkan jika tidak diubah)</label><input id="usr-ed-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
                 </div>
+                <div class="field"><label><input id="usr-ed-reset2fa" type="checkbox" style="width:auto;margin-right:6px" /> Reset / Nonaktifkan TOTP 2FA user ini</label></div>
                 <div style="display:flex; gap:8px; align-items:center">
                   <button class="btn primary" onclick="saveEditUser()">Save Changes</button>
                   <span id="usr-ed-msg" class="mono" style="font-size:11.5px; color:var(--muted)"></span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-top:14px">
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>My Account Security &amp; TOTP 2FA</h3>
+                  <div class="card-sub">Aktifkan autentikasi 2-faktor (Google Authenticator / Bitwarden / Authy) untuk akun Anda.</div>
+                </div>
+                <span class="pill" id="my-2fa-badge">2FA: ...</span>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+                <button class="btn good" id="btn-2fa-setup" onclick="setupMy2fa()">Setup 2FA (Authenticator)</button>
+                <button class="btn danger" id="btn-2fa-disable" onclick="disableMy2fa()" style="display:none">Disable 2FA</button>
+              </div>
+              <div id="my-2fa-box" style="display:none; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.55)">
+                <div id="my-2fa-qr" style="background:#fff; display:inline-block; padding:8px; border-radius:6px; margin-bottom:8px"></div>
+                <div class="mono" style="font-size:11.5px; margin-bottom:8px">Secret Key: <b id="my-2fa-secret" style="color:var(--rastro-sky)"></b></div>
+                <div style="display:flex; gap:8px; align-items:center">
+                  <input id="my-2fa-code" type="text" maxlength="6" placeholder="Kode 6-digit dari app" style="width:180px" />
+                  <button class="btn primary" onclick="enableMy2fa()">Verify &amp; Enable 2FA</button>
+                </div>
+              </div>
+              <div id="my-2fa-msg" class="mono" style="font-size:11.5px; margin-top:8px; color:var(--muted)"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Change My Password</h3>
+                  <div class="card-sub">Ganti password akun yang sedang login (termasuk akun built-in <code>admin</code>).</div>
+                </div>
+              </div>
+              <div class="field"><label>Current Password</label><input id="my-pw-cur" type="password" /></div>
+              <div class="grid-2">
+                <div class="field"><label>New Password</label><input id="my-pw-new" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                <div class="field"><label>Confirm New Password</label><input id="my-pw-new2" type="password" /></div>
+              </div>
+              <button class="btn primary" onclick="changeMyPassword()">Update My Password</button>
+              <div id="my-pw-msg" class="mono" style="font-size:11.5px; margin-top:8px; color:var(--muted)"></div>
             </div>
           </div>
         </div>
@@ -2362,6 +2423,12 @@
     async function loadHealth() {
       const d = await fetch('/rastro-api/health').then(r=>r.json());
       document.getElementById('st-ch').textContent = d.clickhouse ? `ClickHouse: ${d.alerts_count}` : 'ClickHouse: offline';
+      const ingEl = document.getElementById('st-ing');
+      if (ingEl && d.ingestor_metrics && d.ingestor_metrics.engine) {
+        ingEl.style.display = 'inline-flex';
+        ingEl.className = 'pill ok';
+        ingEl.textContent = `Ingestor: Rust (${d.ingestor_metrics.rss_mb||0}MB)`;
+      }
       document.getElementById('st-phase').textContent = d.phase_mode;
       const ai = document.getElementById('st-ai');
       ai.textContent = d.ai_enabled ? `AI: ${d.ai_model}` : 'AI: Pilot/Local';
@@ -2774,7 +2841,7 @@
 
     /* ---------- EDR FLEET, PER-SENSOR KERNEL DEEP-DIVE & IOAs ---------- */
     async function loadEdr() {
-      await Promise.all([loadEdrFleet(), buildInstallerCmd(), loadProcFeed(), loadIoaRules(), runIoaScan()]);
+      await Promise.all([loadEdrFleet(), buildInstallerCmd(), loadRustAgentInstaller(), loadProcFeed(), loadIoaRules(), runIoaScan()]);
       await openSensorDeepDive(_activeSensorId);
     }
 
@@ -2809,6 +2876,7 @@
             </div>
             <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
               <span class="pill ${x.rtr_ready ? (x.rtr_version_status==='up_to_date'?'ok':'warn') : 'warn'}">${x.rtr_ready ? `RTR v${esc(x.rtr_version||'2.0.0')}` : 'RTR Not Installed'}</span>
+              ${x.rust_agent_online ? `<span class="pill ok">Rust Native v${esc(x.rust_agent_version||'1.0.0')}</span>` : ''}
             </div>
           </td>
           <td>
@@ -3174,6 +3242,17 @@
       document.getElementById('inst-cmd').value = d.command || '';
       document.getElementById('inst-dl').href = d.script_url || '#';
       document.getElementById('inst-notes').innerHTML = (d.features||[]).map(f => `• ${esc(f)}`).join('<br/>') + '<br/>Required Ports: ' + esc((d.ports_required||[]).join(' | '));
+    }
+    async function loadRustAgentInstaller() {
+      const box = document.getElementById('rust-inst-cmd');
+      if (!box) return;
+      const payload = {
+        os: document.getElementById('rust-inst-os')?.value || 'windows',
+        server_ip: document.getElementById('inst-srv')?.value.trim() || '10.100.31.111',
+        sensor_id: document.getElementById('rust-inst-sid')?.value.trim() || '',
+      };
+      const d = await fetch('/rastro-api/agent/installer-command', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}).then(r=>r.json());
+      box.value = d.command || d.error || '';
     }
     function copyInstallerCmd() {
       const el = document.getElementById('inst-cmd');
@@ -3715,6 +3794,71 @@
       document.getElementById('s-n-en').checked = !!d.notifications.enabled; document.getElementById('s-n-tg').value = d.notifications.telegram_bot_token || '';
       document.getElementById('s-n-chat').value = d.notifications.telegram_chat_id || ''; document.getElementById('s-n-slack').value = d.notifications.slack_webhook_url || '';
       loadUsers().catch(()=>{});
+      loadMyAuthInfo().catch(()=>{});
+    }
+
+    async function loadMyAuthInfo() {
+      const r = await fetch('/rastro-api/auth/me');
+      if (!r.ok) return;
+      const d = await r.json();
+      const u = d.user || {};
+      const badge = document.getElementById('my-2fa-badge');
+      const disBtn = document.getElementById('btn-2fa-disable');
+      if (badge) {
+        badge.className = 'pill ' + (u.totp_enabled ? 'ok' : 'warn');
+        badge.textContent = u.totp_enabled ? '2FA: ACTIVE' : '2FA: OFF';
+      }
+      if (disBtn) disBtn.style.display = u.totp_enabled ? 'inline-flex' : 'none';
+    }
+
+    async function setupMy2fa() {
+      const msg = document.getElementById('my-2fa-msg');
+      const r = await fetch('/rastro-api/auth/2fa/setup', {method:'POST'});
+      const d = await r.json();
+      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      document.getElementById('my-2fa-box').style.display = 'block';
+      document.getElementById('my-2fa-secret').textContent = d.secret || '';
+      document.getElementById('my-2fa-qr').innerHTML = d.qr_svg || '<span style="color:#0f172a;font-size:11px">Scan URI / masukkan secret key manual di Authenticator app</span>';
+      document.getElementById('my-2fa-code').value = '';
+      if (msg) msg.innerHTML = '<span style="color:var(--rastro-sky)">Scan QR atau masukkan secret ke Google Authenticator, lalu masukkan kode 6-digit.</span>';
+    }
+
+    async function enableMy2fa() {
+      const msg = document.getElementById('my-2fa-msg');
+      const code = document.getElementById('my-2fa-code').value.trim();
+      const r = await fetch('/rastro-api/auth/2fa/enable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({code})});
+      const d = await r.json();
+      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      document.getElementById('my-2fa-box').style.display = 'none';
+      if (msg) msg.innerHTML = '<span style="color:#6EE7B7">TOTP 2FA berhasil diaktifkan!</span>';
+      await Promise.all([loadMyAuthInfo(), loadUsers()]);
+    }
+
+    async function disableMy2fa() {
+      const pw = prompt('Masukkan password akun Anda untuk menonaktifkan 2FA:');
+      if (!pw) return;
+      const msg = document.getElementById('my-2fa-msg');
+      const r = await fetch('/rastro-api/auth/2fa/disable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password: pw})});
+      const d = await r.json();
+      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      if (msg) msg.innerHTML = '<span style="color:#FCD34D">TOTP 2FA dinonaktifkan.</span>';
+      await Promise.all([loadMyAuthInfo(), loadUsers()]);
+    }
+
+    async function changeMyPassword() {
+      const msg = document.getElementById('my-pw-msg');
+      const cur = document.getElementById('my-pw-cur').value;
+      const nw = document.getElementById('my-pw-new').value;
+      const nw2 = document.getElementById('my-pw-new2').value;
+      if (!cur || !nw) { msg.innerHTML = '<span style="color:#FCA5A5">Lengkapi semua field password.</span>'; return; }
+      if (nw !== nw2) { msg.innerHTML = '<span style="color:#FCA5A5">Konfirmasi password baru tidak cocok.</span>'; return; }
+      const r = await fetch('/rastro-api/auth/change-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({current_password: cur, new_password: nw})});
+      const d = await r.json();
+      if (!r.ok) { msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      document.getElementById('my-pw-cur').value = '';
+      document.getElementById('my-pw-new').value = '';
+      document.getElementById('my-pw-new2').value = '';
+      msg.innerHTML = '<span style="color:#6EE7B7">Password berhasil diperbarui!</span>';
     }
 
     let _rastroUsers = [];
@@ -3735,7 +3879,7 @@
         _rastroUsers = d.users || [];
         tb.innerHTML = _rastroUsers.map(u => `
           <tr>
-            <td class="mono"><b>${esc(u.username)}</b>${u.is_system ? ' <span class="pill sky">SYSTEM</span>' : ''}</td>
+            <td class="mono"><b>${esc(u.username)}</b>${u.is_system ? ' <span class="pill sky">SYSTEM</span>' : ''} ${u.totp_enabled ? '<span class="pill ok">2FA ON</span>' : '<span class="pill warn">2FA OFF</span>'}</td>
             <td><span class="pill ${u.role==='containment_approver'?'crit':(u.role==='tier1_analyst'?'sky':'ok')}">${esc(u.role)}</span></td>
             <td class="mono">${esc((u.tenants||[]).join(', '))}</td>
             <td class="mono">${esc(u.department || 'SOC')}</td>
@@ -3826,7 +3970,9 @@
       const pwIn = document.getElementById('usr-ed-pass');
       pwIn.value = '';
       pwIn.disabled = u.username === 'admin';
-      pwIn.placeholder = u.username === 'admin' ? 'Admin password tidak dapat diubah dari form ini' : 'Min 8 chars: A-Z, a-z, 0-9, symbol';
+      pwIn.placeholder = u.username === 'admin' ? 'Gunakan Change My Password di bawah untuk ganti password admin' : 'Min 8 chars: A-Z, a-z, 0-9, symbol';
+      const r2f = document.getElementById('usr-ed-reset2fa');
+      if (r2f) r2f.checked = false;
       document.getElementById('usr-ed-msg').textContent = '';
     }
 
@@ -3846,6 +3992,7 @@
       };
       const newPw = document.getElementById('usr-ed-pass').value;
       if (newPw) payload.password = newPw;
+      if (document.getElementById('usr-ed-reset2fa')?.checked) payload.reset_2fa = true;
       try {
         const r = await fetch(`/rastro-api/users/${encodeURIComponent(uname)}`, {
           method: 'PUT',
@@ -3909,7 +4056,7 @@
       const r = await fetch('/rastro-api/settings/test-notify', { method:'POST' });
       out.textContent = JSON.stringify(await r.json(), null, 2);
     }
-    async function signOut() { await fetch('/api/v1/auth/logout', { method:'POST', headers:{'osd-xsrf':'true'} }).catch(()=>{}); window.location.href = '/rastro/login'; }
+    async function signOut() { await fetch('/rastro-api/auth/logout', { method:'POST' }).catch(()=>{}); window.location.href = '/rastro/login'; }
 
     loadHealth();
     const h = (location.hash || '').replace('#', '');

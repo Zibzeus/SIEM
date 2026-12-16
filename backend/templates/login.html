@@ -81,6 +81,10 @@
       <input id="user" type="text" autocomplete="username" required autofocus />
       <label for="pass">Password</label>
       <input id="pass" type="password" autocomplete="current-password" required />
+      <div id="totp-wrap" style="display:none">
+        <label for="totp">Authenticator Code (6-Digit 2FA)</label>
+        <input id="totp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" />
+      </div>
       <button type="submit" id="btn">Sign In to RastroSOC</button>
     </form>
     <div class="foot">Rastro Security Operations Platform</div>
@@ -95,19 +99,32 @@
       btn.disabled = true;
       btn.textContent = 'Signing in...';
       try {
-        var r = await fetch('/auth/login', {
+        var payload = {
+          username: document.getElementById('user').value.trim(),
+          password: document.getElementById('pass').value
+        };
+        var totpVal = (document.getElementById('totp').value || '').trim();
+        if (totpVal) payload.totp_code = totpVal;
+
+        var r = await fetch('/rastro-api/auth/login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'osd-xsrf': 'true' },
-          body: JSON.stringify({
-            username: document.getElementById('user').value.trim(),
-            password: document.getElementById('pass').value
-          })
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
         });
-        if (r.ok) {
+        var d = {};
+        try { d = await r.json(); } catch (e) {}
+        if (r.ok && d.ok) {
           window.location.href = '/rastro/';
           return;
         }
-        err.textContent = 'Invalid username or password.';
+        if (d && d.mfa_required) {
+          document.getElementById('totp-wrap').style.display = 'block';
+          document.getElementById('totp').focus();
+          err.textContent = d.error || 'Masukkan kode 6-digit dari Authenticator App Anda.';
+          err.style.display = 'block';
+          return;
+        }
+        err.textContent = (d && d.error) || 'Invalid username or password.';
         err.style.display = 'block';
       } catch (ex) {
         err.textContent = 'Connection error: ' + ex;

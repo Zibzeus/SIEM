@@ -198,6 +198,40 @@ def wait_rtr_job(job_id, timeout_sec=8.5):
     return None
 
 
+def _enqueue_and_wait_rust_agent(rust_agent_id, session_id, command, cwd, timeout_sec=12.0):
+    qdir = os.path.join("/var/lib/rastrosoc/agent_queues", re.sub(r"[^a-zA-Z0-9._-]", "_", str(rust_agent_id)))
+    rdir = "/var/lib/rastrosoc/agent_results"
+    os.makedirs(qdir, exist_ok=True)
+    os.makedirs(rdir, exist_ok=True)
+    job_id = "raj-" + uuid.uuid4().hex[:10]
+    job_path = os.path.join(qdir, f"{job_id}.json")
+    tmp_path = job_path + ".tmp"
+    with open(tmp_path, "w") as f:
+        json.dump(
+            {
+                "job_id": job_id,
+                "session_id": session_id,
+                "agent_id": rust_agent_id,
+                "command": command,
+                "cwd": cwd,
+            },
+            f,
+        )
+    os.replace(tmp_path, job_path)
+
+    res_path = os.path.join(rdir, f"{job_id}.json")
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        if os.path.exists(res_path):
+            try:
+                with open(res_path, "r") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        time.sleep(0.03)
+    return None
+
+
 def _resolve_sensor(cfg, sensor_id_or_name):
     fleet = list_edr_agents(cfg)
     key = str(sensor_id_or_name or "000").strip()
@@ -853,78 +887,111 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
     else:
         pol = "ALLOW"
         try:
-            zr = _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, verb, arg_str, sensor, operator)
-            if zr[0] is not None:
-                rc, trans, out, err = zr
-            else:
-                os_cmd = _translate_shell_command(verb, arg_str, is_win, cfg)
-                if any(rx.search(os_cmd) for rx in DANGEROUS_PATTERNS):
-                    rc, trans, out, err, pol = 126, "safety-guard", "", "BLOCKED_BY_SAFETY_GUARD: Destructive script payload blocked.", "BLOCKED_BY_SAFETY_GUARD"
-                elif sensor.get("is_core"):
-                    cur_cwd = sess.get("cwd") or "/opt/rastrosoc"
-                    if not os.path.isdir(cur_cwd):
-                        cur_cwd = "/"
-                    wrapped = f'{os_cmd}\n__rc=$?\necho "___RASTRO_CWD___:$(pwd)"\nexit $__rc'
-                    p = subprocess.run(["/bin/bash", "-c", wrapped], cwd=cur_cwd, capture_output=True, text=True, timeout=15)
-                    raw_out = p.stdout or ""
-                    if "___RASTRO_CWD___:" in raw_out:
-                        body, _, tail = raw_out.rpartition("___RASTRO_CWD___:")
-                        out = body.rstrip("\n")
-                        cand = tail.strip().splitlines()[0].strip() if tail.strip() else cur_cwd
-                        if cand and os.path.isdir(cand):
-                            sess["cwd"] = cand
-                    else:
-                        out = raw_out
-                    err = p.stderr or ""
-                    rc = int(p.returncode)
-                    trans = "local-shell"
+            native_verbs = {
+                "sysinfo", "ps", "netstat", "ifconfig", "ipconfig",
+                "whoami", "pwd", "env", "cd", "ls", "dir", "cat", "type",
+                "hash", "kill", "shell", "run", "exec", "ping",
+            }
+            use_rust = bool(sensor.get("rust_agent_online") and sensor.get("rust_agent_id")) and (
+                verb in native_verbs or verb not in READ_VERBS | ACTIVE_VERBS
+            )
+            if use_rust:
+                rust_cmd = cmd_str
+                if verb == "runscript":
+                    os_cmd = _translate_shell_command(verb, arg_str, is_win, cfg)
+                    rust_cmd = f"run {os_cmd}"
+                if any(rx.search(rust_cmd) for rx in DANGEROUS_PATTERNS):
+                    rc, trans, out, err, pol = 126, "safety-guard", "", "BLOCKED_BY_SAFETY_GUARD: Destructive payload blocked.", "BLOCKED_BY_SAFETY_GUARD"
                 else:
-                    # Dispatch remote Active Response & await callback
-                    job_id = "rtrj-" + uuid.uuid4().hex[:10]
-                    ar_cmd = "!rastro-rtr.cmd" if is_win else "!rastro-rtr"
-                    siem_ip = "10.100.31.111"
-                    for s in (cfg.get("seams") or []):
-                        if s.get("id") == "edr-rastro" and s.get("ip"):
-                            siem_ip = s["ip"]
-                            break
-                    rtr_payload = {
-                        "action": "exec",
-                        "job_id": job_id,
-                        "sensor_id": sensor["id"],
-                        "cmd_b64": base64.b64encode(os_cmd.encode("utf-8")).decode("ascii"),
-                        "cwd": sess.get("cwd") or ("C:\\" if is_win else "/root"),
-                        "callback_url": f"https://{siem_ip}/rastro-api/rtr/callback",
-                        "token": cfg.get("rtr_callback_token", ""),
-                        "timeout": 15,
-                    }
-                    _controller_put_ar(cfg, sensor["id"], ar_cmd, alert_data={"rtr": rtr_payload})
-                    res = wait_rtr_job(job_id, timeout_sec=8.5)
-                    if res is not None:
-                        rc = int(res.get("exit_code", 0))
-                        out = str(res.get("stdout") or "")
-                        err = str(res.get("stderr") or "")
-                        if res.get("cwd"):
-                            sess["cwd"] = str(res["cwd"])
-                        trans = f"remote-shell ({res.get('core_source','remote')})"
-                        update_sensor_rtr_status(
-                            sensor["id"],
-                            {
-                                "rtr_ready": True,
-                                "rtr_version": str(res.get("rtr_version") or RTR_VERSION),
-                                "core_source": str(res.get("core_source") or "remote"),
-                                "last_seen_wib": utc_str_to_wib(_utc_now_ms()),
-                            },
-                        )
+                    rres = _enqueue_and_wait_rust_agent(
+                        sensor["rust_agent_id"],
+                        sess["session_id"],
+                        rust_cmd,
+                        sess.get("cwd") or ("C:\\" if is_win else "/opt/rastrosoc"),
+                        timeout_sec=12.0,
+                    )
+                    if rres is not None:
+                        rc = int(rres.get("exit_code", 0))
+                        out = str(rres.get("stdout") or "")
+                        err = str(rres.get("stderr") or "")
+                        if rres.get("cwd"):
+                            sess["cwd"] = str(rres["cwd"])
+                        trans = str(rres.get("transport") or "rust-native-rtr")
                     else:
-                        snip = build_rtr_deploy_snippet("windows" if is_win else "linux", siem_ip)
-                        rc = 124
-                        trans = "remote-timeout"
-                        out = ""
-                        err = (
-                            f"Remote Live Shell callback timed out (8.5s) for sensor #{sensor['id']} ({sensor['name']}).\n"
-                            f"• Built-in RTR telemetry commands (`sysinfo`, `ps`, `netstat`, `ifconfig`, `packages`, `hotfixes`, `fim`, `history`, `ioa`, `blockip`, `isolate`) work RIGHT NOW without extra setup.\n"
-                            f"• To unlock arbitrary OS shell (`run`, `ls`, `cat`, `kill`, `runscript`) on this endpoint, run this once as Admin/sudo:\n  {snip['command']}"
-                        )
+                        rc, trans, out, err = 124, "rust-native-timeout", "", f"Rust agent '{sensor['rust_agent_id']}' timed out (12s)."
+            else:
+                zr = _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, verb, arg_str, sensor, operator)
+                if zr[0] is not None:
+                    rc, trans, out, err = zr
+                else:
+                    os_cmd = _translate_shell_command(verb, arg_str, is_win, cfg)
+                    if any(rx.search(os_cmd) for rx in DANGEROUS_PATTERNS):
+                        rc, trans, out, err, pol = 126, "safety-guard", "", "BLOCKED_BY_SAFETY_GUARD: Destructive script payload blocked.", "BLOCKED_BY_SAFETY_GUARD"
+                    elif sensor.get("is_core"):
+                        cur_cwd = sess.get("cwd") or "/opt/rastrosoc"
+                        if not os.path.isdir(cur_cwd):
+                            cur_cwd = "/"
+                        wrapped = f'{os_cmd}\n__rc=$?\necho "___RASTRO_CWD___:$(pwd)"\nexit $__rc'
+                        p = subprocess.run(["/bin/bash", "-c", wrapped], cwd=cur_cwd, capture_output=True, text=True, timeout=15)
+                        raw_out = p.stdout or ""
+                        if "___RASTRO_CWD___:" in raw_out:
+                            body, _, tail = raw_out.rpartition("___RASTRO_CWD___:")
+                            out = body.rstrip("\n")
+                            cand = tail.strip().splitlines()[0].strip() if tail.strip() else cur_cwd
+                            if cand and os.path.isdir(cand):
+                                sess["cwd"] = cand
+                        else:
+                            out = raw_out
+                        err = p.stderr or ""
+                        rc = int(p.returncode)
+                        trans = "local-shell"
+                    else:
+                        # Dispatch remote Active Response & await callback
+                        job_id = "rtrj-" + uuid.uuid4().hex[:10]
+                        ar_cmd = "!rastro-rtr.cmd" if is_win else "!rastro-rtr"
+                        siem_ip = "10.100.31.111"
+                        for s in (cfg.get("seams") or []):
+                            if s.get("id") == "edr-rastro" and s.get("ip"):
+                                siem_ip = s["ip"]
+                                break
+                        rtr_payload = {
+                            "action": "exec",
+                            "job_id": job_id,
+                            "sensor_id": sensor["id"],
+                            "cmd_b64": base64.b64encode(os_cmd.encode("utf-8")).decode("ascii"),
+                            "cwd": sess.get("cwd") or ("C:\\" if is_win else "/root"),
+                            "callback_url": f"https://{siem_ip}/rastro-api/rtr/callback",
+                            "token": cfg.get("rtr_callback_token", ""),
+                            "timeout": 15,
+                        }
+                        _controller_put_ar(cfg, sensor["id"], ar_cmd, alert_data={"rtr": rtr_payload})
+                        res = wait_rtr_job(job_id, timeout_sec=8.5)
+                        if res is not None:
+                            rc = int(res.get("exit_code", 0))
+                            out = str(res.get("stdout") or "")
+                            err = str(res.get("stderr") or "")
+                            if res.get("cwd"):
+                                sess["cwd"] = str(res["cwd"])
+                            trans = f"remote-shell ({res.get('core_source','remote')})"
+                            update_sensor_rtr_status(
+                                sensor["id"],
+                                {
+                                    "rtr_ready": True,
+                                    "rtr_version": str(res.get("rtr_version") or RTR_VERSION),
+                                    "core_source": str(res.get("core_source") or "remote"),
+                                    "last_seen_wib": utc_str_to_wib(_utc_now_ms()),
+                                },
+                            )
+                        else:
+                            snip = build_rtr_deploy_snippet("windows" if is_win else "linux", siem_ip)
+                            rc = 124
+                            trans = "remote-timeout"
+                            out = ""
+                            err = (
+                                f"Remote Live Shell callback timed out (8.5s) for sensor #{sensor['id']} ({sensor['name']}).\n"
+                                f"• Built-in RTR telemetry commands (`sysinfo`, `ps`, `netstat`, `ifconfig`, `packages`, `hotfixes`, `fim`, `history`, `ioa`, `blockip`, `isolate`) work RIGHT NOW without extra setup.\n"
+                                f"• To unlock arbitrary OS shell (`run`, `ls`, `cat`, `kill`, `runscript`) on this endpoint, run this once as Admin/sudo:\n  {snip['command']}"
+                            )
         except Exception as e:
             rc, trans, out, err = 1, "rtr-error", "", str(e)
 

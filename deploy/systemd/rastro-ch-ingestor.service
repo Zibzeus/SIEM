@@ -1,5 +1,5 @@
 [Unit]
-Description=RastroSOC ClickHouse Alert Ingestor
+Description=RastroSOC High-Performance ClickHouse Alert & Syslog Ingestor (Rust)
 After=network.target clickhouse-server.service wazuh-manager.service
 Wants=clickhouse-server.service
 
@@ -7,7 +7,9 @@ Wants=clickhouse-server.service
 Type=simple
 User=root
 Group=wazuh
-ExecStart=/usr/bin/python3 /opt/rastrosoc/ch_ingestor.py
+Environment=RASTRO_SYSLOG_ADDR=0.0.0.0:5514
+Environment=RASTRO_METRICS_ADDR=127.0.0.1:9108
+ExecStart=/opt/rastrosoc/bin/rastro-ingestor
 Restart=always
 RestartSec=3
 

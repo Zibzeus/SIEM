@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import uuid
 import requests
 
@@ -172,6 +173,15 @@ def _load_rtr_status_map():
         return {}
 
 
+def _load_rust_agents_map():
+    p = "/var/lib/rastrosoc/rust_agents.json"
+    try:
+        with open(p, "r") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
 def _get_server_baselines(agents_raw):
     """Compute core sensor, RTR manifest, and policy bundle baselines without exposing internal names."""
     latest_agent_version = "Rastro EDR v4.14.10"
@@ -229,6 +239,8 @@ def list_edr_agents(cfg):
     edr_seam = next((s for s in seams if s.get("id") == "edr-rastro"), None)
     base_url = (edr_seam or {}).get("base_url") or "https://127.0.0.1:55000"
     rtr_map = _load_rtr_status_map()
+    rust_map = _load_rust_agents_map()
+    now_ts = time.time()
 
     agents_raw = []
     api_ok = False
@@ -290,11 +302,34 @@ def list_edr_agents(cfg):
         else:
             rtr_version_status = "not_installed"
 
+        s_name = _clean_sensor_name(a.get("name") or aid)
+        s_ip = str(a.get("ip") or a.get("registerIP") or "-")
+        rust_rec = None
+        for rag_id, rrec in rust_map.items():
+            rsid = str((rrec or {}).get("sensor_id") or "")
+            rhn = _clean_sensor_name((rrec or {}).get("hostname") or "").lower()
+            rip = str((rrec or {}).get("ip") or "")
+            if (rsid and rsid == aid) or (rhn and rhn == s_name.lower()) or (rip and rip != "127.0.0.1" and rip == s_ip):
+                rust_rec = (rag_id, rrec)
+                break
+        rust_online = False
+        rust_ver = ""
+        rust_id = ""
+        rust_rss = 0.0
+        if rust_rec:
+            rust_id, rinfo = rust_rec
+            last_ts = float((rinfo or {}).get("last_seen_ts") or 0.0)
+            rust_online = (now_ts - last_ts) <= 60.0
+            rust_ver = str((rinfo or {}).get("version") or "1.0.0")
+            rust_rss = float((rinfo or {}).get("rss_mb") or 0.0)
+            if rust_online:
+                rtr_ready = True
+
         sensors.append(
             {
                 "id": aid,
-                "name": _clean_sensor_name(a.get("name") or aid),
-                "ip": str(a.get("ip") or a.get("registerIP") or "-"),
+                "name": s_name,
+                "ip": s_ip,
                 "os": os_str,
                 "os_arch": os_arch,
                 "os_build": os_build,
@@ -313,9 +348,53 @@ def list_edr_agents(cfg):
                 "rtr_ready": rtr_ready,
                 "rtr_version": rtr_ver,
                 "rtr_version_status": rtr_version_status,
-                "rtr_core_source": "local-core+shared" if is_core else str(rst.get("core_source") or "telemetry-only"),
-                "rtr_last_seen_wib": str(rst.get("last_seen_wib") or ""),
+                "rtr_core_source": "rust-native" if rust_online else ("local-core+shared" if is_core else str(rst.get("core_source") or "telemetry-only")),
+                "rtr_last_seen_wib": str((rust_rec[1].get("last_seen_wib") if rust_rec else "") or rst.get("last_seen_wib") or ""),
                 "group_config_status": grp_cfg_status,
+                "rust_agent_online": rust_online,
+                "rust_agent_id": rust_id,
+                "rust_agent_version": rust_ver,
+                "rust_agent_rss_mb": rust_rss,
+            }
+        )
+
+    # Append standalone pure-Rust agents not tied to an enrolled ID
+    matched_rust_ids = {s.get("rust_agent_id") for s in sensors if s.get("rust_agent_id")}
+    for rag_id, rinfo in rust_map.items():
+        if rag_id in matched_rust_ids:
+            continue
+        last_ts = float((rinfo or {}).get("last_seen_ts") or 0.0)
+        is_online = (now_ts - last_ts) <= 60.0
+        sensors.append(
+            {
+                "id": rag_id,
+                "name": _clean_sensor_name((rinfo or {}).get("hostname") or rag_id),
+                "ip": str((rinfo or {}).get("ip") or "-"),
+                "os": _clean_sensor_name(str((rinfo or {}).get("os") or "Linux/Windows")),
+                "os_arch": str((rinfo or {}).get("arch") or "x86_64"),
+                "os_build": "Rust Native",
+                "platform": str((rinfo or {}).get("platform") or "linux").lower(),
+                "version": f"rastro-agent v{(rinfo or {}).get('version') or '1.0.0'}",
+                "version_status": "up_to_date",
+                "status": "active" if is_online else "disconnected",
+                "groups": ["rust-native"],
+                "last_keepalive": "",
+                "last_keepalive_wib": str((rinfo or {}).get("last_seen_wib") or "-"),
+                "registered_wib": str((rinfo or {}).get("last_seen_wib") or "-"),
+                "is_core": False,
+                "merged_sum": "",
+                "config_sum": "",
+                "policy_sync_status": "synced",
+                "rtr_ready": is_online,
+                "rtr_version": str((rinfo or {}).get("version") or "1.0.0"),
+                "rtr_version_status": "up_to_date",
+                "rtr_core_source": "rust-native",
+                "rtr_last_seen_wib": str((rinfo or {}).get("last_seen_wib") or "-"),
+                "group_config_status": "synced",
+                "rust_agent_online": is_online,
+                "rust_agent_id": rag_id,
+                "rust_agent_version": str((rinfo or {}).get("version") or "1.0.0"),
+                "rust_agent_rss_mb": float((rinfo or {}).get("rss_mb") or 0.0),
             }
         )
 
@@ -332,6 +411,7 @@ def list_edr_agents(cfg):
             "up_to_date": sum(1 for s in sensors if s["version_status"] == "up_to_date"),
             "outdated": sum(1 for s in sensors if s["version_status"] != "up_to_date"),
             "rtr_ready": sum(1 for s in sensors if s["rtr_ready"]),
+            "rust_agents_online": sum(1 for s in sensors if s.get("rust_agent_online")),
             "policy_synced": sum(1 for s in sensors if s["policy_sync_status"] == "synced"),
             "policy_stale": sum(1 for s in sensors if s["policy_sync_status"] != "synced"),
         },
