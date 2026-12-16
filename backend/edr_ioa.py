@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Virtus EDR Sensor Fleet, Process Command-Line Explorer & Behavioral IOA Engine."""
+import hashlib
+import json
+import os
 import re
 import uuid
 import requests
@@ -164,10 +167,60 @@ def _load_rtr_status_map():
     p = "/var/lib/virtus-siem/rtr_status.json"
     try:
         with open(p, "r") as f:
-            import json
             return json.load(f) or {}
     except Exception:
         return {}
+
+
+def _get_server_baselines(agents_raw):
+    """Compute core sensor, RTR manifest, and policy bundle baselines without exposing internal names."""
+    latest_agent_version = "Virtus EDR v4.14.10"
+    for a in agents_raw or []:
+        if str(a.get("id") or "") == "000":
+            raw_v = str(a.get("version") or "").strip()
+            if raw_v:
+                latest_agent_version = re.sub(r"wazuh", "Virtus EDR", raw_v, flags=re.IGNORECASE)
+            break
+
+    latest_rtr_version = "2.0.0"
+    try:
+        with open("/var/www/virtus-assets/virtus-rtr-manifest.json", "r") as mf:
+            mdata = json.load(mf) or {}
+            if mdata.get("version"):
+                latest_rtr_version = str(mdata["version"]).strip()
+    except Exception:
+        pass
+
+    latest_merged_sum = ""
+    merged_path = "/var/ossec/etc/shared/default/merged.mg"
+    try:
+        if os.path.isfile(merged_path):
+            h = hashlib.md5()
+            with open(merged_path, "rb") as fp:
+                for chunk in iter(lambda: fp.read(65536), b""):
+                    h.update(chunk)
+            latest_merged_sum = h.hexdigest()
+    except Exception:
+        pass
+
+    return {
+        "latest_agent_version": latest_agent_version,
+        "latest_rtr_version": latest_rtr_version,
+        "latest_merged_sum": latest_merged_sum,
+    }
+
+
+def _extract_os_build(os_info):
+    """Extract clean Windows OS build or Linux kernel release without leaking hostname strings."""
+    info = os_info or {}
+    build = str(info.get("build") or "").strip()
+    if build:
+        return _clean_sensor_name(build)
+    uname = str(info.get("uname") or "").strip()
+    m = re.search(r"\b(\d+\.\d+\.\d+[^\s]*)\b", uname)
+    if m:
+        return _clean_sensor_name(m.group(1))
+    return ""
 
 
 def list_edr_agents(cfg):
@@ -196,6 +249,11 @@ def list_edr_agents(cfg):
     except Exception as e:
         err_msg = str(e)
 
+    baselines = _get_server_baselines(agents_raw)
+    latest_agent_ver = baselines["latest_agent_version"]
+    latest_rtr_ver = baselines["latest_rtr_version"]
+    latest_merged_sum = baselines["latest_merged_sum"]
+
     sensors = []
     for a in agents_raw:
         aid = str(a.get("id") or "")
@@ -204,41 +262,78 @@ def list_edr_agents(cfg):
         os_str = " ".join(
             x for x in (os_info.get("name"), os_info.get("version")) if x
         ).strip() or os_plat
-        ver = str(a.get("version") or "").replace("Wazuh", "Virtus EDR")
+        os_str = _clean_sensor_name(os_str)
+        os_arch = _clean_sensor_name(str(os_info.get("arch") or ""))
+        os_build = _extract_os_build(os_info)
+        ver_raw = str(a.get("version") or "Virtus EDR v4.14.10")
+        ver = re.sub(r"wazuh", "Virtus EDR", ver_raw, flags=re.IGNORECASE)
+        version_status = "up_to_date" if (ver == latest_agent_ver) else "outdated"
         status_raw = str(a.get("status") or "unknown").lower()
         is_core = aid == "000"
         rst = rtr_map.get(aid) or {}
+        merged_sum = str(a.get("mergedSum") or "")
+        config_sum = str(a.get("configSum") or "")
+        grp_cfg_status = str(a.get("group_config_status") or "synced")
+        if is_core:
+            policy_sync_status = "synced"
+        elif latest_merged_sum and merged_sum:
+            policy_sync_status = "synced" if merged_sum == latest_merged_sum else "stale"
+        else:
+            policy_sync_status = "synced" if grp_cfg_status.lower() == "synced" else "stale"
+
+        rtr_ready = True if is_core else bool(rst.get("rtr_ready"))
+        rtr_ver = latest_rtr_ver if is_core else str(rst.get("rtr_version") or "")
+        if is_core or (rtr_ready and rtr_ver == latest_rtr_ver):
+            rtr_version_status = "up_to_date"
+        elif rtr_ready and rtr_ver:
+            rtr_version_status = "outdated"
+        else:
+            rtr_version_status = "not_installed"
+
         sensors.append(
             {
                 "id": aid,
                 "name": _clean_sensor_name(a.get("name") or aid),
                 "ip": str(a.get("ip") or a.get("registerIP") or "-"),
                 "os": os_str,
-                "platform": os_plat.lower(),
-                "version": ver or "Virtus EDR v4.14",
+                "os_arch": os_arch,
+                "os_build": os_build,
+                "platform": _clean_sensor_name(os_plat).lower(),
+                "version": ver or "Virtus EDR v4.14.10",
+                "version_status": version_status,
                 "status": status_raw,
                 "groups": a.get("group") or ["default"],
                 "last_keepalive": a.get("lastKeepAlive") or "",
                 "last_keepalive_wib": utc_str_to_wib(a.get("lastKeepAlive")),
                 "registered_wib": utc_str_to_wib(a.get("dateAdd")),
                 "is_core": is_core,
-                "rtr_ready": True if is_core else bool(rst.get("rtr_ready")),
-                "rtr_version": "2.0.0" if is_core else str(rst.get("rtr_version") or ""),
+                "merged_sum": merged_sum,
+                "config_sum": config_sum,
+                "policy_sync_status": policy_sync_status,
+                "rtr_ready": rtr_ready,
+                "rtr_version": rtr_ver,
+                "rtr_version_status": rtr_version_status,
                 "rtr_core_source": "local-core+shared" if is_core else str(rst.get("core_source") or "telemetry-only"),
                 "rtr_last_seen_wib": str(rst.get("last_seen_wib") or ""),
-                "group_config_status": str(a.get("group_config_status") or "synced"),
+                "group_config_status": grp_cfg_status,
             }
         )
 
     return {
         "api_ok": api_ok,
         "error": err_msg,
+        "baselines": baselines,
         "summary": {
             "total": len(sensors),
             "active": sum(1 for s in sensors if s["status"] == "active"),
             "disconnected": sum(1 for s in sensors if s["status"] != "active"),
             "windows": sum(1 for s in sensors if "win" in s["platform"]),
             "linux": sum(1 for s in sensors if any(k in s["platform"] for k in ("ubuntu", "debian", "centos", "rhel", "rocky", "linux"))),
+            "up_to_date": sum(1 for s in sensors if s["version_status"] == "up_to_date"),
+            "outdated": sum(1 for s in sensors if s["version_status"] != "up_to_date"),
+            "rtr_ready": sum(1 for s in sensors if s["rtr_ready"]),
+            "policy_synced": sum(1 for s in sensors if s["policy_sync_status"] == "synced"),
+            "policy_stale": sum(1 for s in sensors if s["policy_sync_status"] != "synced"),
         },
         "sensors": sensors,
     }

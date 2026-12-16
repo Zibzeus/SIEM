@@ -989,13 +989,17 @@
             <div class="card-hdr">
               <div>
                 <h3>Enrolled EDR Sensors (Click Any Sensor Row to Inspect Commands &amp; Kernel Activity)</h3>
-                <div class="card-sub">Menampilkan sensor Windows/Linux/Core. Klik baris sensor untuk melihat riwayat perintah &amp; syscall level kernel di bawah.</div>
+                <div class="card-sub">Menampilkan sensor Windows/Linux/Core beserta versi EDR agent, RTR Core, OS build/kernel, dan status sinkronisasi policy.</div>
               </div>
-              <button class="btn primary" onclick="loadEdr()">Refresh Fleet</button>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+                <button class="btn good" id="btn-check-versions" onclick="checkAllSensorVersions()">Check All Sensor Versions</button>
+                <button class="btn primary" onclick="loadEdr()">Refresh Fleet</button>
+              </div>
             </div>
+            <div id="edr-version-baseline" class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px; padding:7px 10px; background:rgba(15,23,42,.55); border:1px solid var(--border); border-radius:6px;">Loading baseline version inventory...</div>
             <div class="tbl-wrap">
               <table>
-                <thead><tr><th>ID / Hostname</th><th>IP &amp; OS</th><th>Status</th><th>Last Keepalive (WIB)</th><th>Actions</th></tr></thead>
+                <thead><tr><th>ID / Hostname</th><th>IP &amp; OS / Build</th><th>Sensor &amp; RTR Version</th><th>Status &amp; Policy Sync</th><th>Last Keepalive (WIB)</th><th>Actions</th></tr></thead>
                 <tbody id="edr-agents-body"></tbody>
               </table>
             </div>
@@ -2332,6 +2336,10 @@
             </span>
           </div>
           <div class="mono" style="color:var(--virtus-sky); font-size:11px; margin-top:6px;">${esc(sn.ip)} · ${esc(sn.os)}</div>
+          <div class="mono" style="color:var(--muted); font-size:10.5px; margin-top:4px; display:flex; justify-content:space-between; gap:6px;">
+            <span>${esc(sn.version||'Virtus EDR')} · <b style="color:${sn.policy_sync_status==='synced'?'#6EE7B7':'#FCD34D'}">${sn.policy_sync_status==='synced'?'Policy Synced':'Policy Stale'}</b></span>
+            <span>${esc(sn.os_build||'-')}</span>
+          </div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; font-size:11px; color:var(--muted);">
             <span>${esc(sn.last_keepalive_wib || '-')}</span>
             <span style="display:flex; gap:8px;">
@@ -2688,24 +2696,43 @@
       await openSensorDeepDive(_activeSensorId);
     }
 
-    async function loadEdrFleet() {
-      const d = await fetch('/virtus-api/edr/agents').then(r=>r.json());
+    function renderEdrFleetData(d, checkedAtWib) {
       const s = d.summary || {};
+      const b = d.baselines || {};
       if (document.getElementById('nav-edr-cnt')) document.getElementById('nav-edr-cnt').textContent = `${s.active||0}/${s.total||0}`;
+      const upAll = (s.total||0) > 0 && (s.up_to_date||0) === (s.total||0);
       document.getElementById('edr-kpis').innerHTML = `
-        <div class="kpi"><div class="lbl">Enrolled Sensors</div><div class="val">${s.total||0}</div></div>
-        <div class="kpi ok"><div class="lbl">Active Online</div><div class="val" style="color:#6EE7B7">${s.active||0}</div></div>
-        <div class="kpi sky"><div class="lbl">Windows Endpoints</div><div class="val" style="color:var(--virtus-sky)">${s.windows||0}</div></div>
-        <div class="kpi warn"><div class="lbl">Linux / Core</div><div class="val" style="color:#FCD34D">${s.linux||0}</div></div>`;
-      document.getElementById('edr-agents-body').innerHTML = (d.sensors||[]).map(x => `
-        <tr class="clickable ${x.id===_activeSensorId?'selected-row':''}" onclick="openSensorDeepDive('${esc(x.id)}')">
-          <td class="mono"><span class="dot ${x.status==='active'?'on':'off'}" style="margin-right:6px"></span><b>#${esc(x.id)}</b> · ${esc(x.name)}<br/><span style="color:var(--muted);font-size:11px">${esc((x.groups||[]).join(','))}</span></td>
-          <td class="mono">${esc(x.ip)}<br/><span style="color:var(--muted);font-size:11px">${esc(x.os)}</span></td>
+        <div class="kpi"><div class="lbl">Enrolled Sensors</div><div class="val">${s.total||0}</div><div class="sub">${s.windows||0} Win · ${s.linux||0} Linux/Core</div></div>
+        <div class="kpi ok"><div class="lbl">Active Online</div><div class="val" style="color:#6EE7B7">${s.active||0}</div><div class="sub">${s.disconnected||0} Disconnected</div></div>
+        <div class="kpi ${upAll?'ok':'warn'}"><div class="lbl">Agent Up-to-Date</div><div class="val" style="color:${upAll?'#6EE7B7':'#FCD34D'}">${s.up_to_date||0}/${s.total||0}</div><div class="sub mono">${esc(b.latest_agent_version||'Virtus EDR v4.14.10')}</div></div>
+        <div class="kpi sky"><div class="lbl">Policy Synced</div><div class="val" style="color:var(--virtus-sky)">${s.policy_synced||0}/${s.total||0}</div><div class="sub mono">MD5 ${esc((b.latest_merged_sum||'-').slice(0,8))}</div></div>
+        <div class="kpi ${(s.rtr_ready||0)>0?'ok':'warn'}"><div class="lbl">RTR Live Ready</div><div class="val" style="color:${(s.rtr_ready||0)>0?'#6EE7B7':'#FCD34D'}">${s.rtr_ready||0}/${s.total||0}</div><div class="sub mono">RTR Core v${esc(b.latest_rtr_version||'2.0.0')}</div></div>`;
+
+      const baseEl = document.getElementById('edr-version-baseline');
+      if (baseEl) {
+        const md5Short = b.latest_merged_sum ? `${b.latest_merged_sum.slice(0,12)}...` : 'unavailable';
+        const chkTxt = checkedAtWib ? ` · Checked Live: <b style="color:#6EE7B7">${esc(checkedAtWib)}</b>` : '';
+        baseEl.innerHTML = `Baseline → Agent: <b style="color:var(--virtus-sky)">${esc(b.latest_agent_version||'-')}</b> · RTR Core: <b style="color:#6EE7B7">v${esc(b.latest_rtr_version||'2.0.0')}</b> · Policy Bundle MD5: <b>${esc(md5Short)}</b>${chkTxt}`;
+      }
+
+      document.getElementById('edr-agents-body').innerHTML = (d.sensors||[]).map(x => {
+        const hashShort = x.is_core ? 'core-src' : ((x.merged_sum||'-').slice(0,8));
+        return `<tr class="clickable ${x.id===_activeSensorId?'selected-row':''}" onclick="openSensorDeepDive('${esc(x.id)}')">
+          <td class="mono"><span class="dot ${x.status==='active'?'on':'off'}" style="margin-right:6px"></span><b>#${esc(x.id)}</b> · ${esc(x.name)}<br/><span style="color:var(--muted);font-size:11px">grp: ${esc((x.groups||[]).join(','))}</span></td>
+          <td class="mono">${esc(x.ip)}<br/><span style="color:var(--muted);font-size:11px">${esc(x.os)}</span><br/><span style="color:var(--virtus-sky);font-size:10.5px">Build/Kernel: ${esc(x.os_build||'-')} (${esc(x.os_arch||'-')})</span></td>
+          <td class="mono">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              <b>${esc(x.version)}</b>
+              <span class="pill ${x.version_status==='up_to_date'?'ok':'crit'}">${x.version_status==='up_to_date'?'Up-to-Date':'Outdated'}</span>
+            </div>
+            <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
+              <span class="pill ${x.rtr_ready ? (x.rtr_version_status==='up_to_date'?'ok':'warn') : 'warn'}">${x.rtr_ready ? `RTR v${esc(x.rtr_version||'2.0.0')}` : 'RTR Not Installed'}</span>
+            </div>
+          </td>
           <td>
             <span class="pill ${x.status==='active'?'ok':'crit'}">${esc(x.status)}</span>
             <div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap">
-              <span class="pill ${x.rtr_ready?'ok':'warn'}">${x.rtr_ready ? `RTR Ready v${esc(x.rtr_version||'2.0')}` : 'Telemetry + AR'}</span>
-              ${x.group_config_status==='synced'?'<span class="pill sky">1514 Synced</span>':''}
+              <span class="pill ${x.policy_sync_status==='synced'?'sky':'warn'}">${x.policy_sync_status==='synced' ? `Policy Latest (${esc(hashShort)})` : `Policy Stale (${esc(hashShort)})`}</span>
             </div>
           </td>
           <td class="mono">${esc(x.last_keepalive_wib || '-')}</td>
@@ -2716,7 +2743,32 @@
               ${x.is_core?'':`<button class="btn sm danger" onclick="isolateSensor('${esc(x.id)}')">Isolate (HITL)</button>`}
             </div>
           </td>
-        </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No sensors enrolled</td></tr>';
+        </tr>`;
+      }).join('') || '<tr><td colspan="6" style="color:var(--muted)">No sensors enrolled</td></tr>';
+    }
+
+    async function loadEdrFleet() {
+      const d = await fetch('/virtus-api/edr/agents').then(r=>r.json());
+      renderEdrFleetData(d);
+    }
+
+    async function checkAllSensorVersions() {
+      const btn = document.getElementById('btn-check-versions');
+      const baseEl = document.getElementById('edr-version-baseline');
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking Versions & RTR...'; }
+      if (baseEl) baseEl.textContent = 'Memeriksa versi agent, OS build, hash policy 1514, dan melakukan live RTR probe pada semua sensor aktif...';
+      try {
+        const d = await fetch('/virtus-api/edr/check-versions', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({probe_rtr: true})
+        }).then(r=>r.json());
+        renderEdrFleetData(d, d.checked_at_wib || '');
+      } catch (e) {
+        if (baseEl) baseEl.innerHTML = `<span style="color:#FCA5A5">Version check failed: ${esc(e.message || e)}</span>`;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Check All Sensor Versions'; }
+      }
     }
 
     async function openSensorDeepDive(aid) {
@@ -2736,7 +2788,7 @@
       const sm = d.summary || {};
 
       document.getElementById('sd-title').innerHTML = `Sensor Inspector: <span style="color:var(--virtus-sky)">${esc(sn.name || aid)}</span> <span class="pill ${sn.status==='active'?'ok':'crit'}">${esc(sn.status || 'active')}</span>`;
-      document.getElementById('sd-subtitle').textContent = `ID: #${sn.id || '-'} · IP: ${sn.ip || '-'} · OS: ${sn.os || '-'} · Last Keepalive: ${sn.last_keepalive_wib || '-'}`;
+      document.getElementById('sd-subtitle').textContent = `ID: #${sn.id || '-'} · IP: ${sn.ip || '-'} · OS: ${sn.os || '-'} · Agent: ${sn.version || '-'} · Build: ${sn.os_build || '-'} · Policy: ${sn.policy_sync_status || '-'} · Last Keepalive: ${sn.last_keepalive_wib || '-'}`;
       const isoBtn = document.getElementById('sd-iso-btn');
       if (isoBtn) isoBtn.style.display = (sn.is_core || sn.platform === 'network') ? 'none' : 'inline-flex';
 

@@ -11,6 +11,7 @@ import shlex
 import socket
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -2905,6 +2906,47 @@ def rbac_endpoint():
 def edr_agents_endpoint():
     cfg = load_config()
     return jsonify(list_edr_agents(cfg))
+
+
+@app.route("/virtus-api/edr/check-versions", methods=["POST"])
+@require_auth(is_api=True)
+def edr_check_versions_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    probe_rtr = bool(body.get("probe_rtr", True))
+    fleet = list_edr_agents(cfg)
+    probe_results = []
+    if probe_rtr:
+        active_ids = [s["id"] for s in (fleet.get("sensors") or []) if s.get("status") == "active"]
+        if active_ids:
+            def _probe_one(sid):
+                try:
+                    return probe_sensor_rtr(cfg, sid)
+                except Exception as exc:
+                    return {"ok": False, "sensor_id": sid, "rtr_ready": False, "status": "Probe Error", "error": str(exc)}
+            with ThreadPoolExecutor(max_workers=min(4, len(active_ids))) as pool:
+                probe_results = list(pool.map(_probe_one, active_ids))
+            fleet = list_edr_agents(cfg)
+
+    checked_at_wib = utc_str_to_wib(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+    summary = fleet.get("summary") or {}
+    append_audit(
+        "edr_version_check",
+        request.virtus_user,
+        "human",
+        "check_all_sensor_versions",
+        target=f"fleet:{summary.get('total', 0)}",
+        policy_decision="ALLOW",
+        details={"summary": summary, "probe_rtr": probe_rtr},
+    )
+    return jsonify(
+        {
+            "ok": True,
+            "checked_at_wib": checked_at_wib,
+            "probe_results": probe_results,
+            **fleet,
+        }
+    )
 
 
 @app.route("/virtus-api/edr/installer-command", methods=["POST"])
