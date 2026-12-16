@@ -1,4 +1,4 @@
-# Referensi REST API, 24 MCP Tools & Arsitektur Docs
+# Referensi REST API, 26 MCP Tools & Arsitektur Docs
 
 RastroSOC menyediakan **REST API terautentikasi** untuk otomasi internal, Cloud/K8s ingestion, Exposure Management, dan SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/rastro-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menginspeksi seluruh telemetri secara aman.
 
@@ -11,12 +11,12 @@ sequenceDiagram
   autonumber
   participant CLI as Desktop AI Client (Claude / Gemini / Codex)
   participant MCP as /rastro-mcp (Bearer Auth Guard)
-  participant CH as ClickHouse OLAP (19 ZSTD Tables)
-  participant EXP as Exposure & SOAR Engine
+  participant CH as ClickHouse OLAP (21 ZSTD Tables)
+  participant EXP as Exposure, PQC & SOAR Engine
   participant AUD as SHA-256 Audit Ledger
 
   CLI->>MCP: POST initialize / tools/list
-  MCP-->>CLI: Daftar 24 Read-Only Tools & SKILL.md Resources
+  MCP-->>CLI: Daftar 26 Read-Only Tools & SKILL.md Resources
   CLI->>MCP: POST tools/call (search_alerts / get_exposure_summary / list_soar_playbooks)
   MCP->>CH: Query terparameter FINAL (WIB formatted)
   MCP->>EXP: Tarik summary CVEs, Drifts & Playbooks
@@ -39,6 +39,8 @@ sequenceDiagram
 | `/rastro-api/exposure/scan/agent` & `/scan/network` | `POST` | Scan on-demand via Rust RTR atau Defensive Network/TLS/HTTP Probe (RFC1918) |
 | `/rastro-api/exposure/drifts` & `/drifts/check` | `GET/POST` | Daftar dan evaluasi Exposure Drift (`EXP-DRIFT`) |
 | `/rastro-api/exposure/import` & `/remediate` | `POST` | Import Nuclei/Trivy/SARIF & antrekan perbaikan ke HITL Approval Queue |
+| `/rastro-api/pqc/summary` & `/audits` & `/scan` & `/cbom` | `GET/POST` | Audit Kesiapan Quantum (TLS 1.3 ML-KEM / SSH / Host CBOM) & Export CycloneDX 1.6 |
+| `/rastro-api/cwpp/workloads` & `/k8s-daemonset` | `GET` | Inventori container/pod CWPP & generator YAML DaemonSet Kubernetes pre-filled |
 | `/rastro-api/ingest/k8s-audit` & `/serverless` & `/cloud-identity` | `POST` | Webhook ingest Kubernetes Audit, Serverless, dan Entra/Workspace/CloudTrail |
 | `/rastro-api/playbooks` & `/<id>/run` & `/runs` | `GET/POST` | Manajemen YAML SOAR playbooks, dry-run/eksekusi & riwayat |
 | `/rastro-api/ticketing/config` & `/cloud/config` | `GET/POST` | Konfigurasi Jira/ServiceNow/TheHive & Cloud Identity pollers |
@@ -47,7 +49,7 @@ sequenceDiagram
 
 ---
 
-## Daftar Lengkap 24 MCP Tools (`/rastro-mcp`)
+## Daftar Lengkap 26 MCP Tools (`/rastro-mcp`)
 
 | # | Nama Tool | Deskripsi |
 | :-: | :--- | :--- |
@@ -75,6 +77,8 @@ sequenceDiagram
 | 22 | `list_exposure_drifts` | Riwayat perubahan permukaan serangan (`new_exposed_port`, `new_kev_cve`, `cis_regression`) |
 | 23 | `list_soar_playbooks` | Daftar YAML SOAR playbooks aktif dan riwayat eksekusi terakhir |
 | 24 | `list_cloud_k8s_alerts` | Daftar alert Kubernetes Audit, Serverless, dan Cloud Identity terbaru |
+| 25 | `get_pqc_audit_summary` | Ringkasan kesiapan Post-Quantum Cryptography (NIST FIPS 203/204/205) & risiko HNDL teratas |
+| 26 | `list_cwpp_workloads` | Inventori container & pod Kubernetes/Docker yang diaudit oleh `rastro-agent` CWPP |
 
 === "Contoh Konfigurasi MCP Client"
     ```json

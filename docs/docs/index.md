@@ -1,12 +1,12 @@
 # RastroSOC — Agentic SOC & SIEM
 
 <div class="rastro-hero" markdown>
-<h2>Platform Operasi Keamanan Generasi Baru Berbasis ClickHouse ZSTD, Rust Sensor v1.3.0, Exposure Mgmt &amp; SOAR</h2>
-<p>Menggabungkan analitik OLAP ClickHouse (~24x ZSTD compression), Rust Ingestor berlatensi rendah, Unified Rust Sensor <b>rastro-agent v1.3.0</b> (RTR, OS/App SBOM CVE, CIS Posture, Native FIM &amp; SHA-256 Self-Update), konektor <b>Kubernetes/Serverless/Cloud</b>, serta <b>24 MCP AI Tools</b> dalam zona waktu seragam <b>WIB (Asia/Jakarta, UTC+7)</b>.</p>
+<h2>Platform Operasi Keamanan Generasi Baru Berbasis ClickHouse ZSTD, Rust Sensor v1.4.0, PQC CBOM, CWPP &amp; SOAR</h2>
+<p>Menggabungkan analitik OLAP ClickHouse (~24x ZSTD compression, 21 tabel), Rust Ingestor berlatensi rendah, Unified Rust Sensor <b>rastro-agent v1.4.0</b> (RTR, OS/App SBOM CVE, PQC CBOM, K8s Container CWPP, CIS Posture, Native FIM &amp; SHA-256 Self-Update), <b>rastro-serverless-ext</b>, serta <b>26 MCP AI Tools</b> dalam zona waktu seragam <b>WIB (Asia/Jakarta, UTC+7)</b>.</p>
 <a href="quickstart/" class="md-button md-button--primary">Quickstart 5 Menit</a>
-<a href="exposure-management/" class="md-button">Exposure &amp; CVE</a>
-<a href="soar-playbooks/" class="md-button">SOAR &amp; Self-Update</a>
-<a href="api-mcp-reference/" class="md-button">API &amp; 24 MCP Tools</a>
+<a href="quantum-pqc-cbom/" class="md-button">Quantum / PQC Audit</a>
+<a href="cloud-k8s-serverless/" class="md-button">Hybrid CNAPP/CWPP</a>
+<a href="api-mcp-reference/" class="md-button">API &amp; 26 MCP Tools</a>
 </div>
 
 ---
@@ -17,18 +17,18 @@
 flowchart TB
   subgraph SRC["1. Endpoint, Network & Cloud Sources"]
     NDR["ExtraHop Reveal(x) NDR\nCEF / Syslog :5514"]
-    RA["Unified Rust Sensor v1.3.0 (Linux & Windows)\nRTR · OS/App SBOM · CIS · Open Ports · FIM"]
-    K8S["Kubernetes Audit + DaemonSet\nServerless (Lambda / Workers)"]
-    CLD["Cloud Identity & Probe\nEntra ID · Google Workspace · Network/TLS Probe"]
+    RA["Unified Rust Sensor v1.4.0 (Linux & Windows)\nRTR · OS/App SBOM · CIS · PQC CBOM · K8s CWPP"]
+    K8S["Kubernetes Audit + DaemonSet\nServerless CWPP Ext (Lambda / Cloud Run)"]
+    CLD["Cloud Identity & PQC Probe\nEntra ID · GWS · TLS 1.3 ML-KEM · SSH KEX"]
   end
 
   subgraph DET["2. Rust Ingestion & Enrichment Pipelines"]
     ING["rastro-ingestor (Rust :5514 & :9108)\nIP/MAC Split · Kernel Fields · WIB"]
-    EXP["exposure_engine.py + cloud_connectors.py\nOSV.dev · CISA KEV · EPSS · K8S/SLS Rules"]
+    EXP["exposure_engine.py + pqc_engine.py + cloud_connectors\nOSV.dev · KEV · EPSS · FIPS 203/204 · CWPP"]
   end
 
-  subgraph CORE["3. ClickHouse OLAP (19 ZSTD Tables) & Pull Seams"]
-    CH[("ClickHouse (ZSTD(3)/ZSTD(6)/DoubleDelta/T64)\nalerts · exposure_* · playbook_runs · audit_ledger")]
+  subgraph CORE["3. ClickHouse OLAP (21 ZSTD Tables) & Pull Seams"]
+    CH[("ClickHouse (ZSTD(3)/ZSTD(6)/DoubleDelta/T64)\nalerts · exposure_pqc_audit · cwpp_workloads · audit_ledger")]
     SEAMS["Agentic Seam Registry (Pull)\nNDR · EDR · Identity · CDR · TI"]
   end
 
@@ -36,7 +36,7 @@ flowchart TB
     CMD["Fast Search · Exposure & Drift\nFalcon Attack Graph · EDR Kernel"]
     RTR["Real Time Response (RTR)\nShell · SHA-256 Self-Update"]
     SOAR["SOAR Playbooks & Ticketing\nJira · ServiceNow · TheHive"]
-    AI["AI Advisor & Custom Agents\n24 MCP Tools · SKILL.md · FinOps"]
+    AI["AI Advisor & Custom Agents\n26 MCP Tools · SKILL.md · FinOps"]
   end
 
   subgraph RESP["5. Policy Gate & Live Containment"]
@@ -68,13 +68,13 @@ flowchart TB
 
     [:octicons-arrow-right-24: Fast Search & Timeline](search-timeline.md)
 
--   :material-shield-bug-outline:{ .lg .middle } **Exposure Mgmt, CVE & Drift Alerting**
+-   :material-shield-bug-outline:{ .lg .middle } **Exposure Mgmt, PQC (CBOM) & Drift**
 
     ---
 
-    1 sensor Rust mengumpulkan OS packages, App SBOM-Lite (`npm`/`PyPI`/`Packagist`/`Go`), Open Ports & CIS Hardening, dipadukan CISA KEV + EPSS + Defensive Network/TLS Probe.
+    1 sensor Rust mengumpulkan OS/App SBOM CVE, Open Ports, CIS Hardening & Host Crypto BOM (OpenSSL/OpenSSH/Certs), dipadukan probe TLS 1.3 ML-KEM & ekspor CycloneDX 1.6.
 
-    [:octicons-arrow-right-24: Exposure & Vuln Management](exposure-management.md)
+    [:octicons-arrow-right-24: Exposure & CVE](exposure-management.md) &nbsp;|&nbsp; [:octicons-arrow-right-24: Quantum / PQC Audit](quantum-pqc-cbom.md)
 
 -   :material-console-line:{ .lg .middle } **RTR Console, FIM & Self-Update**
 
@@ -100,13 +100,13 @@ flowchart TB
 
     [:octicons-arrow-right-24: Falcon Graph & Correlations](correlations-graph.md)
 
--   :material-robot-outline:{ .lg .middle } **AI Studio, 24 MCP Tools & Native Auth**
+-   :material-robot-outline:{ .lg .middle } **AI Studio, 26 MCP Tools & Native Auth**
 
     ---
 
-    24 read-only MCP tools, custom `SKILL.md`, SQLite Native Auth + TOTP 2FA, kebijakan MSSP per-tenant, FinOps budget guard, dan SHA-256 Audit Ledger.
+    26 read-only MCP tools, custom `SKILL.md`, SQLite Native Auth + TOTP 2FA, kebijakan MSSP per-tenant, FinOps budget guard, dan SHA-256 Audit Ledger.
 
-    [:octicons-arrow-right-24: REST API & 24 MCP Tools](api-mcp-reference.md)
+    [:octicons-arrow-right-24: REST API & 26 MCP Tools](api-mcp-reference.md)
 
 </div>
 

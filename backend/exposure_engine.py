@@ -838,6 +838,8 @@ def ingest_agent_exposure(payload, ch_query, ch_insert, cfg=None, notify_fn=None
     app_deps = payload.get("app_dependencies") or []
     open_ports = payload.get("open_ports") or []
     posture_checks = payload.get("posture_checks") or []
+    crypto_inventory = payload.get("crypto_inventory") or None
+    containers = payload.get("containers") or []
     now_utc = _utc_ms_now()
 
     kev_cache = load_kev_cache(auto_sync_if_missing=True)
@@ -1013,6 +1015,25 @@ def ingest_agent_exposure(payload, ch_query, ch_insert, cfg=None, notify_fn=None
                 "last_seen": now_utc,
             })
 
+    pqc_eval = {"rows": 0, "findings": []}
+    if isinstance(crypto_inventory, dict):
+        try:
+            import pqc_engine
+            pqc_eval = pqc_engine.evaluate_host_cbom(asset_id, sensor_id, hostname, ip, crypto_inventory, ch_insert)
+            for pf in (pqc_eval.get("findings") or []):
+                prev = existing_meta.get(pf["finding_id"], {})
+                if prev.get("status") == "accepted_risk":
+                    pf["status"] = "accepted_risk"
+                pf["first_seen"] = prev.get("first_seen") or now_utc
+                findings.append(pf)
+        except Exception:
+            pass
+
+    cwpp_eval = {"workloads": 0, "findings": []}
+    if isinstance(containers, list) and containers:
+        cwpp_eval = ingest_cwpp_workloads(asset_id, sensor_id, hostname, ip, containers, ch_insert, existing_meta=existing_meta)
+        findings.extend(cwpp_eval.get("findings") or [])
+
     if findings:
         ch_insert("rastrosoc.exposure_findings", findings)
 
@@ -1084,8 +1105,121 @@ def ingest_agent_exposure(payload, ch_query, ch_insert, cfg=None, notify_fn=None
         "exposure_score": scores["exposure_score"],
         "kev_count": scores["kev_count"],
         "drifts_detected": len(drifts),
+        "pqc_items": pqc_eval.get("rows", 0),
+        "cwpp_workloads": cwpp_eval.get("workloads", 0),
         "duration_ms": dur_ms,
     }
+
+
+def ingest_cwpp_workloads(asset_id, sensor_id, hostname, ip, containers, ch_insert, existing_meta=None):
+    now_utc = _utc_ms_now()
+    rows = []
+    findings = []
+    existing_meta = existing_meta or {}
+    for c in (containers or [])[:150]:
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("container_id") or c.get("id") or "")
+        cname = str(c.get("container_name") or c.get("name") or cid[:12] or "container")
+        if not cid:
+            cid = hashlib.sha256(f"{asset_id}:{cname}".encode()).hexdigest()[:16]
+        priv = 1 if c.get("privileged") else 0
+        hnet = 1 if c.get("host_network") else 0
+        hpid = 1 if c.get("host_pid") else 0
+        root = 1 if c.get("run_as_root") else 0
+        sock = 1 if c.get("sock_mounted") else 0
+        flags = list(c.get("risk_flags") or [])
+        if priv and "privileged" not in flags:
+            flags.append("privileged")
+        if sock and "runtime_socket_mounted" not in flags:
+            flags.append("runtime_socket_mounted")
+        if hpid and "hostPID" not in flags:
+            flags.append("hostPID")
+        if hnet and "hostNetwork" not in flags:
+            flags.append("hostNetwork")
+        if root and "runAsRoot" not in flags:
+            flags.append("runAsRoot")
+
+        rscore = min(100, priv * 45 + sock * 40 + hpid * 25 + hnet * 20 + root * 15)
+        rows.append({
+            "asset_id": asset_id,
+            "container_id": cid,
+            "sensor_id": sensor_id,
+            "hostname": hostname,
+            "ip": ip,
+            "runtime": str(c.get("runtime") or "containerd"),
+            "pod_name": str(c.get("pod_name") or cname),
+            "namespace": str(c.get("namespace") or "default"),
+            "container_name": cname,
+            "image": str(c.get("image") or "unknown"),
+            "state": str(c.get("state") or "running").lower(),
+            "privileged": priv,
+            "host_network": hnet,
+            "host_pid": hpid,
+            "run_as_root": root,
+            "sock_mounted": sock,
+            "risk_score": rscore,
+            "risk_flags_json": json.dumps(flags),
+            "scanned_at": now_utc,
+        })
+        if priv or sock or hpid or hnet or root:
+            sev = "critical" if (priv or sock) else ("high" if (hpid or hnet) else "medium")
+            fid = f"cwpp:{cid[:24]}"
+            prev = existing_meta.get(fid, {})
+            st = prev.get("status") if prev.get("status") == "accepted_risk" else "open"
+            findings.append({
+                "finding_id": fid,
+                "asset_id": asset_id,
+                "sensor_id": sensor_id,
+                "hostname": hostname,
+                "ip": ip,
+                "category": "cwpp",
+                "cve_id": f"CWPP-{cname.upper()[:20]}",
+                "title": f"Container Risk ({', '.join(flags[:3])}): {cname} on {hostname}",
+                "package_name": str(c.get("image") or cname),
+                "installed_version": str(c.get("runtime") or "container"),
+                "fixed_version": "non-root / drop CAP_SYS_ADMIN",
+                "severity": sev,
+                "cvss_score": 9.0 if sev == "critical" else (7.5 if sev == "high" else 5.0),
+                "epss_score": 0.0,
+                "is_kev": 0,
+                "runtime_exposed": 1,
+                "priority_score": max(rscore, 55),
+                "port": 0,
+                "protocol": str(c.get("runtime") or "container"),
+                "evidence": f"pod={c.get('namespace', 'default')}/{c.get('pod_name', cname)} image={c.get('image', '')} flags={','.join(flags)}",
+                "remediation_cmd": "Set securityContext.privileged=false, runAsNonRoot=true, and remove hostPath socket mounts",
+                "status": st,
+                "first_seen": prev.get("first_seen") or now_utc,
+                "last_seen": now_utc,
+            })
+    if rows and ch_insert:
+        ch_insert("rastrosoc.cwpp_workloads", rows)
+    return {"workloads": len(rows), "findings": findings}
+
+
+def list_cwpp_workloads(ch_query, limit=120):
+    lim = max(1, min(400, int(limit or 120)))
+    rows = ch_query(
+        f"SELECT asset_id, container_id, sensor_id, hostname, ip, runtime, pod_name, namespace, "
+        f"container_name, image, state, privileged, host_network, host_pid, run_as_root, sock_mounted, "
+        f"risk_score, risk_flags_json, scanned_at "
+        f"FROM rastrosoc.cwpp_workloads FINAL ORDER BY risk_score DESC, scanned_at DESC LIMIT {lim}"
+    ).get("data") or []
+    for r in rows:
+        r["scanned_wib"] = utc_str_to_wib(r.get("scanned_at"))
+        try:
+            r["risk_flags"] = json.loads(r.get("risk_flags_json") or "[]")
+        except Exception:
+            r["risk_flags"] = []
+    summary = {
+        "total": len(rows),
+        "privileged": sum(1 for r in rows if int(r.get("privileged") or 0) == 1),
+        "host_escape": sum(1 for r in rows if int(r.get("host_pid") or 0) == 1 or int(r.get("host_network") or 0) == 1 or int(r.get("sock_mounted") or 0) == 1),
+        "run_as_root": sum(1 for r in rows if int(r.get("run_as_root") or 0) == 1),
+        "hosts": len({r.get("hostname") for r in rows if r.get("hostname")}),
+    }
+    return {"summary": summary, "workloads": rows}
 
 
 # ------------------------------------------------------------------ 2. Defensive Network/TLS/HTTP Probe

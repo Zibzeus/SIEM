@@ -851,12 +851,504 @@ fn collect_app_dependencies() -> Vec<Value> {
     out
 }
 
+fn run_cmd_text(bin: &str, args: &[&str]) -> String {
+    match Command::new(bin).args(args).output() {
+        Ok(res) => format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&res.stdout),
+            String::from_utf8_lossy(&res.stderr)
+        )
+        .trim()
+        .to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn collect_crypto_inventory() -> Value {
+    let mut libraries: Vec<Value> = Vec::new();
+    let mut certs_and_keys: Vec<Value> = Vec::new();
+    let mut configs: Vec<Value> = Vec::new();
+
+    // 1. Crypto libraries & runtimes
+    let ossl = run_cmd_text("openssl", &["version"]);
+    if let Some(ver) = extract_first_semver(&ossl) {
+        let providers = run_cmd_text("openssl", &["list", "-providers"]);
+        libraries.push(json!({
+            "name": "openssl",
+            "version": ver,
+            "detail": ossl.lines().next().unwrap_or(""),
+            "providers": providers.chars().take(240).collect::<String>(),
+        }));
+    }
+
+    let sshv = run_cmd_text("ssh", &["-V"]);
+    if let Some(ver) = extract_first_semver(&sshv) {
+        libraries.push(json!({
+            "name": "openssh",
+            "version": ver,
+            "detail": sshv.lines().next().unwrap_or(""),
+            "providers": "",
+        }));
+    }
+
+    let gov = run_cmd_text("go", &["version"]);
+    if let Some(ver) = extract_first_semver(&gov) {
+        libraries.push(json!({
+            "name": "go",
+            "version": ver,
+            "detail": gov.lines().next().unwrap_or(""),
+            "providers": "",
+        }));
+    }
+
+    #[cfg(not(windows))]
+    {
+        let pyc = run_cmd_text(
+            "python3",
+            &["-c", "import cryptography; print(cryptography.__version__)"],
+        );
+        if let Some(ver) = extract_first_semver(&pyc) {
+            libraries.push(json!({
+                "name": "python-cryptography",
+                "version": ver,
+                "detail": format!("cryptography {}", ver),
+                "providers": "",
+            }));
+        }
+
+        // 2a. SSH Public Host Keys (/etc/ssh/ssh_host_*.pub) - strictly .pub only
+        if let Ok(entries) = fs::read_dir("/etc/ssh") {
+            for ent in entries.flatten() {
+                let name = ent.file_name().to_string_lossy().to_string();
+                if name.starts_with("ssh_host_") && name.ends_with(".pub") {
+                    if let Ok(txt) = fs::read_to_string(ent.path()) {
+                        if txt.contains("PRIVATE KEY") {
+                            continue;
+                        }
+                        let parts: Vec<&str> = txt.split_whitespace().collect();
+                        if !parts.is_empty() {
+                            let alg = parts[0];
+                            let bits = if alg.contains("ed25519") {
+                                255
+                            } else if alg.contains("nistp384") {
+                                384
+                            } else if alg.contains("nistp521") {
+                                521
+                            } else if alg.contains("nistp256") {
+                                256
+                            } else {
+                                2048
+                            };
+                            certs_and_keys.push(json!({
+                                "kind": "ssh_host_key",
+                                "path": ent.path().display().to_string(),
+                                "algorithm": alg,
+                                "bits": bits,
+                                "signature_algo": alg,
+                                "subject": parts.get(2).copied().unwrap_or("ssh-host"),
+                                "not_after": "permanent",
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2b. Nginx public TLS certificates + config audit (strictly skip private keys)
+        let mut nginx_cert_paths: HashSet<String> = HashSet::new();
+        let mut nginx_cfg_lines: Vec<String> = Vec::new();
+        let mut nginx_files = vec![PathBuf::from("/etc/nginx/nginx.conf")];
+        for dir in &["/etc/nginx/sites-enabled", "/etc/nginx/conf.d"] {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for ent in entries.flatten() {
+                    nginx_files.push(ent.path());
+                }
+            }
+        }
+        for nf in nginx_files {
+            if let Ok(raw) = fs::read_to_string(&nf) {
+                for line in raw.lines() {
+                    let tr = line.trim();
+                    if tr.starts_with('#') {
+                        continue;
+                    }
+                    if tr.starts_with("ssl_certificate ") && !tr.starts_with("ssl_certificate_key") {
+                        let p = tr
+                            .trim_start_matches("ssl_certificate ")
+                            .trim_end_matches(';')
+                            .trim()
+                            .to_string();
+                        if !p.is_empty() && !p.to_lowercase().contains("privkey") {
+                            nginx_cert_paths.insert(p);
+                        }
+                    }
+                    if tr.starts_with("ssl_protocols")
+                        || tr.starts_with("ssl_ecdh_curve")
+                        || tr.starts_with("ssl_ciphers")
+                    {
+                        nginx_cfg_lines.push(tr.trim_end_matches(';').to_string());
+                    }
+                }
+            }
+        }
+        if !nginx_cfg_lines.is_empty() {
+            configs.push(json!({
+                "service": "nginx",
+                "summary": nginx_cfg_lines.join(" | ").chars().take(480).collect::<String>(),
+            }));
+        }
+
+        for cp in nginx_cert_paths.into_iter().take(12) {
+            if let Ok(head) = fs::read_to_string(&cp) {
+                if head.contains("PRIVATE KEY") || !head.contains("BEGIN CERTIFICATE") {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            let xtxt = run_cmd_text("openssl", &["x509", "-in", &cp, "-noout", "-subject", "-enddate", "-text"]);
+            if !xtxt.is_empty() {
+                let mut algo = "X509".to_string();
+                let mut bits = 0u16;
+                let mut sig = "unknown".to_string();
+                let mut subj = String::new();
+                let mut not_after = String::new();
+                for ln in xtxt.lines() {
+                    let t = ln.trim();
+                    if let Some(rest) = t.strip_prefix("subject=") {
+                        subj = rest.trim().to_string();
+                    } else if let Some(rest) = t.strip_prefix("notAfter=") {
+                        not_after = rest.trim().to_string();
+                    } else if t.starts_with("Signature Algorithm:") && sig == "unknown" {
+                        sig = t.trim_start_matches("Signature Algorithm:").trim().to_string();
+                    } else if t.contains("Public-Key:") || t.contains("RSA Public-Key:") {
+                        if let Some(num) = t.split(|c: char| !c.is_ascii_digit()).find(|s| !s.is_empty()) {
+                            bits = num.parse::<u16>().unwrap_or(0);
+                        }
+                        if t.contains("RSA") {
+                            algo = format!("RSA-{}", bits);
+                        } else if t.contains("EC") || t.contains("ASN1") {
+                            algo = format!("ECDSA-{}", bits);
+                        }
+                    } else if t.contains("ED25519") {
+                        algo = "Ed25519".to_string();
+                        bits = 255;
+                    }
+                }
+                certs_and_keys.push(json!({
+                    "kind": "x509_public_cert",
+                    "path": cp,
+                    "algorithm": algo,
+                    "bits": bits,
+                    "signature_algo": sig,
+                    "subject": subj,
+                    "not_after": not_after,
+                }));
+            }
+        }
+
+        // 3. SSHD crypto posture
+        let mut sshd_lines: Vec<String> = Vec::new();
+        let mut ssh_files = vec![PathBuf::from("/etc/ssh/sshd_config")];
+        if let Ok(entries) = fs::read_dir("/etc/ssh/sshd_config.d") {
+            for ent in entries.flatten() {
+                ssh_files.push(ent.path());
+            }
+        }
+        for sf in ssh_files {
+            if let Ok(raw) = fs::read_to_string(&sf) {
+                for line in raw.lines() {
+                    let tr = line.trim();
+                    if tr.starts_with('#') {
+                        continue;
+                    }
+                    let low = tr.to_lowercase();
+                    if low.starts_with("kexalgorithms")
+                        || low.starts_with("hostkeyalgorithms")
+                        || low.starts_with("ciphers")
+                        || low.starts_with("macs")
+                    {
+                        sshd_lines.push(tr.to_string());
+                    }
+                }
+            }
+        }
+        configs.push(json!({
+            "service": "openssh-sshd",
+            "summary": if sshd_lines.is_empty() {
+                format!("sshd_config default KEX ({})", sshv.lines().next().unwrap_or("OpenSSH"))
+            } else {
+                sshd_lines.join(" | ").chars().take(480).collect::<String>()
+            },
+        }));
+    }
+
+    #[cfg(windows)]
+    {
+        let ps_out = run_cmd_text(
+            "powershell",
+            &[
+                "-NoProfile",
+                "-Command",
+                "Get-ChildItem Cert:\\LocalMachine\\My | Select-Object -First 15 Subject, @{N='Algo';E={$_.PublicKey.Oid.FriendlyName}}, @{N='Bits';E={$_.PublicKey.Key.KeySize}}, @{N='Sig';E={$_.SignatureAlgorithm.FriendlyName}}, @{N='NotAfter';E={$_.NotAfter.ToString('yyyy-MM-dd')}} | ConvertTo-Json -Compress",
+            ],
+        );
+        if let Ok(val) = serde_json::from_str::<Value>(&ps_out) {
+            let items = if val.is_array() {
+                val.as_array().cloned().unwrap_or_default()
+            } else if val.is_object() {
+                vec![val]
+            } else {
+                vec![]
+            };
+            for it in items {
+                let alg = it.get("Algo").and_then(|x| x.as_str()).unwrap_or("RSA");
+                let bits = it.get("Bits").and_then(|x| x.as_u64()).unwrap_or(0);
+                certs_and_keys.push(json!({
+                    "kind": "windows_cert_store",
+                    "path": "Cert:\\LocalMachine\\My",
+                    "algorithm": format!("{}-{}", alg, bits),
+                    "bits": bits,
+                    "signature_algo": it.get("Sig").and_then(|x| x.as_str()).unwrap_or("-"),
+                    "subject": it.get("Subject").and_then(|x| x.as_str()).unwrap_or(""),
+                    "not_after": it.get("NotAfter").and_then(|x| x.as_str()).unwrap_or(""),
+                }));
+            }
+        }
+    }
+
+    json!({
+        "libraries": libraries,
+        "certs_and_keys": certs_and_keys,
+        "configs": configs,
+    })
+}
+
+fn collect_container_workloads() -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    #[cfg(not(windows))]
+    {
+        let mut seen_ids: HashSet<String> = HashSet::new();
+
+        // 1. Kubernetes CRI / containerd via crictl (read-only)
+        let cri_raw = run_cmd_text("crictl", &["ps", "-o", "json"]);
+        if let Ok(val) = serde_json::from_str::<Value>(&cri_raw) {
+            if let Some(arr) = val.get("containers").and_then(|x| x.as_array()) {
+                for c in arr.iter().take(40) {
+                    let cid = c.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if cid.is_empty() || seen_ids.contains(&cid) {
+                        continue;
+                    }
+                    seen_ids.insert(cid.clone());
+                    let labels = c.get("labels").cloned().unwrap_or_else(|| json!({}));
+                    let cname = c
+                        .get("metadata")
+                        .and_then(|m| m.get("name"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("container")
+                        .to_string();
+                    let pod_name = labels
+                        .get("io.kubernetes.pod.name")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or(&cname)
+                        .to_string();
+                    let ns = labels
+                        .get("io.kubernetes.pod.namespace")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("default")
+                        .to_string();
+                    let img = c
+                        .get("image")
+                        .and_then(|m| m.get("image"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("unknown")
+                        .to_string();
+
+                    let mut priv_flag = false;
+                    let mut hnet = false;
+                    let mut hpid = false;
+                    let mut root_flag = false;
+                    let mut sock_flag = false;
+                    let mut flags: Vec<String> = Vec::new();
+
+                    let insp = run_cmd_text("crictl", &["inspect", &cid]);
+                    if let Ok(iv) = serde_json::from_str::<Value>(&insp) {
+                        let sctx = iv
+                            .pointer("/status/linux/securityContext")
+                            .or_else(|| iv.pointer("/info/runtimeSpec/linux"));
+                        if let Some(sc) = sctx {
+                            if sc.get("privileged").and_then(|x| x.as_bool()) == Some(true) {
+                                priv_flag = true;
+                                flags.push("privileged".to_string());
+                            }
+                        }
+                        if let Some(uid) = iv.pointer("/info/runtimeSpec/process/user/uid").and_then(|x| x.as_u64()) {
+                            if uid == 0 {
+                                root_flag = true;
+                                flags.push("runAsRoot".to_string());
+                            }
+                        }
+                        if let Some(mounts) = iv.pointer("/status/mounts").and_then(|x| x.as_array()) {
+                            for m in mounts {
+                                let hp = m.get("hostPath").and_then(|x| x.as_str()).unwrap_or("");
+                                if hp.contains("docker.sock") || hp.contains("containerd.sock") {
+                                    sock_flag = true;
+                                    flags.push("runtime_socket_mounted".to_string());
+                                }
+                            }
+                        }
+                        if let Some(nss) = iv.pointer("/info/runtimeSpec/linux/namespaces").and_then(|x| x.as_array()) {
+                            let has_net_ns = nss.iter().any(|n| n.get("type").and_then(|t| t.as_str()) == Some("network"));
+                            let has_pid_ns = nss.iter().any(|n| n.get("type").and_then(|t| t.as_str()) == Some("pid"));
+                            if !has_net_ns {
+                                hnet = true;
+                                flags.push("hostNetwork".to_string());
+                            }
+                            if !has_pid_ns {
+                                hpid = true;
+                                flags.push("hostPID".to_string());
+                            }
+                        }
+                    }
+                    out.push(json!({
+                        "container_id": cid,
+                        "container_name": cname,
+                        "pod_name": pod_name,
+                        "namespace": ns,
+                        "image": img,
+                        "runtime": "containerd-cri",
+                        "state": "running",
+                        "privileged": priv_flag,
+                        "host_network": hnet,
+                        "host_pid": hpid,
+                        "run_as_root": root_flag,
+                        "sock_mounted": sock_flag,
+                        "risk_flags": flags,
+                    }));
+                }
+            }
+        }
+
+        // 2. Docker runtime containers
+        let d_raw = run_cmd_text(
+            "docker",
+            &["ps", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}"],
+        );
+        for line in d_raw.lines().take(40) {
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() < 3 {
+                continue;
+            }
+            let cid = cols[0].trim().to_string();
+            if cid.is_empty() || seen_ids.contains(&cid) {
+                continue;
+            }
+            seen_ids.insert(cid.clone());
+            let cname = cols[1].trim().to_string();
+            let img = cols[2].trim().to_string();
+            let state = cols.get(3).copied().unwrap_or("running").trim().to_string();
+            let mut priv_flag = false;
+            let mut hnet = false;
+            let mut hpid = false;
+            let mut root_flag = false;
+            let mut sock_flag = false;
+            let mut flags: Vec<String> = Vec::new();
+            let insp = run_cmd_text("docker", &["inspect", &cid]);
+            if let Ok(iv) = serde_json::from_str::<Value>(&insp) {
+                if let Some(obj) = iv.as_array().and_then(|a| a.first()) {
+                    if obj.pointer("/HostConfig/Privileged").and_then(|x| x.as_bool()) == Some(true) {
+                        priv_flag = true;
+                        flags.push("privileged".to_string());
+                    }
+                    if obj.pointer("/HostConfig/NetworkMode").and_then(|x| x.as_str()) == Some("host") {
+                        hnet = true;
+                        flags.push("hostNetwork".to_string());
+                    }
+                    if obj.pointer("/HostConfig/PidMode").and_then(|x| x.as_str()) == Some("host") {
+                        hpid = true;
+                        flags.push("hostPID".to_string());
+                    }
+                    let u = obj.pointer("/Config/User").and_then(|x| x.as_str()).unwrap_or("");
+                    if u.is_empty() || u == "0" || u == "root" {
+                        root_flag = true;
+                        flags.push("runAsRoot".to_string());
+                    }
+                    if let Some(mounts) = obj.get("Mounts").and_then(|x| x.as_array()) {
+                        for m in mounts {
+                            let src = m.get("Source").and_then(|x| x.as_str()).unwrap_or("");
+                            if src.contains("docker.sock") || src.contains("containerd.sock") {
+                                sock_flag = true;
+                                flags.push("runtime_socket_mounted".to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            out.push(json!({
+                "container_id": cid,
+                "container_name": cname,
+                "pod_name": cname,
+                "namespace": "docker",
+                "image": img,
+                "runtime": "docker",
+                "state": state,
+                "privileged": priv_flag,
+                "host_network": hnet,
+                "host_pid": hpid,
+                "run_as_root": root_flag,
+                "sock_mounted": sock_flag,
+                "risk_flags": flags,
+            }));
+        }
+
+        // 3. Cgroup fallback when container socket exists without crictl/docker CLI
+        if out.is_empty()
+            && (Path::new("/run/containerd/containerd.sock").exists()
+                || Path::new("/var/run/docker.sock").exists())
+        {
+            if let Ok(entries) = fs::read_dir("/proc") {
+                for ent in entries.flatten().take(400) {
+                    if !ent.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+                        continue;
+                    }
+                    if let Ok(cg) = fs::read_to_string(ent.path().join("cgroup")) {
+                        if cg.contains("kubepods") || cg.contains("containerd") || cg.contains("docker") {
+                            let cid = cg.lines().next().unwrap_or("container").trim().chars().take(48).collect::<String>();
+                            if !seen_ids.contains(&cid) {
+                                seen_ids.insert(cid.clone());
+                                out.push(json!({
+                                    "container_id": cid,
+                                    "container_name": "runtime-workload",
+                                    "pod_name": "k8s-pod",
+                                    "namespace": "kubepods",
+                                    "image": "cgroup-detected",
+                                    "runtime": "containerd",
+                                    "state": "running",
+                                    "privileged": false,
+                                    "host_network": false,
+                                    "host_pid": false,
+                                    "run_as_root": false,
+                                    "sock_mounted": false,
+                                    "risk_flags": [],
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn build_exposure_payload(agent_id: &str, sensor_id: &str, hostname: &str, host_ip: &str) -> (String, Value) {
     let (os_pretty, os_id, os_version, kernel) = detect_os_meta();
     let packages = collect_packages();
     let app_dependencies = collect_app_dependencies();
     let open_ports = collect_open_ports();
     let posture_checks = collect_posture_checks();
+    let crypto_inventory = collect_crypto_inventory();
+    let containers = collect_container_workloads();
 
     let canonical = json!({
         "os": os_pretty,
@@ -867,6 +1359,8 @@ fn build_exposure_payload(agent_id: &str, sensor_id: &str, hostname: &str, host_
         "app_dependencies": app_dependencies,
         "open_ports": open_ports,
         "posture_checks": posture_checks,
+        "crypto_inventory": crypto_inventory,
+        "containers": containers,
     });
     let mut hasher = Sha256::new();
     hasher.update(canonical.to_string().as_bytes());
@@ -889,6 +1383,8 @@ fn build_exposure_payload(agent_id: &str, sensor_id: &str, hostname: &str, host_
         "app_dependencies": app_dependencies,
         "open_ports": open_ports,
         "posture_checks": posture_checks,
+        "crypto_inventory": crypto_inventory,
+        "containers": containers,
         "scanned_wib": wib_now(),
     });
     (inv_hash, payload)
@@ -1585,7 +2081,7 @@ fn main() {
             "arch": env::consts::ARCH,
             "version": env!("CARGO_PKG_VERSION"),
             "rss_mb": read_rss_mb(),
-            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "self-update", "fim-watcher", "persistence-watch"]
+            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "pqc-cbom", "cwpp-containers", "self-update", "fim-watcher", "persistence-watch"]
         });
         match http
             .post(&format!("{}/rastro-api/agent/register", server))
@@ -1649,7 +2145,7 @@ fn main() {
                     "arch": env::consts::ARCH,
                     "version": env!("CARGO_PKG_VERSION"),
                     "rss_mb": read_rss_mb(),
-                    "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "self-update", "fim-watcher", "persistence-watch"],
+                    "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "pqc-cbom", "cwpp-containers", "self-update", "fim-watcher", "persistence-watch"],
                 }));
             last_reg = Instant::now();
         }

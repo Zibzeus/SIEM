@@ -445,3 +445,58 @@ ENGINE = MergeTree
 ORDER BY (ts, run_id)
 TTL toDateTime(ts) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.exposure_pqc_audit
+(
+    `asset_id` String,
+    `target_key` String,
+    `sensor_id` String,
+    `hostname` String,
+    `ip` String,
+    `audit_kind` LowCardinality(String),
+    `port` UInt16,
+    `protocol` String,
+    `pqc_kex_supported` UInt8,
+    `kex_algorithm` String,
+    `cipher_suite` String,
+    `symmetric_bits` UInt16,
+    `public_key_algo` String,
+    `public_key_bits` UInt16,
+    `signature_algo` String,
+    `quantum_grade` LowCardinality(String),
+    `hndl_risk` LowCardinality(String),
+    `readiness_score` UInt8,
+    `nist_reference` String,
+    `evidence` String CODEC(ZSTD(6)),
+    `remediation` String CODEC(ZSTD(3)),
+    `scanned_at` DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(scanned_at)
+ORDER BY (asset_id, target_key)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.cwpp_workloads
+(
+    `asset_id` String,
+    `container_id` String,
+    `sensor_id` String,
+    `hostname` String,
+    `ip` String,
+    `runtime` LowCardinality(String),
+    `pod_name` String,
+    `namespace` String,
+    `container_name` String,
+    `image` String,
+    `state` LowCardinality(String),
+    `privileged` UInt8,
+    `host_network` UInt8,
+    `host_pid` UInt8,
+    `run_as_root` UInt8,
+    `sock_mounted` UInt8,
+    `risk_score` UInt8,
+    `risk_flags_json` String CODEC(ZSTD(3)),
+    `scanned_at` DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(scanned_at)
+ORDER BY (asset_id, container_id)
+SETTINGS index_granularity = 8192;

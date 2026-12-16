@@ -1,6 +1,6 @@
 # Exposure & Vulnerability Management (Unified Sensor + Defensive Probe)
 
-RastroSOC menggabungkan **Unified Rust Sensor (`rastro-agent` v1.3.0)** dan **Defensive Agentless Network/TLS/HTTP Probe** untuk memberikan visibilitas *Exposure & Vulnerability Management* tanpa scanner eksternal yang berat.
+RastroSOC menggabungkan **Unified Rust Sensor (`rastro-agent` v1.4.0)** dan **Defensive Agentless Network/TLS/HTTP/PQC Probe** untuk memberikan visibilitas *Exposure Management, PQC/CBOM, & CWPP* tanpa scanner eksternal yang berat.
 
 ---
 
@@ -9,8 +9,8 @@ RastroSOC menggabungkan **Unified Rust Sensor (`rastro-agent` v1.3.0)** dan **De
 ```mermaid
 flowchart TB
   subgraph COLLECT["1. Telemetry & Asset Inventory"]
-    AG["rastro-agent v1.3.0 (Linux & Windows)\nOS Packages · App SBOM · Open Ports · CIS Checks"]
-    NP["Defensive Network Probe (RFC1918)\nTCP Connect · SSH/HTTP Banners · X.509 TLS"]
+    AG["rastro-agent v1.4.0 (Linux & Windows)\nOS/App SBOM · CIS · Ports · PQC CBOM · Containers"]
+    NP["Defensive Network & PQC Probe (RFC1918)\nTCP Connect · X.509/TLS ML-KEM · SSH KEXINIT"]
     IMP["External Scanner Importer\nNuclei JSONL · Trivy JSON · SARIF 2.1.0"]
   end
 
@@ -45,6 +45,8 @@ flowchart TB
 | **App SBOM-Lite** | Walk direktori app (maks depth 3) membaca `package-lock.json`, `composer.lock`, `requirements.txt`, `go.mod` & versi runtime | **React2Shell** (`CVE-2025-55182`), **Next.js** (`CVE-2025-29927`), **PHP2Shell** (`CVE-2024-4577`), **Log4Shell** |
 | **CIS Hardening Posture** | 8 check Linux (`PermitRootLogin`, `PasswordAuthentication`, Firewall, `auditd`, `NOPASSWD`, `/etc/shadow`, ASLR, SUID dump) & 6 check Windows (Firewall, SMBv1, Defender, RDP NLA, UAC, Guest) | Skor Hardening `0–100%` + tombol **Queue HITL Fix** |
 | **Open Ports & Banner Probe** | `ss -tulnpH` / `Get-NetTCPConnection` + TCP connect probe pasif (port 21–9200), X.509/TLS check, HTTP Security Headers | Port berisiko (`445`, `3389`, `6379`, `8123`), sertifikat expired, OpenSSH/Nginx banner CVE |
+| **Quantum / PQC & CBOM** | Probe TLS 1.3 `X25519MLKEM768` & `SSH_MSG_KEXINIT` + inventori OpenSSL/OpenSSH/Go & sertifikat publik host | Identifikasi risiko HNDL, `Deprecated / Critical` crypto, serta ekspor **CycloneDX 1.6 CBOM** |
+| **Container CWPP** | `crictl` / `docker` / cgroup runtime workload discovery di `rastro-agent` | Container `privileged`, `runAsRoot`, `hostPID`, `hostNetwork`, socket ter-mount |
 
 !!! warning "Guardrail Keamanan Defensive Probe"
     Probe jaringan bersifat **murni defensif** (tanpa payload eksploitasi). Target otomatis dibatasi hanya ke alamat privat **RFC1918 / loopback** (maksimal `/24` dan `64` host per scan) kecuali masuk *allowlist* `exposure.allowed_targets`.

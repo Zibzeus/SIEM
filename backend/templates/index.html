@@ -1431,11 +1431,12 @@
           <div class="card-hdr">
             <div>
               <h3>Unified Exposure &amp; Vulnerability Management (Unified Rust Sensor + Defensive Probe)</h3>
-              <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), High-Profile CVE Watchlist, Windows Software/KB &amp; Passive Banner Matching, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
+              <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), Post-Quantum Cryptography (PQC / CycloneDX 1.6 CBOM), Container CWPP, High-Profile CVE Watchlist, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
               <button class="btn primary sm" onclick="triggerAgentExposureScan('')">Trigger Rust Agent Scan</button>
               <button class="btn sm" onclick="syncKevFeed()">Sync CISA KEV</button>
+              <button class="btn sm" onclick="switchTab('exp','exp-pqc-tab',null);loadPqcAudit()">Quantum / PQC Audit</button>
               <button class="btn sm" onclick="switchTab('exp','exp-probe-tab',null)">Run Network/TLS Probe</button>
               <button class="btn sm" onclick="loadExposure(true)">Refresh</button>
             </div>
@@ -1452,6 +1453,7 @@
             <button class="subtab active" data-tab="exp-assets-tab" onclick="switchTab('exp','exp-assets-tab',this)">Assets &amp; Attack Surface</button>
             <button class="subtab" data-tab="exp-findings-tab" onclick="switchTab('exp','exp-findings-tab',this)">Prioritized CVEs &amp; Findings</button>
             <button class="subtab" data-tab="exp-posture-tab" onclick="switchTab('exp','exp-posture-tab',this)">CIS Posture &amp; Hardening</button>
+            <button class="subtab" data-tab="exp-pqc-tab" onclick="switchTab('exp','exp-pqc-tab',this);loadPqcAudit()">Quantum / PQC (CBOM)</button>
             <button class="subtab" data-tab="exp-probe-tab" onclick="switchTab('exp','exp-probe-tab',this)">Network/TLS Probe &amp; Import</button>
           </div>
 
@@ -1466,7 +1468,7 @@
 
           <div id="exp-findings-tab" class="tab-pane">
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:end">
-              <div class="field" style="min-width:130px"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
+              <div class="field" style="min-width:130px"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="pqc">Quantum / PQC</option><option value="cwpp">Container CWPP</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
               <div class="field" style="min-width:120px"><label>Severity</label><select id="exp-f-sev" onchange="loadExposureFindings()"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
               <div class="field" style="min-width:120px"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
               <div class="field" style="min-width:220px; flex:1"><label>Filter CVE / Package / Host</label><input id="exp-f-q" type="text" placeholder="CVE-2024-, openssl, ssh, rastrosoc..." oninput="loadExposureFindings()" /></div>
@@ -1489,6 +1491,29 @@
               <table>
                 <thead><tr><th>Host</th><th>Check ID</th><th>Status</th><th>Severity</th><th>Evidence &amp; Benchmark Detail</th><th>Remediation</th><th>Actions</th></tr></thead>
                 <tbody id="exp-posture-tb"><tr><td colspan="7" class="muted">Loading CIS posture checks...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-pqc-tab" class="tab-pane">
+            <div class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0,1fr)); margin-bottom:12px">
+              <div class="kpi sky"><div class="lbl">Avg Quantum Readiness</div><div class="val" id="pqc-k-score">-</div><div class="sub" id="pqc-k-total">0 crypto items</div></div>
+              <div class="kpi ok"><div class="lbl">Hybrid-PQC Ready</div><div class="val" id="pqc-k-ready" style="color:#6EE7B7">0</div><div class="sub" id="pqc-k-kex">0 ML-KEM / sntrup KEX</div></div>
+              <div class="kpi warn"><div class="lbl">HNDL High Risk</div><div class="val" id="pqc-k-hndl" style="color:#FCD34D">0</div><div class="sub" id="pqc-k-agile">0 crypto-agile</div></div>
+              <div class="kpi crit"><div class="lbl">Deprecated / Critical</div><div class="val" id="pqc-k-crit" style="color:#FCA5A5">0</div><div class="sub">NIST IR 8547 / FIPS 203</div></div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:12px">
+              <div class="field" style="min-width:200px"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
+              <div class="field" style="min-width:160px"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
+              <div class="field" style="min-width:150px"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
+              <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
+              <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
+              <button class="btn good sm" onclick="exportCycloneDxCbom()">Export CycloneDX 1.6 CBOM</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
+                <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -1922,38 +1947,78 @@
           </div>
 
           <div id="auto-cloud-tab" class="tab-pane">
-            <div class="grid-2" style="gap:12px">
+            <div class="grid-2" style="gap:12px; margin-bottom:12px">
               <div class="subcard">
-                <h4>Kubernetes, Serverless &amp; Webhook Ingestion</h4>
-                <div class="card-sub" style="margin-bottom:8px">Gunakan header <code>X-Rastro-Ingest-Token</code> atau <code>Authorization: Bearer &lt;token&gt;</code> untuk mengirim telemetry dari Kubernetes API Server, AWS Lambda, GCP Functions, Cloudflare Workers, atau AWS CloudTrail.</div>
-                <div class="field"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
-                <div class="mono" style="font-size:11px; line-height:1.7; padding:8px; background:var(--panel); border-radius:6px; margin-bottom:10px">
-                  <div>K8s API Audit : <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
-                  <div>Serverless    : <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
-                  <div>Cloud/Identity: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px">
+                  <h4 style="margin:0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
+                  <span class="pill ok">Hybrid Agent + Webhook</span>
                 </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                <div class="card-sub" style="margin-bottom:8px">Node sensor DaemonSet memeriksa container runtime (<code>containerd</code>/<code>docker</code>, pod <code>privileged</code>, <code>hostPID</code>, root), FIM, &amp; PQC CBOM; Webhook mengaudit <code>kube-apiserver</code> RBAC &amp; exec.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+                  <button class="btn primary sm" onclick="copyK8sDaemonSetYaml()">Copy DaemonSet YAML</button>
+                  <button class="btn sm" onclick="downloadK8sDaemonSetYaml()">Download YAML</button>
                   <button class="btn sm warn" onclick="sendCloudTest('k8s')">Test K8s Audit Event</button>
-                  <button class="btn sm warn" onclick="sendCloudTest('serverless')">Test Serverless Event</button>
-                  <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
                 </div>
+                <div class="mono" style="font-size:11px; padding:8px; background:var(--panel); border-radius:6px; margin-bottom:8px; line-height:1.6">
+                  <div>Deploy: <code>kubectl apply -f rastro-agent-daemonset.yaml</code></div>
+                  <div>Audit Webhook: <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
+                </div>
+                <div class="field" style="margin-bottom:0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
               </div>
               <div class="subcard">
-                <h4>Read-Only Cloud Identity Pollers &amp; K8s DaemonSet</h4>
-                <div class="grid-2" style="gap:8px">
-                  <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
-                  <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px">
+                  <h4 style="margin:0">Serverless CWPP Extension &amp; Webhook</h4>
+                  <span class="pill info" id="sls-ext-badge">rastro-serverless-ext v1.4.0</span>
                 </div>
-                <div class="grid-2" style="gap:8px">
-                  <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
-                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+                <div class="card-sub" style="margin-bottom:8px">Binary Rust ringan (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) tanpa ubah kode aplikasi — pantau <code>/tmp/</code> executable, IMDS, &amp; egress otomatis.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+                  <a class="btn primary sm" href="/rastro-assets/rastro-serverless-ext-linux-amd64" download="rastro-serverless-ext-linux-amd64">Download Serverless Ext</a>
+                  <button class="btn sm" onclick="copyServerlessSnippet()">Copy Layer / Sidecar Env</button>
+                  <button class="btn sm warn" onclick="sendCloudTest('serverless')">Test Serverless Event</button>
                 </div>
-                <div class="grid-2" style="gap:8px">
-                  <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
-                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+                <div class="mono" id="sls-ext-meta" style="font-size:11px; padding:8px; background:var(--panel); border-radius:6px; line-height:1.6">
+                  <div>Endpoint: <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
+                  <div>Build Lambda Layer ZIP: <code>deploy/serverless/build-lambda-layer.sh</code></div>
                 </div>
-                <button class="btn primary sm" onclick="saveCloudCfg()" style="margin-bottom:8px">Save Cloud Poller Config</button>
-                <div class="card-sub">K8s node manifests: <code>deploy/kubernetes/rastro-agent-daemonset.yaml</code> &amp; <code>k8s-audit-webhook.yaml</code></div>
+              </div>
+            </div>
+
+            <div class="subcard" style="margin-bottom:12px">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+                <div>
+                  <h4 style="margin:0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
+                  <div class="card-sub" id="cwpp-summary-line">Inspecting Kubernetes/Docker workloads across unified Rust sensors...</div>
+                </div>
+                <button class="btn sm" onclick="loadCwppCloud()">Refresh Workloads</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Host / Node</th><th>Pod / Container</th><th>Namespace &amp; Runtime</th><th>Image</th><th>Security Posture Flags</th><th>Risk</th><th>Scanned (WIB)</th></tr></thead>
+                  <tbody id="cwpp-workloads-tb"><tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="subcard">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px">
+                <h4 style="margin:0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
+                <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+              </div>
+              <div class="grid-2" style="gap:8px">
+                <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
+                <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+              </div>
+              <div class="grid-2" style="gap:8px">
+                <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
+                <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+              </div>
+              <div class="grid-2" style="gap:8px">
+                <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
+                <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+                <button class="btn primary sm" onclick="saveCloudCfg()">Save Cloud Poller Config</button>
+                <span class="mono muted" style="font-size:11px">CloudTrail Push: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></span>
               </div>
             </div>
           </div>
@@ -3966,7 +4031,9 @@
       { label: 'ClickHouse Fast Search', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
       { label: 'Attack Graph & Correlations', hint: 'Falcon tree & RBA entities', run: () => go('correlations') },
       { label: 'EDR Fleet & Kernel Telemetry', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
-      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, Probe', run: () => go('exposure') },
+      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, PQC CBOM', run: () => go('exposure') },
+      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => { go('exposure'); switchTab('exp','exp-pqc-tab',null); loadPqcAudit(); } },
+      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => { go('automation'); switchTab('auto','auto-cloud-tab',null); loadCwppCloud(); } },
       { label: 'NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
       { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
       { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
@@ -4097,6 +4164,64 @@
       document.getElementById('tk-proj').value = tcfg.project_key || 'SEC';
       document.getElementById('tk-tok').value = tcfg.api_token || '';
       document.getElementById('tk-en').checked = !!tcfg.enabled;
+      loadCwppCloud();
+    }
+
+    let _cachedK8sYaml = '';
+    async function loadCwppCloud() {
+      try {
+        const [wl, ds] = await Promise.all([
+          fetch('/rastro-api/cwpp/workloads').then(r=>r.json()),
+          fetch('/rastro-api/cwpp/k8s-daemonset').then(r=>r.json()),
+        ]);
+        _cachedK8sYaml = ds.yaml || '';
+        const ext = ds.serverless_extension || {};
+        if (ext.version && document.getElementById('sls-ext-badge')) {
+          document.getElementById('sls-ext-badge').textContent = `rastro-serverless-ext v${ext.version}`;
+        }
+        if (ext.sha256 && document.getElementById('sls-ext-meta')) {
+          const kb = Math.round((ext.size_bytes || 0) / 1024);
+          document.getElementById('sls-ext-meta').innerHTML = `
+            <div>Binary: <code>rastro-serverless-ext-linux-amd64</code> (${kb} KB) · SHA-256: <code>${esc(String(ext.sha256).slice(0,16))}...</code></div>
+            <div>Endpoint: <code>POST ${esc(ds.server_url||'')}/rastro-api/ingest/serverless?provider=aws_lambda</code></div>`;
+        }
+        const sum = wl.summary || {};
+        if (document.getElementById('cwpp-summary-line')) {
+          document.getElementById('cwpp-summary-line').textContent = `Containers: ${sum.total||0} across ${sum.hosts||0} host(s) · Privileged: ${sum.privileged||0} · Host Escape/Socket: ${sum.host_escape||0} · Run as Root: ${sum.run_as_root||0}`;
+        }
+        const tb = document.getElementById('cwpp-workloads-tb');
+        const rows = wl.workloads || [];
+        if (tb) {
+          tb.innerHTML = rows.length ? rows.map(w => {
+            const flags = (w.risk_flags || []).map(f => `<span class="pill ${f==='privileged'||f==='runtime_socket_mounted'?'crit':'warn'}">${esc(f)}</span>`).join(' ') || '<span class="pill ok">hardened</span>';
+            const rCls = w.risk_score >= 60 ? 'crit' : (w.risk_score >= 25 ? 'warn' : 'ok');
+            return `<tr>
+              <td><strong>${esc(w.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(w.ip)}</div></td>
+              <td><strong>${esc(w.container_name)}</strong><div class="muted mono" style="font-size:11px">${esc(w.pod_name)}</div></td>
+              <td>${esc(w.namespace)} <span class="pill">${esc(w.runtime)}</span></td>
+              <td class="mono" style="font-size:11px">${esc(w.image)}</td>
+              <td>${flags}</td>
+              <td><span class="pill ${rCls}">${w.risk_score}/100</span></td>
+              <td class="mono" style="font-size:11px">${esc(w.scanned_wib||'-')}</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr>';
+        }
+      } catch (e) {}
+    }
+    async function copyK8sDaemonSetYaml() {
+      if (!_cachedK8sYaml) await loadCwppCloud();
+      if (!_cachedK8sYaml) { showAutoBanner('DaemonSet YAML unavailable.', true); return; }
+      await navigator.clipboard.writeText(_cachedK8sYaml);
+      showAutoBanner('Copied K8s DaemonSet YAML (pre-filled with server URL & agent token).');
+    }
+    function downloadK8sDaemonSetYaml() {
+      window.location.href = '/rastro-api/cwpp/k8s-daemonset?download=1';
+    }
+    async function copyServerlessSnippet() {
+      const tok = document.getElementById('cld-tok')?.value || 'YOUR_INGEST_TOKEN';
+      const sn = `RASTRO_SERVER_URL=https://10.100.31.111\nRASTRO_INGEST_TOKEN=${tok}\nRASTRO_PROVIDER=aws_lambda\nRASTRO_INSECURE=true`;
+      await navigator.clipboard.writeText(sn);
+      showAutoBanner('Copied Serverless CWPP environment variables to clipboard.');
     }
     async function runHeartbeatNow() { await fetch('/rastro-api/automation/run-heartbeat', {method:'POST'}); showToast('Sensor heartbeats checked.'); loadAutomation(); }
     async function runRetroNow() { const d = await fetch('/rastro-api/automation/run-retrospect-now', {method:'POST'}).then(r=>r.json()); showToast(`Auto-retrospect scanned ${d.scanned_events} events -> ${d.incidents_found} stories.`); loadAutomation(); }
@@ -4674,7 +4799,62 @@
         <td class="mono">${s.duration_ms} ms</td>
       </tr>`).join('') : '<tr><td colspan="8" class="muted">No exposure scans recorded yet.</td></tr>';
 
-      await Promise.all([loadExposureFindings(), loadExposurePosture()]);
+      await Promise.all([loadExposureFindings(), loadExposurePosture(), loadPqcAudit()]);
+    }
+
+    function pqcGradeBadge(grade) {
+      const g = String(grade || '');
+      const cls = g === 'Hybrid-PQC Ready' ? 'ok' : (g === 'Crypto-Agile' ? 'info' : (g === 'HNDL High Risk' ? 'warn' : 'crit'));
+      return `<span class="pill ${cls}">${esc(g)}</span>`;
+    }
+
+    async function loadPqcAudit() {
+      try {
+        const grade = document.getElementById('pqc-grade-filter')?.value || '';
+        const [sum, res] = await Promise.all([
+          fetch('/rastro-api/pqc/summary').then(r=>r.json()),
+          fetch('/rastro-api/pqc/audits?limit=150&grade=' + encodeURIComponent(grade)).then(r=>r.json()),
+        ]);
+        if (document.getElementById('pqc-k-score')) document.getElementById('pqc-k-score').textContent = `${sum.avg_readiness_score ?? 0}/100`;
+        if (document.getElementById('pqc-k-total')) document.getElementById('pqc-k-total').textContent = `${sum.total_items || 0} audited crypto items`;
+        if (document.getElementById('pqc-k-ready')) document.getElementById('pqc-k-ready').textContent = sum.hybrid_pqc_ready || 0;
+        if (document.getElementById('pqc-k-kex')) document.getElementById('pqc-k-kex').textContent = `${sum.pqc_kex_enabled || 0} PQC hybrid KEX`;
+        if (document.getElementById('pqc-k-hndl')) document.getElementById('pqc-k-hndl').textContent = sum.hndl_high_risk || 0;
+        if (document.getElementById('pqc-k-agile')) document.getElementById('pqc-k-agile').textContent = `${sum.crypto_agile || 0} crypto-agile`;
+        if (document.getElementById('pqc-k-crit')) document.getElementById('pqc-k-crit').textContent = sum.deprecated_critical || 0;
+
+        const rows = res.audits || [];
+        const tb = document.getElementById('exp-pqc-tb');
+        if (tb) {
+          tb.innerHTML = rows.length ? rows.map(r => {
+            const scCls = r.readiness_score >= 85 ? 'ok' : (r.readiness_score >= 55 ? 'warn' : 'crit');
+            return `<tr>
+              <td><strong>${esc(r.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(r.ip)} (${esc(r.target_key)})</div></td>
+              <td><span class="pill">${esc(r.audit_kind)}</span></td>
+              <td class="mono" style="font-size:11.5px"><strong>${esc(r.protocol)}</strong><div>${esc(r.kex_algorithm)}</div></td>
+              <td class="mono" style="font-size:11.5px">${esc(r.cipher_suite)} (${r.symmetric_bits}b)<div class="muted">${esc(r.public_key_algo)}</div></td>
+              <td>${pqcGradeBadge(r.quantum_grade)}</td>
+              <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${scCls}" style="width:${Math.min(100,r.readiness_score||0)}%"></div></div><span class="mono">${r.readiness_score}%</span></div></td>
+              <td style="max-width:290px; white-space:normal"><div class="mono" style="font-size:10.5px; color:var(--rastro-sky)">${esc(r.nist_reference)}</div><div class="muted" style="font-size:11px">${esc(r.remediation)}</div></td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="7" class="muted">No PQC audit data yet. Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan.</td></tr>';
+        }
+      } catch (e) {}
+    }
+
+    async function runPqcAuditScan() {
+      const target = document.getElementById('pqc-scan-target')?.value.trim() || '10.100.31.111';
+      const ports = document.getElementById('pqc-scan-ports')?.value.trim() || '';
+      showExpBanner(`Running PQC readiness audit (TLS 1.3 ML-KEM & SSH KEXINIT) against ${target}...`);
+      const r = await fetch('/rastro-api/pqc/scan', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target, ports}) });
+      const d = await r.json();
+      if (!r.ok) { showExpBanner('PQC audit failed: ' + (d.error || r.status), true); return; }
+      showExpBanner(`PQC audit completed in ${d.duration_ms}ms: ${d.pqc_items_audited} crypto services inspected (${d.hybrid_pqc_ready} Hybrid-PQC Ready, ${d.hndl_high_critical} HNDL Risk).`);
+      loadExposure(true);
+    }
+
+    function exportCycloneDxCbom() {
+      window.location.href = '/rastro-api/pqc/cbom';
     }
 
     async function loadExposureFindings() {

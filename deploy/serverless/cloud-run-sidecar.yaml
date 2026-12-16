@@ -1,0 +1,31 @@
+# Google Cloud Run Multi-Container Service with RastroSOC Serverless CWPP Sidecar
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: my-app-with-rastro-cwpp
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: gcr.io/your-project/your-app:latest
+          ports:
+            - containerPort: 8080
+        - name: rastro-cwpp-sidecar
+          image: alpine:3.20
+          command: ["/bin/sh", "-c"]
+          args:
+            - "wget -qO /tmp/rastro-ext --no-check-certificate ${RASTRO_SERVER_URL}/rastro-assets/rastro-serverless-ext-linux-amd64 && chmod +x /tmp/rastro-ext && exec /tmp/rastro-ext"
+          env:
+            - name: RASTRO_SERVER_URL
+              value: "https://10.100.31.111"
+            - name: RASTRO_INGEST_TOKEN
+              value: "REPLACE_WITH_CLOUD_INGEST_TOKEN"
+            - name: RASTRO_PROVIDER
+              value: "gcp_cloudrun"
+            - name: RASTRO_INSECURE
+              value: "true"
+          resources:
+            limits:
+              cpu: "50m"
+              memory: "24Mi"

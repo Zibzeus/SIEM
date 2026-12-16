@@ -46,6 +46,7 @@ from edr_ioa import (
 import cloud_connectors
 import exposure_engine
 import playbooks_engine
+import pqc_engine
 import rastro_auth
 from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
 from reports_engine import (
@@ -4135,6 +4136,165 @@ def exposure_drifts_check_endpoint():
     return jsonify(res)
 
 
+# ------------------------------------------------------------------ Quantum / PQC Audit (CBOM) & Container CWPP
+@app.route("/rastro-api/pqc/summary")
+@require_auth(is_api=True)
+def pqc_summary_endpoint():
+    cached = _cache_get("exposure:pqc_summary", 6.0)
+    if cached is not None:
+        return jsonify(cached)
+    res = pqc_engine.get_pqc_summary(ch_query)
+    _cache_set("exposure:pqc_summary", res)
+    return jsonify(res)
+
+
+@app.route("/rastro-api/pqc/audits")
+@require_auth(is_api=True)
+def pqc_audits_endpoint():
+    grade = str(request.args.get("grade") or "").strip()
+    kind = str(request.args.get("audit_kind") or "").strip()
+    lim = int(request.args.get("limit", 150))
+    return jsonify({"audits": pqc_engine.list_pqc_audits(ch_query, grade=grade, audit_kind=kind, limit=lim)})
+
+
+@app.route("/rastro-api/pqc/scan", methods=["POST"])
+@require_auth(is_api=True)
+def pqc_scan_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    target = str(body.get("target") or "10.100.31.111").strip()
+    ports_raw = str(body.get("ports") or "").strip()
+    ports = [int(p.strip()) for p in ports_raw.split(",") if p.strip().isdigit()] if ports_raw else None
+    try:
+        res = pqc_engine.run_network_pqc_audit(
+            target, ports=ports, actor=request.rastro_user,
+            ch_query=ch_query, ch_insert=ch_insert, cfg=cfg, notify_fn=dispatch_notifications,
+        )
+        _cache_invalidate("exposure:")
+        append_audit("pqc_audit", request.rastro_user, "pqc_engine", "network_pqc_audit", target=target, policy_decision="ALLOW_TIER0_READ", details={"items": res["pqc_items_audited"], "ready": res["hybrid_pqc_ready"]})
+        return jsonify(res)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/pqc/cbom")
+@require_auth(is_api=True)
+def pqc_cbom_export_endpoint():
+    cbom = pqc_engine.export_cyclonedx_cbom(ch_query)
+    append_audit("pqc_cbom_export", request.rastro_user, "human", "export_cyclonedx_cbom", target="cyclonedx-1.6", policy_decision="ALLOW")
+    return Response(
+        json.dumps(cbom, indent=2, ensure_ascii=False),
+        mimetype="application/json",
+        headers={"Content-Disposition": 'attachment; filename="rastrosoc-cbom-cyclonedx-1.6.json"'},
+    )
+
+
+@app.route("/rastro-api/cwpp/workloads")
+@require_auth(is_api=True)
+def cwpp_workloads_endpoint():
+    lim = int(request.args.get("limit", 120))
+    return jsonify(exposure_engine.list_cwpp_workloads(ch_query, limit=lim))
+
+
+@app.route("/rastro-api/cwpp/k8s-daemonset")
+@require_auth(is_api=True)
+def cwpp_k8s_daemonset_endpoint():
+    cfg = load_config()
+    tok = _get_agent_auth_token(cfg)
+    srv = (request.host_url or "https://10.100.31.111/").rstrip("/")
+    yaml_txt = f"""apiVersion: v1
+kind: Namespace
+metadata:
+  name: rastrosoc
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rastro-agent-secret
+  namespace: rastrosoc
+type: Opaque
+stringData:
+  RASTRO_SERVER_URL: "{srv}"
+  RASTRO_AGENT_TOKEN: "{tok}"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: rastro-agent-node-sensor
+  namespace: rastrosoc
+  labels:
+    app: rastro-agent
+    rastrosoc.io/component: cwpp-node-sensor
+spec:
+  selector:
+    matchLabels:
+      app: rastro-agent
+  template:
+    metadata:
+      labels:
+        app: rastro-agent
+    spec:
+      hostNetwork: true
+      hostPID: true
+      containers:
+        - name: rastro-agent
+          image: ghcr.io/zibzeus/rastro-agent:1.4.0
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/rastro-agent"]
+          envFrom:
+            - secretRef:
+                name: rastro-agent-secret
+          env:
+            - name: RASTRO_INSECURE
+              value: "true"
+            - name: RASTRO_EXPOSURE_INTERVAL_SEC
+              value: "21600"
+            - name: RASTRO_FIM_INTERVAL_SEC
+              value: "60"
+            - name: RASTRO_CWPP_CONTAINERS
+              value: "true"
+          securityContext:
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "100m"
+              memory: "48Mi"
+          volumeMounts:
+            - name: host-etc
+              mountPath: /etc
+              readOnly: true
+            - name: containerd-sock-dir
+              mountPath: /run/containerd
+              readOnly: true
+      volumes:
+        - name: host-etc
+          hostPath:
+            path: /etc
+        - name: containerd-sock-dir
+          hostPath:
+            path: /run/containerd
+            type: DirectoryOrCreate
+"""
+    manifest = {}
+    mpath = "/var/www/rastro-assets/rastro-serverless-manifest.json"
+    if os.path.exists(mpath):
+        try:
+            with open(mpath, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+        except Exception:
+            manifest = {}
+    if request.args.get("download") == "1":
+        return Response(
+            yaml_txt,
+            mimetype="text/yaml",
+            headers={"Content-Disposition": 'attachment; filename="rastro-agent-daemonset.yaml"'},
+        )
+    return jsonify({"yaml": yaml_txt, "serverless_extension": manifest, "server_url": srv})
+
+
 # ------------------------------------------------------------------ Cloud, Identity, Kubernetes & Serverless Ingestion
 @app.route("/rastro-api/ingest/k8s-audit", methods=["POST"])
 def ingest_k8s_audit_endpoint():
@@ -4370,6 +4530,8 @@ MCP_TOOLS = [
     {"name": "list_exposure_drifts", "description": "List detected attack surface and exposure drift alerts (newly exposed ports, new KEV CVEs, CIS regressions, expiring TLS certs).", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 30}}}},
     {"name": "list_soar_playbooks", "description": "List configured automated SOAR response playbooks and recent execution counts.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_cloud_k8s_alerts", "description": "List recent Kubernetes Audit, Serverless, and Cloud/Identity security alerts from ClickHouse.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 30}}}},
+    {"name": "get_pqc_audit_summary", "description": "Get Post-Quantum Cryptography (NIST FIPS 203/204/205 & CNSA 2.0) readiness KPIs and top HNDL risk items.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 30}}}},
+    {"name": "list_cwpp_workloads", "description": "List discovered Kubernetes/Docker container workloads inspected by rastro-agent CWPP and security posture flags.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 40}}}},
 ]
 
 
@@ -4454,6 +4616,10 @@ def mcp_endpoint():
                 out = {"playbooks": cfg.get("playbooks") or playbooks_engine.DEFAULT_PLAYBOOKS, "recent_runs": playbooks_engine.list_playbook_runs(ch_query, limit=15)}
             elif tname == "list_cloud_k8s_alerts":
                 out = exec_search("source:kubernetes OR source:serverless OR source:entra_id OR source:google_workspace OR source:aws_cloudtrail", args.get("range", "24h"), min(50, int(args.get("limit", 30))), 0)
+            elif tname == "get_pqc_audit_summary":
+                out = {"summary": pqc_engine.get_pqc_summary(ch_query), "items": pqc_engine.list_pqc_audits(ch_query, limit=min(100, int(args.get("limit", 30))))}
+            elif tname == "list_cwpp_workloads":
+                out = exposure_engine.list_cwpp_workloads(ch_query, limit=min(150, int(args.get("limit", 40))))
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 
