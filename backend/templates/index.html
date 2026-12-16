@@ -1880,8 +1880,10 @@
                 <div class="field"><label>Tenants (comma or *)</label><input id="usr-new-ten" type="text" value="virtus-hq" placeholder="virtus-hq atau *" /></div>
               </div>
               <div class="field"><label>Department / Notes</label><input id="usr-new-dept" type="text" value="SOC" placeholder="e.g. SOC Tier-1 / Incident Response" /></div>
+              <div style="font-size:11px; color:var(--muted); margin-bottom:10px">Hindari pola umum seperti <code>P@ssw0rd</code> atau <code>1234</code> — gunakan kombinasi acak min. 10 karakter.</div>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
                 <button class="btn good" id="btn-create-usr" onclick="createVirtusUser()">Create Login User</button>
+                <button class="btn" type="button" onclick="genStrongUserPass()">Generate Strong Password</button>
               </div>
               <div id="usr-msg" class="mono" style="font-size:11.5px; margin-top:10px; color:var(--muted)"></div>
             </div>
@@ -3749,6 +3751,24 @@
       }
     }
 
+    function genStrongUserPass() {
+      const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ', lower = 'abcdefghijkmnopqrstuvwxyz', digits = '23456789', syms = '!@#$%^&*';
+      const all = upper + lower + digits + syms;
+      const arr = [
+        upper[Math.floor(Math.random() * upper.length)],
+        lower[Math.floor(Math.random() * lower.length)],
+        digits[Math.floor(Math.random() * digits.length)],
+        syms[Math.floor(Math.random() * syms.length)],
+      ];
+      for (let i = 0; i < 10; i++) arr.push(all[Math.floor(Math.random() * all.length)]);
+      for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+      const pw = arr.join('');
+      document.getElementById('usr-new-pass').value = pw;
+      document.getElementById('usr-new-pass2').value = pw;
+      const msgEl = document.getElementById('usr-msg');
+      if (msgEl) msgEl.innerHTML = `<span style="color:var(--virtus-sky)">Generated Password (simpan dulu): <b>${esc(pw)}</b></span>`;
+    }
+
     async function createVirtusUser() {
       const msgEl = document.getElementById('usr-msg');
       const btn = document.getElementById('btn-create-usr');
@@ -3775,9 +3795,11 @@
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({username, password, role, tenants, department}),
         });
-        const d = await r.json();
+        const txt = await r.text();
+        let d = {};
+        try { d = JSON.parse(txt); } catch { d = {error: `HTTP ${r.status}`}; }
         if (!r.ok) {
-          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Error: ${esc(d.error || 'Failed')}</span>`;
+          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Error: ${esc(d.error || ('HTTP ' + r.status))}</span>`;
           return;
         }
         if (msgEl) msgEl.innerHTML = `<span style="color:#6EE7B7">User <b>${esc(d.username)}</b> (${esc(d.role)}) berhasil dibuat dan siap login di /virtus/login.</span>`;
@@ -3785,6 +3807,8 @@
         document.getElementById('usr-new-pass').value = '';
         document.getElementById('usr-new-pass2').value = '';
         await Promise.all([loadUsers(), loadGovernance()]);
+      } catch (e) {
+        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Request error: ${esc(e.message || e)}</span>`;
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -3822,26 +3846,38 @@
       };
       const newPw = document.getElementById('usr-ed-pass').value;
       if (newPw) payload.password = newPw;
-      const r = await fetch(`/virtus-api/users/${encodeURIComponent(uname)}`, {
-        method: 'PUT',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload),
-      });
-      const d = await r.json();
-      if (!r.ok) {
-        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">${esc(d.error || 'Update gagal')}</span>`;
-        return;
+      try {
+        const r = await fetch(`/virtus-api/users/${encodeURIComponent(uname)}`, {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        });
+        const txt = await r.text();
+        let d = {};
+        try { d = JSON.parse(txt); } catch { d = {error: `HTTP ${r.status}`}; }
+        if (!r.ok) {
+          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">${esc(d.error || 'Update gagal')}</span>`;
+          return;
+        }
+        cancelEditUser();
+        await Promise.all([loadUsers(), loadGovernance()]);
+      } catch (e) {
+        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Request error: ${esc(e.message || e)}</span>`;
       }
-      cancelEditUser();
-      await Promise.all([loadUsers(), loadGovernance()]);
     }
 
     async function deleteVirtusUser(username) {
       if (!confirm(`Hapus user login '${username}' dari Virtus SIEM?`)) return;
-      const r = await fetch(`/virtus-api/users/${encodeURIComponent(username)}`, {method: 'DELETE'});
-      const d = await r.json();
-      if (!r.ok) { alert(d.error || 'Gagal menghapus user'); return; }
-      await Promise.all([loadUsers(), loadGovernance()]);
+      try {
+        const r = await fetch(`/virtus-api/users/${encodeURIComponent(username)}`, {method: 'DELETE'});
+        const txt = await r.text();
+        let d = {};
+        try { d = JSON.parse(txt); } catch { d = {error: `HTTP ${r.status}`}; }
+        if (!r.ok) { alert(d.error || 'Gagal menghapus user'); return; }
+        await Promise.all([loadUsers(), loadGovernance()]);
+      } catch (e) {
+        alert(e.message || e);
+      }
     }
     async function saveSettings() {
       const prot = document.getElementById('s-pol-prot').value.split(',').map(x=>x.trim()).filter(Boolean);

@@ -129,6 +129,20 @@ def _parse_tenants_list(val, role="tier1_analyst"):
         return items
     return ["*"] if role == "containment_approver" else ["virtus-hq"]
 
+
+def _parse_sec_api_error(res, default_msg="Failed to update user"):
+    reason = ""
+    try:
+        j = res.json() or {}
+        reason = str(j.get("reason") or j.get("message") or "").strip()
+    except Exception:
+        reason = str(getattr(res, "text", "") or "").strip()[:140]
+    if "weak password" in reason.lower():
+        return 400, "Password ditolak karena terlalu umum/lemah (Weak password). Hindari pola umum seperti 'P@ssw0rd' atau '1234'; gunakan kombinasi unik (contoh: Vrt#SOC84!)."
+    if 400 <= int(getattr(res, "status_code", 500)) < 500:
+        return res.status_code, f"{default_msg}: {reason or ('HTTP ' + str(res.status_code))}"
+    return 502, f"{default_msg}: HTTP {res.status_code} {reason[:140]}"
+
 app = Flask(__name__, template_folder="/opt/virtus-siem/templates")
 
 _AUTH_CACHE = {}
@@ -3030,7 +3044,8 @@ def users_endpoint():
             timeout=6,
         )
         if res.status_code not in (200, 201):
-            return jsonify({"error": f"Failed to create login user: HTTP {res.status_code} {res.text[:160]}"}), 502
+            code, msg = _parse_sec_api_error(res, "Failed to create login user")
+            return jsonify({"error": msg}), code
     except Exception as exc:
         return jsonify({"error": f"Security API error: {exc}"}), 502
 
@@ -3122,7 +3137,8 @@ def user_detail_endpoint(username):
                 timeout=6,
             )
             if res.status_code not in (200, 201):
-                return jsonify({"error": f"Failed to reset password: HTTP {res.status_code} {res.text[:160]}"}), 502
+                code, msg = _parse_sec_api_error(res, "Failed to reset password")
+                return jsonify({"error": msg}), code
         except Exception as exc:
             return jsonify({"error": f"Security API error: {exc}"}), 502
 
