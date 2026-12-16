@@ -1,20 +1,158 @@
 :root {
-  --md-primary-fg-color: #0b2447;
-  --md-primary-fg-color--light: #1a7fd4;
-  --md-primary-fg-color--dark: #07142b;
-  --md-accent-fg-color: #1a7fd4;
+  --md-primary-fg-color: #00529B;
+  --md-primary-fg-color--light: #38BDF8;
+  --md-primary-fg-color--dark: #0B0E14;
+  --md-accent-fg-color: #38BDF8;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-default-bg-color: #070e1c;
-  --md-code-bg-color: #0d182d;
+  --md-default-bg-color: #0B0E14;
+  --md-default-fg-color: #EEF2F8;
+  --md-default-fg-color--light: #B6C2D9;
+  --md-default-fg-color--lighter: #7B8AA8;
+  --md-code-bg-color: #0F141E;
+  --md-code-fg-color: #E2E8F0;
+  --md-typeset-a-color: #8EC5E8;
+  --md-footer-bg-color: #090C12;
+  --md-footer-bg-color--dark: #06090F;
 }
 
+/* Header & Navigation Bar matching Virtus Falcon Console */
 .md-header {
-  border-bottom: 1px solid #1e2d4d;
+  background: #0F131C;
+  border-bottom: 1px solid #232C3E;
+}
+
+.md-tabs {
+  background: #0D1119;
+  border-bottom: 1px solid #232C3E;
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover {
+  color: #8EC5E8;
+}
+
+/* Hero Showcase Banner */
+.virtus-hero {
+  background: linear-gradient(135deg, rgba(0, 82, 155, 0.28) 0%, rgba(20, 25, 36, 0.96) 58%, rgba(225, 37, 27, 0.14) 100%);
+  border: 1px solid #2A364B;
+  border-left: 4px solid #E1251B;
+  border-radius: 10px;
+  padding: 22px 24px;
+  margin-bottom: 1.4rem;
+}
+
+.virtus-hero h2 {
+  margin-top: 0 !important;
+  margin-bottom: 0.45rem !important;
+  color: #EEF2F8;
+}
+
+.virtus-hero p {
+  margin-bottom: 0.9rem;
+  color: #B6C2D9;
+}
+
+/* Brand Pills */
+.v-pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 82, 155, 0.28);
+  color: #8EC5E8;
+  border: 1px solid rgba(142, 197, 232, 0.3);
+  vertical-align: middle;
+}
+
+.v-pill.ok {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6EE7B7;
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+.v-pill.crit {
+  background: rgba(225, 37, 27, 0.22);
+  color: #FCA5A5;
+  border-color: rgba(225, 37, 27, 0.5);
+}
+
+/* CrowdStrike Falcon Obsidian Dot-Grid Canvas for Mermaid Diagrams */
+.mermaid {
+  background-color: #090C12;
+  background-image: radial-gradient(#222B3B 1px, transparent 1px);
+  background-size: 18px 18px;
+  border: 1px solid #232C3E;
+  border-top: 2px solid #00529B;
+  border-radius: 10px;
+  padding: 18px 14px;
+  margin: 1.15rem 0;
+  overflow-x: auto;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+[data-md-color-scheme="default"] .mermaid {
+  background-color: #F8FAFC;
+  background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+  border-color: #CBD5E1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Grid Cards Polish */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid.cards > ol > li {
+  background: #141924;
+  border: 1px solid #232C3E;
+  border-top: 2px solid #00529B;
+  border-radius: 8px;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+[data-md-color-scheme="default"] .md-typeset .grid.cards > ul > li,
+[data-md-color-scheme="default"] .md-typeset .grid.cards > ol > li {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+
+.md-typeset .grid.cards > ul > li:hover,
+.md-typeset .grid.cards > ol > li:hover {
+  border-color: #38BDF8;
+  transform: translateY(-2px);
+}
+
+/* Tables & Code */
+.md-typeset table:not([class]) {
+  border: 1px solid #232C3E;
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .md-typeset table:not([class]) th {
-  background-color: #0f203c;
-  color: #e2e8f0;
+  background-color: #141924;
+  color: #8EC5E8;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #303D56;
+}
+
+[data-md-color-scheme="default"] .md-typeset table:not([class]) th {
+  background-color: #00529B;
+  color: #FFFFFF;
+}
+
+.md-typeset code {
+  border-radius: 4px;
+}
+
+.md-typeset .admonition {
+  border-radius: 8px;
 }

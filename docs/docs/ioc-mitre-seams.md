@@ -1,27 +1,67 @@
-# IOC Sweep, 14-Tactic MITRE Matrix & Pull Seam Registry
+# IOC Sweep, MITRE ATT&CK Matrix & Pull-Based Seams
 
-## 1. Retroactive IOC Sweep & Watchlist
+Virtus mengadopsi arsitektur **Agentic SOC (Pull Model)** untuk melengkapi SIEM tradisional: data kontekstual tetap berada di masing-masing sistem sumber (*NDR, EDR, Identity, CDR, Threat Intel*) dan hanya ditarik (*pulled*) secara on-demand ketika investigasi membutuhkan bukti.
 
-Menu **IOC Sweep & TI** memungkinkan tim memburu indikator berbahaya di seluruh data historis (`24h`/`7d`/`30d`/`90d`):
+---
 
-- **Format Input yang Didukung:**
-  - Daftar baris biasa (*IPv4/IPv6, domain, MD5/SHA1/SHA256 hash*)
-  - **CSV** (`value,type,severity,notes`)
-  - **STIX 2.1 Bundle JSON** (`objects` bertipe `indicator`)
-  - **MISP JSON** (`Attribute` array)
-- Klik **Import to Watchlist**, pilih rentang waktu (`Last 30d` / `Last 90d`), lalu klik **Run Retroactive Sweep** untuk melihat seluruh kecocokan historis beserta timestamp WIB.
+## Perbandingan Push Tradisional vs Pull Agentic SOC
 
-## 2. MITRE ATT&CK Enterprise Matrix (All 14 Tactics)
+```mermaid
+flowchart TB
+  subgraph PUSH["SIEM Tradisional (Push All)"]
+    P1["NGFW · EDR · NDR · Identity · CDR"] -->|"Forward terus-menerus"| P2["Central Indexer\nBiaya ingest & duplikasi tinggi"]
+    P2 --> P3["Analis query manual"]
+  end
 
-Menu **MITRE ATT&CK** menampilkan cakupan lengkap **14 Tactic** (*Reconnaissance* hingga *Impact*):
+  subgraph PULL["Virtus Agentic SOC (Pull Seam Registry)"]
+    A1["Deteksi Kritis / Alert Trigger"] --> AG["Virtus Triage & Hunt Agent"]
+    AG <-->|"On-Demand Pull"| S1["NDR Seam (ExtraHop API)"]
+    AG <-->|"On-Demand Pull"| S2["EDR Seam (Sensor Fleet)"]
+    AG <-->|"On-Demand Pull"| S3["Identity Seam (AD / Okta)"]
+    AG <-->|"On-Demand Pull"| S4["CDR Seam (Cloud Findings)"]
+    AG <-->|"24h Cached TI"| S5["Multi-Feed TI (VT / AbuseIPDB / OTX)"]
+  end
+```
 
-- Teknik yang terpicu disorot dengan warna keparahan (Biru = Medium, Kuning = High, Merah = Critical).
-- Klik kotak teknik mana pun untuk melompat langsung ke **Fast Search** terfilter (`mitre:Txxxx`).
+---
 
-## 3. Agentic SOC Pull-Based Seam Registry
+## Alur Retroactive IOC Watchlist Sweep (STIX 2.1 / MISP / CSV)
 
-Berbeda dengan SIEM tradisional yang memaksa seluruh log disalin berulang kali, **Seam Registry** menerapkan model *pull on-demand*: data mentah tetap tinggal di **NDR (ExtraHop Reveal(x))**, **EDR**, **Identity Provider**, **Cloud CDR**, **NGFW**, atau **Threat Intel**, dan Virtus Agent hanya menarik konteks saat deteksi membutuhkannya.
+```mermaid
+flowchart LR
+  IMP["Import IOC Payload\nIP · Domain · SHA-256 · URL"] --> PARSE["Parser Multi-Format\nPlain · CSV · STIX 2.1 · MISP JSON"]
+  PARSE --> WL[("ClickHouse\nioc_watchlist")]
+  WL --> SWEEP["Sweep Historis 24h / 7d / 30d / 90d\nScan src_ip · dst_ip · proc_cmd · full_log"]
+  SWEEP --> RES["Hasil Match & Timeline WIB\nvirtus_siem.ioc_sweeps"]
+```
 
-1. Buka menu **Seam Registry (Pull)**.
-2. Masukkan IP, hostname, atau user (mis. `10.100.31.110`) -> klik **Pull Context Across All Enabled Seams**.
-3. Tambah konektor baru menggunakan protokol `REST API`, `MCP Server (HTTP JSON-RPC)`, `ExtraHop NDR API`, `Virtus Endpoint API`, atau `Builtin Threat Intel`.
+---
+
+## Matriks MITRE ATT&CK Enterprise (14 Taktik Penuh)
+
+Halaman **MITRE ATT&CK** memetakan seluruh aktivitas historis ke **14 taktik resmi Enterprise** (`TA0043` Reconnaissance hingga `TA0040` Impact):
+- **Warna Merah (Critical):** Teknik terdeteksi oleh rule level ≥12 atau Behavioral IOA kritis.
+- **Warna Kuning (High):** Teknik terdeteksi oleh rule level ≥8.
+- **Warna Biru (Active):** Teknik aktif teramati pada telemetri.
+- Klik teknik mana pun di matriks untuk **pivot langsung ke Fast Search** dengan filter `mitre:<ID>`.
+
+=== "Format STIX 2.1 yang Didukung"
+    ```json
+    {
+      "type": "bundle",
+      "objects": [
+        {
+          "type": "indicator",
+          "pattern": "[ipv4-addr:value = '185.220.101.4']",
+          "name": "Suspected C2 Exit Node"
+        }
+      ]
+    }
+    ```
+
+=== "Format CSV / Plain Line"
+    ```text
+    185.220.101.4
+    evil-c2.example.com
+    44d88612fea8a8f36de82e1278abb02f
+    ```

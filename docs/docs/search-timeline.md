@@ -1,34 +1,105 @@
-# Fast Search Syntax & Stacked WIB Histogram
+# Fast Search, Timeline WIB & Arsitektur ClickHouse
 
-**ClickHouse Fast Search** dirancang agar SOC Analyst tidak perlu menulis query yang rumit. Pencarian dieksekusi langsung di mesin analitik **ClickHouse OLAP** dalam hitungan milidetik.
+Halaman **Fast Search** menggantikan query bahasa lama yang kompleks dengan **Simple Search DSL** di atas database analitik kolom **ClickHouse**, dilengkapi **Histogram Volume Alert (WIB)** serta integrasi **Slide-Over Forensic Drawer**.
 
-## Sintaks Simple Search
+---
 
-Anda dapat menggabungkan beberapa filter dengan spasi (AND logic):
+## Pipeline Ingesti hingga Kueri WIB
 
-| Filter | Contoh | Fungsi |
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SRC as NDR / EDR / Auditd
+  participant ENG as Rules & IOA Engine
+  participant ING as ch_ingestor.py
+  participant CH as ClickHouse OLAP (UTC Storage)
+  participant API as Virtus Search API
+  participant UI as Console & Histogram (WIB UTC+7)
+
+  SRC->>ENG: Kirim syslog CEF / WinEvent / auditd
+  ENG->>ING: Tulis alerts.json (enriched MITRE & rule_id)
+  ING->>ING: Ekstrak src_ip, dst_ip, MAC, proc_cmd & kernel_*
+  ING->>CH: Batch INSERT (500 rows) ke virtus_siem.alerts
+  UI->>API: GET /virtus-api/search?q=source:ndr sev:high&range=24h
+  API->>CH: Parameterized SQL Query + toTimezone(ts, 'Asia/Jakarta')
+  CH-->>API: Hasil hit + 24 bucket timeline WIB
+  API-->>UI: Render tabel + Stacked SVG Bar Chart WIB
+```
+
+---
+
+## Struktur Relasi Tabel ClickHouse (`virtus_siem`)
+
+```mermaid
+erDiagram
+  ALERTS ||--o{ AI_ADVISORIES : "triaged_by"
+  ALERTS ||--o{ CORRELATED_INCIDENTS : "linked_into"
+  CORRELATED_INCIDENTS ||--o| CASES : "escalated_to"
+  CASES ||--o{ APPROVAL_QUEUE : "triggers_hitl"
+  IOC_WATCHLIST ||--o{ IOC_SWEEPS : "swept_over"
+  RTR_SESSIONS ||--o{ RTR_COMMANDS : "executes"
+  ALERTS {
+    DateTime64 ts
+    String alert_id
+    String source_ip
+    String src_ip
+    String dst_ip
+    String proc_cmd
+    String kernel_syscall
+    String kernel_exe
+    String ioa_id
+  }
+  RTR_SESSIONS {
+    String session_id
+    String sensor_id
+    String operator
+    String cwd
+    String status
+  }
+  RTR_COMMANDS {
+    String cmd_id
+    String session_id
+    String command
+    String tier
+    Int32 exit_code
+    String policy_decision
+  }
+  CASES {
+    String case_id
+    String tenant_id
+    String severity
+    String status
+    UInt32 sla_minutes
+  }
+```
+
+---
+
+## Kamus Sintaks Simple Search DSL
+
+| Sintaks | Arti & Kolom ClickHouse | Contoh |
 | :--- | :--- | :--- |
-| Kata kunci bebas | `telegram` | Mencari kata pada judul deteksi, deskripsi rule, IP, MAC, dan log penuh |
-| `source:` / `sensor:` | `source:ndr` atau `source:10.100.31.101` | Filter berdasarkan jenis sensor (`ndr`, `endpoint`, `syslog`) atau IP sensor pengirim |
-| `ip:` | `ip:10.100.22.35` | Mencari IP sebagai sumber, tujuan, atau di dalam isi log |
-| `src:` / `dst:` | `src:10.100.31.110` | Filter khusus Source IP atau Destination IP |
-| `mac:` | `mac:aa:bb:cc:11:22:33` | Filter alamat MAC sumber/tujuan |
-| `sev:` | `sev:critical`, `sev:high`, `sev:med`, `sev:low` | Filter berdasarkan tingkat keparahan (`critical` >= lvl 12) |
-| `risk:` | `risk:>=70` | Filter skor risiko deteksi NDR (`=`, `>=`, `<=`, `>`, `<`) |
-| `mitre:` | `mitre:T1071` | Filter teknik MITRE ATT&CK |
-| `rule:` | `rule:102001` | Filter Rule ID spesifik |
-| `agent:` | `agent:juju-wsvr22` | Filter berdasarkan hostname atau ID sensor endpoint |
+| `<kata kunci>` | Pencarian bebas di `det_title`, `rule_description`, `proc_cmd`, `full_log` | `telegram` |
+| `source:<ip\|tipe>` | Filter pengirim (`ndr`, `endpoint`, `syslog`, atau IP sensor pengirim) | `source:10.100.31.101` |
+| `ip:<ipv4>` | Cocokkan `src_ip`, `dst_ip`, atau `source_ip` | `ip:10.100.22.35` |
+| `sev:<level>` | Filter tingkat keparahan (`critical` ≥12, `high` ≥8, `medium` ≥5, `low`) | `sev:critical` |
+| `risk:>=<skor>` | Filter skor risiko NDR (`det_risk_score`) | `risk:>=70` |
+| `mitre:<id>` | Filter teknik MITRE ATT&CK pada array `mitre_ids` | `mitre:T1071` |
+| `rule:<id>` | Filter ID rule spesifik | `rule:102013` |
+| `cat:<kategori>` | Filter kategori deteksi CEF / rule group | `cat:sec.c2` |
 
-## Stacked SVG Histogram (WIB UTC+7)
+=== "Contoh Pencarian NDR"
+    ```text
+    source:ndr risk:>=70 sev:high
+    source:10.100.31.101 cat:sec.c2
+    ```
 
-Histogram di bagian atas hasil pencarian menggunakan agregasi `toTimeZone(..., 'Asia/Jakarta')`:
+=== "Contoh Pencarian Endpoint & Kernel"
+    ```text
+    source:endpoint sudo
+    source:endpoint rule:102013
+    mitre:T1059.001
+    ```
 
-- **Kontigu & Zero-Filled:** Seluruh slot waktu tampil penuh tanpa celah kosong agar tren lonjakan terlihat akurat (`15m` per 1 menit, `1h` per 5 menit, `6h` per 15 menit, `24h` per 1 jam, `7d` per 6 jam, `30d` harian).
-- **Stacked Severity Colors:** Merah (`Critical`), Oranye (`High`), Biru (`Medium`), Abu-abu (`Low`).
-- **Interactive Hover Tooltip:** Arahkan mouse ke bar manapun untuk melihat rincian jumlah per tingkat keparahan beserta jam **WIB** pastinya.
-
-## Aksi Cepat pada Setiap Baris Alert
-
-- **Details:** Membuka payload lengkap dan link referensi deteksi (mis. URL ExtraHop).
-- **Triage & Pull:** Menarik konteks langsung dari seluruh Seam yang aktif (**NDR + EDR + Threat Intel**) lalu menjalankan pipeline 2-Stage AI Harness.
-- **TI:** Mengecek reputasi IP publik secara on-demand ke VirusTotal, AbuseIPDB, dan OTX dengan cache 24 jam.
+!!! note "Pemisahan IP dan MAC ExtraHop"
+    Deteksi jaringan Layer-2 tetap mempertahankan `src_mac`/`dst_mac` pada kolom MAC tersendiri sehingga kolom `src_ip`/`dst_ip` tidak pernah tercampur alamat MAC saat melakukan korelasi RBA maupun IOC Sweep.

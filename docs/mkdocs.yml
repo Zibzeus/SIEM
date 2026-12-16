@@ -1,5 +1,5 @@
-site_name: Virtus SIEM & Agentic SOC — Documentation
-site_description: Panduan lengkap penggunaan Virtus Enterprise SIEM, EDR, IOA, Correlation, MITRE, Case SLA, Custom AI Agents & Multi-Tenant Governance.
+site_name: Virtus SIEM & Agentic SOC — Docs
+site_description: Dokumentasi visual berbasis diagram untuk Virtus Next-Gen SIEM, Kernel EDR, RTR Console, ClickHouse, Behavioral IOA, MITRE ATT&CK & AI Agents.
 site_url: https://10.100.31.111/virtus-docs/
 
 theme:
@@ -8,54 +8,78 @@ theme:
   logo: assets/virtus-mark.png
   favicon: assets/favicon.ico
   palette:
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: blue
-      accent: light blue
+    - scheme: slate
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to light mode
     - scheme: default
-      primary: blue
-      accent: light blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to dark mode
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.expand
     - navigation.top
+    - toc.follow
     - search.suggest
     - search.highlight
     - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
 
 extra_css:
   - stylesheets/virtus.css
+
+extra_javascript:
+  - javascripts/mermaid.min.js
+  - javascripts/mermaid-init.js
 
 plugins:
   - search
 
 markdown_extensions:
   - admonition
+  - attr_list
+  - md_in_html
   - tables
+  - def_list
   - toc:
       permalink: true
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
   - pymdownx.tabbed:
       alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
 
 nav:
-  - Beranda: index.md
+  - Command Center: index.md
   - Quickstart 5 Menit: quickstart.md
-  - Monitoring & Hunting:
+  - Detection & Endpoints:
       - Fast Search & Timeline WIB: search-timeline.md
-      - EDR Fleet, Installer & IOA: edr-ioa.md
-      - Correlations, Graph & Sigma: correlations-graph.md
-      - IOC Sweep, MITRE & Seams: ioc-mitre-seams.md
+      - EDR Fleet, Kernel & IOA: edr-ioa.md
+      - Real Time Response (RTR): rtr-console.md
+      - Falcon Graph, Correlations & Sigma: correlations-graph.md
+      - IOC Sweep, MITRE & Pull Seams: ioc-mitre-seams.md
   - Operations & AI:
-      - Cases, SLA & HTML/PDF Report: cases-reports.md
-      - AI Advisor, Skills & Agents: ai-agents-skills.md
+      - Incident Cases, SLA & Reports: cases-reports.md
+      - AI Advisor, Skills & Custom Agents: ai-agents-skills.md
   - Governance & API:
-      - Policy, MSSP, HITL & Watchdog: governance-mssp.md
-      - API, 19 MCP Tools & Docs-as-Code: api-mcp-reference.md
+      - Governance, MSSP & Watchdog: governance-mssp.md
+      - REST API, 19 MCP Tools & Docs: api-mcp-reference.md

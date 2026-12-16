@@ -1,37 +1,63 @@
-# Policy, Multi-Tenant MSSP Governance, HITL, Watchdog & Connectors
+# Governance per Perusahaan, HITL, MSSP & Watchdog
 
-## 1. Kustomisasi Policy & Governance per Perusahaan (Tenant)
-
-Setiap klien/perusahaan dapat memiliki standar regulasi dan aturan respons berbeda di menu **Compliance & MSSP**:
-
-1. **Tambah Perusahaan (Tenant):** Isi nama perusahaan, daftar CIDR subnet (mis. `10.200.0.0/16`), dan target SLA bawaan di panel **Multi-Tenant MSSP Workspace**.
-2. **Pilih Tenant di Customizer:** Pilih perusahaan pada dropdown `#gov-ten-sel`.
-3. **Terapkan Industry Preset 1-Klik (Opsional):**
-   - `fsi_banking`: **OJK POJK 11/2022 + PCI-DSS 4.0 + ISO 27001 + UU PDP**, SLA kritis `15m`, wajib **Dual Approval Tier 2**, residensi AI `local_only`.
-   - `government_bssn`: **UU PDP 27/2022 & BSSN + ISO 27001 + NIST CSF 2.0**, residensi `local_only`.
-   - `healthcare`: **UU PDP + HIPAA + ISO 27001**.
-   - `enterprise_saas`: **NIST CSF 2.0 + SOC 2 Type II + ISO 27001**.
-4. **Centang Framework & Kontrol Kustom:** Tambah kontrol spesifik perusahaan beserta evaluator otomatis (`audit_valid`, `min_sensors`, `ioa_enabled`, `ioc_active`, `hitl_enforced`, `mtta_under_sla`, atau `manual_pass`), lalu klik **Save Company Policy & Governance**.
+Setiap perusahaan/tenant di **Virtus SIEM** memiliki kebijakan otonom: batas SLA, residensi data AI, daftar *Protected Assets*, framework kepatuhan, serta gerbang persetujuan manusia (**Human-in-the-Loop / HITL**) sebelum aksi respons dieksekusi ke firewall maupun EDR.
 
 ---
 
-## 2. Policy Gate & Human-in-the-Loop (HITL)
+## Alur Persetujuan Human-in-the-Loop (HITL) & Eksekusi Live
 
-- Setiap aksi tulis/containment (Tier 2 seperti `block_ip`, `isolate_host`) diperiksa terhadap profil perusahaan aktif: **Safe-Stop**, **Protected Assets**, **Max Containment / Hour**, dan **Dual Approval**.
-- Analyst menyetujui atau menolak di menu **HITL Approvals** atau langsung dari **Telegram Inline Buttons** jika `telegram_interactive_hitl` aktif.
-- Seluruh keputusan dan skor keselarasan AI-vs-Manusia terekam di **Shadow Evaluation Scorecard** dan **SHA-256 Audit Ledger** (verifikasi via **Verify Audit Hash Chain**).
+```mermaid
+sequenceDiagram
+  autonumber
+  participant AG as AI Agent / Operator RTR
+  participant PG as Policy Gate (Protected Assets & Safe-Stop)
+  participant Q as ClickHouse approval_queue
+  participant TG as Telegram Inline Card / Console Queue
+  participant HM as Containment Approver (Human)
+  participant CN as Live Connectors (FortiGate/PaloAlto/MikroTik/EDR)
+  participant AL as SHA-256 Audit Ledger
+
+  AG->>PG: Usul aksi containment (block_ip / isolate_host)
+  alt Safe-Stop ON atau Target di Protected Assets
+    PG-->>AG: BLOCKED_BY_POLICY / SAFE_STOP
+    PG->>AL: Catat penolakan hash-chained
+  else Lolos Policy Gate
+    PG->>Q: Simpan item PENDING + batas TTL
+    Q->>TG: Kirim kartu Approve / Reject ke Telegram & UI
+    HM->>Q: Approve + Human Verdict (True/False Positive)
+    Q->>CN: Eksekusi aksi (respects dry_run / live mode)
+    Q->>AL: Catat keputusan + Shadow Eval Scorecard
+  end
+```
 
 ---
 
-## 3. Live Containment Connectors
+## Kebijakan & Compliance Matrix per Perusahaan (MSSP)
 
-Di menu **Settings & Connectors**, tersedia 5 konektor integrasi respons (`FortiGate REST`, `Palo Alto NGFW`, `MikroTik RouterOS v7 REST`, `Virtus Endpoint Active Response`, `Generic SOAR/ITSM Webhook`). Masing-masing mendukung mode `dry_run` aman atau `live` eksekusi nyata serta tombol **Test**.
+```mermaid
+flowchart TB
+  TEN["Pilih Tenant Perusahaan"] --> PRE["Terapkan Industry Preset\nBanking FSI · Gov BSSN · Healthcare · SaaS"]
+  PRE --> POL["Atur Policy Parameter\nSLA Critical/High · Data Residency · Max Containment/h"]
+  PRE --> FWS["Aktifkan Framework Kepatuhan\nISO 27001 · NIST CSF 2.0 · UU PDP · OJK POJK 11 · PCI-DSS · HIPAA · SOC 2"]
+  FWS --> CUST["Tambah Custom Company Controls\n(Auto-Check ClickHouse/Audit atau Manual Attestation)"]
+  POL --> EVAL["Live Compliance Posture Matrix (% Pass/Warn/Gap)"]
+  CUST --> EVAL
+```
+
+### Industry Presets Tersedia
+| Preset ID | Target Industri | Framework Default | Residensi AI |
+| :--- | :--- | :--- | :--- |
+| `fsi_banking` | Perbankan & Jasa Keuangan | OJK POJK 11/2022, PCI-DSS 4.0, ISO 27001, NIST CSF 2.0, UU PDP | Dapat dikunci ke `local_only` |
+| `government_bssn` | Pemerintahan & BUMN | UU PDP 27/2022 & BSSN, ISO 27001, NIST CSF 2.0 | `local_only` (Air-Gapped) |
+| `healthcare` | Rumah Sakit & Healthtech | HIPAA, UU PDP 27/2022, ISO 27001 | Cloud / Local |
+| `enterprise_saas` | Startup & Enterprise SaaS | SOC 2 Type II, ISO 27001, NIST CSF 2.0 | Cloud + Local Allowed |
 
 ---
 
-## 4. Automation Daemon & Sensor Watchdog
+## Sensor Heartbeat Watchdog & Auto-Retrospection Daemon
 
-Service latar belakang `virtus-scheduler` berjalan otomatis:
-- **Sensor Heartbeat Watchdog** (setiap 5 menit): mengecek waktu log terakhir setiap sensor IP (`ONLINE`, `DEGRADED`, `SILENT`) di menu **Watchdog & Jobs**.
-- **Scheduled Auto-Retrospection** (setiap 15 menit): menjalankan korelasi historis 24 jam secara otomatis dan mengirim notifikasi jika terdapat kondisi darurat.
-- **Role-Based Access Control (RBAC):** Mendukung pemisahan hak akses `containment_approver`, `tier1_analyst`, dan `executive_readonly`.
+Layanan `virtus-scheduler` memantau seluruh sumber log secara berkala:
+- **ONLINE:** Event diterima dalam ambang batas normal (default `< 30` menit).
+- **DEGRADED:** Hening antara `1×` hingga `2×` ambang batas silence.
+- **SILENT:** Tidak mengirim log melebihi `2×` ambang batas — memberi peringatan di Overview & Console Watchdog.
+- **RBAC Roles:** `admin`, `containment_approver`, `tier1_analyst`, `executive_readonly`.

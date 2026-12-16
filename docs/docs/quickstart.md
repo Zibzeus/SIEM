@@ -1,29 +1,52 @@
-# Panduan Cepat 5 Menit (Quickstart)
+# Quickstart 5 Menit untuk Analis SOC
 
-Ikuti alur ini untuk mulai mengoperasikan Virtus SIEM dari nol hingga mendapatkan laporan HTML siap cetak.
+Panduan ringkas alur kerja investigasi harian di **Virtus SIEM Console** dari login pertama hingga laporan insiden resmi.
 
-## 1. Login ke Console
-1. Buka `https://10.100.31.111/virtus/`.
-2. Login menggunakan kredensial administrator SOC (`admin`).
-3. Pilih **Tenant / Perusahaan** aktif di pojok kanan atas topbar (bawaan: `Virtus HQ (Default)`).
+---
 
-## 2. Cek Sensor & Pasang EDR di Endpoint Baru
-1. Buka menu **4. EDR Fleet & IOA**.
-2. Di panel **+ Deploy New EDR Sensor**, pilih OS target (`Windows`, `Linux`, atau `macOS`).
-3. Pastikan opsi **Auto-Install Command-Line Telemetry** tercentang agar seluruh perintah PowerShell, CMD/Sysmon, maupun `auditd execve` terekam.
-4. Klik **Copy Installer Command** dan jalankan sebagai **Administrator** (Windows) atau `sudo` (Linux/macOS).
+## Alur Kerja SOC End-to-End
 
-## 3. Cari Kejadian & Lihat Histogram WIB
-1. Buka menu **2. Fast Search**.
-2. Gunakan chip filter instan (misalnya `source:ndr`, `sev:critical`, `mitre:T1071`) atau ketik kata kunci bebas.
-3. Arahkan kursor ke bar **Alert Volume Histogram (WIB)** untuk melihat jumlah `Critical / High / Medium / Low` per jam atau per menit.
+```mermaid
+flowchart LR
+  S1["1. Login & Pilih Tenant\n/virtus/ (RBAC Scope)"] --> S2["2. Cek Sensor & Deteksi\nOverview & NDR Live"]
+  S2 --> S3["3. Fast Search & WIB Chart\nClickHouse < 20ms"]
+  S3 --> S4["4. Falcon Graph & Kernel\nKlik Node -> Forensic Drawer"]
+  S4 --> S5{"Perlu Cek Host?"}
+  S5 -->|"Ya"| S6["5A. Connect RTR Console\nps · netstat · history · runscript"]
+  S5 -->|"Cukup Konteks"| S7["5B. Triage & Pull Seams\nNDR + EDR + TI + AI Advisor"]
+  S6 --> S8["6. HITL Gate & Case SLA\nApprove -> HTML/PDF Report"]
+  S7 --> S8
+```
 
-## 4. Jalankan Korelasi & Buat Case Insiden
-1. Buka menu **Correlations & Graph** -> klik **Run Retrospection Scan**.
-2. Periksa cerita serangan lintas-sumber (*NDR + Endpoint*) serta **Visual Attack Path Graph**.
-3. Klik **Create Case** pada cerita yang ingin ditindaklanjuti, lalu buka menu **Cases & Reports** -> klik **HTML / Print PDF** untuk mengunduh laporan resmi berlogo Virtus.
+---
 
-## 5. Gunakan AI Advisor & Custom Agents
-1. Buka menu **AI Advisor & Briefs**.
-2. Tanya langsung ke **Virtus AI Advisor** (terformat HTML rapi) atau jalankan agent khusus di **Custom AI Agent Studio**.
-3. Klik **Open HTML / PDF Report** untuk membuat Executive Security Briefing perusahaan aktif.
+## Langkah-Langkah Operasional
+
+- [x] **1. Masuk Console & Verifikasi Status Bar** — Akses `https://10.100.31.111/virtus/`, pastikan indikator kanan atas menunjukkan ClickHouse aktif, Model AI aktif, dan pilih **Tenant MSSP** bila mengelola lebih dari satu perusahaan.
+- [x] **2. Tinjau Sensor Strip di Overview** — Pada panel **Sensor Fleet & Telemetry Sources**, klik kartu sensor manapun (mis. `#000 virtus-siem-core` atau `#001 juju-wsvr22`) untuk melihat **Executed Commands**, **Kernel Syscalls**, atau langsung klik **RTR Console**.
+- [x] **3. Hunting Cepat di Fast Search** — Gunakan sintaks sederhana seperti `source:ndr sev:high`, `ip:10.100.22.35`, atau `mitre:T1071`. Klik baris alert mana saja untuk membuka **Slide-Over Forensic Drawer** di sisi kanan.
+- [x] **4. Telusuri Rantai Serangan di Attack Graph & Stories** — Buka **Attack Graph & Stories** → **Falcon Threat Graph**, klik entitas RBA berisiko tinggi di panel kiri untuk memfilter graph, atau jalankan **Run Retrospection Scan** pada tab *Incident Stories (WIB)*.
+- [x] **5. Ambil Bukti & Kendalikan Endpoint via RTR** — Pada **EDR Fleet & Kernel → Real Time Response (RTR)**, hubungkan sesi ke sensor target dan jalankan `sysinfo`, `ps`, `netstat`, `history`, atau `ioa`.
+- [x] **6. Keputusan Manusia (HITL) & Laporan Resmi** — Setiap usulan isolasi host atau blokir IP masuk ke **HITL Approvals**. Setelah penanganan selesai, eskalasi ke **Incident Cases** dan unduh **HTML / Print PDF Report**.
+
+=== "Contoh Query Harian"
+    ```text
+    source:ndr sev:critical
+    ip:10.100.22.35
+    mitre:T1059
+    source:endpoint sudo
+    risk:>=70
+    ```
+
+=== "Perintah RTR Paling Sering Dipakai"
+    ```text
+    sysinfo
+    ps powershell
+    netstat established
+    history
+    ioa
+    runscript triage-linux-quick
+    ```
+
+!!! tip "Semua Tombol & Baris Bersifat Interaktif"
+    Di Virtus Console, hampir semua **baris tabel**, **kartu sensor**, **entitas RBA**, dan **node Falcon Threat Graph** dapat diklik untuk membuka panel forensik atau melakukan pivot pencarian otomatis.

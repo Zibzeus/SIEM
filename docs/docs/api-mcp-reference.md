@@ -1,64 +1,88 @@
-# Referensi API, 19 MCP Tools & Panduan Docs-as-Code
+# Referensi REST API, 19 MCP Tools & Arsitektur Docs
 
-## 1. Endpoint Utama `/virtus-api/*`
-
-Semua endpoint memerlukan sesi terautentikasi (cookie login console) kecuali webhook ber-token internal.
-
-| Kategori | Method & Endpoint | Fungsi |
-| :--- | :--- | :--- |
-| **Search & Timeline** | `GET /virtus-api/search?q=&range=24h` | Pencarian ClickHouse cepat + bucket histogram stacked WIB |
-| **EDR & Commands** | `GET /virtus-api/edr/agents` | Daftar sensor EDR aktif/offline dalam WIB |
-| | `POST /virtus-api/edr/installer-command` | Generator perintah bootstrap Windows/Linux/macOS |
-| | `GET /virtus-api/edr/processes?q=&host=&range=30d` | Eksplorasi command-line tereksekusi per host |
-| | `POST /virtus-api/edr/agents/<id>/isolate` | Ajukan isolasi host ke HITL Approval Queue |
-| **Behavioral IOA** | `GET/POST /virtus-api/ioa/rules` | Daftar / tambah / edit signature IOA |
-| | `POST /virtus-api/ioa/scan` | Pindai perilaku IOA terhadap histori ClickHouse |
-| **Correlations & Sigma** | `GET/POST /virtus-api/correlations/rules` | Manajemen rule retrospeksi |
-| | `POST /virtus-api/correlations/retrospect` | Jalankan retrospeksi & simpan `correlated_incidents` |
-| | `POST /virtus-api/sigma/parse` & `.../correlations/dry-run` | Konversi Sigma YAML & simulasi 30 hari |
-| | `GET /virtus-api/entities/risk` & `GET /virtus-api/graph` | Skor RBA entitas & Attack Graph SVG |
-| **IOCs & Cases** | `GET/POST /virtus-api/iocs` & `POST .../iocs/sweep` | Watchlist & sweep historis STIX/MISP/CSV |
-| | `GET/POST /virtus-api/cases` & `POST .../cases/from-incident` | Manajemen Case & MTTA/MTTR SLA |
-| **HTML Reports** | `GET/POST /virtus-api/reports/executive.html` | Laporan eksekutif HTML berlogo Virtus (per tenant) |
-| | `GET /virtus-api/reports/case/<cid>.html` | Laporan forensik Case HTML + Attack Graph + Print PDF |
-| **Skills & Agents** | `GET/POST/DELETE /virtus-api/skills` | Manajemen playbook `SKILL.md` |
-| | `GET/POST/DELETE /virtus-api/agents` & `POST .../agents/<id>/run` | Studio pembuatan & eksekusi Custom AI Agents |
-| **Governance & Audit** | `GET/POST /virtus-api/tenants/<tid>/governance` | Kustomisasi Policy & Compliance per perusahaan |
-| | `GET /virtus-api/compliance` & `GET /virtus-api/audit/verify` | Skor kepatuhan & verifikasi integritas SHA-256 |
+Virtus SIEM menyediakan **REST API terautentikasi** untuk otomasi internal maupun SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/virtus-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menanyakan konteks keamanan secara aman.
 
 ---
 
-## 2. Daftar 19 Read-Only MCP Tools (`/virtus-mcp`)
+## Protokol Komunikasi MCP Server (Read-Only JSON-RPC 2.0)
 
-| No | Tool Name | Ringkasan |
-| :---: | :--- | :--- |
-| 1 | `search_alerts` | Pencarian Simple Search ClickHouse |
-| 2 | `get_host_timeline` | Timeline alert 24 jam per host IP |
-| 3 | `list_extrahop_detections` | Daftar deteksi NDR ExtraHop Reveal(x) |
-| 4 | `lookup_threat_intel` | Cek reputasi IP/domain (VT, AbuseIPDB, OTX + cache) |
-| 5 | `pull_seam_context` | Tarik konteks on-demand lintas Seam aktif |
+```mermaid
+sequenceDiagram
+  autonumber
+  participant CLI as Desktop AI Client (Claude / Gemini / Codex)
+  participant MCP as /virtus-mcp (Bearer Auth Guard)
+  participant CH as ClickHouse OLAP & Behavioral IOA
+  participant SM as Seam Registry (NDR/EDR/TI)
+  participant AUD as SHA-256 Audit Ledger
+
+  CLI->>MCP: POST initialize / tools/list
+  MCP-->>CLI: Daftar 19 Read-Only Tools & SKILL.md Resources
+  CLI->>MCP: POST tools/call (search_alerts / pull_seam_context / scan_behavioral_ioas)
+  MCP->>CH: Query terparameter (WIB formatted)
+  MCP->>SM: Tarik konteks seam on-demand
+  MCP->>AUD: Log mcp_tool_call (ALLOW_TIER0_READ)
+  MCP-->>CLI: Hasil JSON terstruktur
+```
+
+---
+
+## Ringkasan REST API Utama (`/virtus-api/*`)
+
+| Endpoint | Method | Fungsi |
+| :--- | :---: | :--- |
+| `/virtus-api/health` | `GET` | Status ClickHouse, model AI, phase mode, FinOps budget & pending approvals |
+| `/virtus-api/search` | `GET` | Simple Search DSL + 24/N bucket WIB timeline |
+| `/virtus-api/edr/agents` | `GET` | Daftar sensor EDR terdaftar beserta status keepalive WIB |
+| `/virtus-api/edr/agents/<id>/telemetry` | `GET` | Riwayat perintah, kernel syscall & Falcon Process Tree per sensor |
+| `/virtus-api/edr/process-tree` | `GET` | Grafik serangan & pohon proses interaktif 5-tahap |
+| `/virtus-api/edr/processes` | `GET` | Pencarian command-line & kernel syscall lintas armada sensor |
+| `/virtus-api/rtr/sessions` | `GET/POST` | Daftar atau buka sesi interaktif RTR ke sensor |
+| `/virtus-api/rtr/exec` | `POST` | Eksekusi perintah RTR dengan RBAC, Safe-Stop & guardrail |
+| `/virtus-api/rtr/history` & `/rtr/scripts` | `GET/POST` | Riwayat perintah RTR (WIB) & pengelolaan Cloud Scripts |
+| `/virtus-api/rtr/callback` | `POST` | Webhook internal hasil eksekusi dari responder endpoint |
+| `/virtus-api/ioa/rules` & `/ioa/scan` | `GET/POST` | Manajemen & pemindaian 13+ Behavioral IOA |
+| `/virtus-api/correlations/retrospect` & `/incidents` | `GET/POST` | Retrospection scan & daftar cerita serangan terhubung |
+| `/virtus-api/cases` & `/reports/executive.html` | `GET/POST` | Manajemen Case SLA & ekspor laporan HTML/PDF berlogo Virtus |
+| `/virtus-api/approvals` & `/approvals/<id>/decide` | `GET/POST` | Antrean & persetujuan Human-in-the-Loop (HITL) |
+| `/virtus-api/tenants/<id>/governance` & `/compliance` | `GET/POST` | Kustomisasi framework & matriks kepatuhan per perusahaan |
+| `/virtus-api/audit/verify` | `GET` | Verifikasi matematis integritas SHA-256 Audit Ledger |
+
+---
+
+## Daftar Lengkap 19 MCP Tools (`/virtus-mcp`)
+
+| # | Nama Tool | Deskripsi |
+| :-: | :--- | :--- |
+| 1 | `search_alerts` | Cari log ClickHouse memakai Simple Search DSL |
+| 2 | `get_host_timeline` | Timeline 24 jam untuk satu alamat IP host |
+| 3 | `list_extrahop_detections` | Daftar deteksi NDR ExtraHop terbaru dengan filter `min_risk` |
+| 4 | `lookup_threat_intel` | Cek reputasi IP/domain pada cache VirusTotal, AbuseIPDB & OTX |
+| 5 | `pull_seam_context` | Tarik konteks real-time lintas Seam (NDR, EDR, Identity, CDR, TI) |
 | 6 | `get_mitre_matrix` | Matriks cakupan MITRE ATT&CK 14 taktik |
-| 7 | `get_soc_metrics` | Metrik KPI 24h, pending HITL, & anggaran AI FinOps |
-| 8 | `list_skills` | Daftar file playbook `SKILL.md` |
-| 9 | `read_skill` | Baca isi file playbook `SKILL.md` |
-| 10 | `run_retrospection` | Jalankan korelasi historis lintas-sumber dalam WIB |
-| 11 | `list_cases` | Daftar Case insiden beserta MTTA/MTTR SLA |
-| 12 | `get_entity_risk_scores` | Peringkat skor RBA entitas berisiko |
-| 13 | `run_ioc_sweep` | Sapu mundur IOC watchlist terhadap histori ClickHouse |
-| 14 | `get_compliance_posture` | Evaluasi skor kepatuhan per tenant |
-| 15 | `list_edr_agents` | Inventori sensor endpoint Virtus EDR |
-| 16 | `search_process_commands` | Pencarian perintah command-line endpoint |
-| 17 | `scan_behavioral_ioas` | Evaluasi signature Behavioral IOA |
-| 18 | `list_custom_agents` | Daftar Custom AI Agents beserta skill & tool-nya |
-| 19 | `get_tenant_governance` | Profil kebijakan & framework regulasi per perusahaan |
+| 7 | `get_soc_metrics` | KPI SOC 24h, pending approvals & status budget FinOps |
+| 8 | `list_skills` | Daftar seluruh SOP `SKILL.md` tersedia |
+| 9 | `read_skill` | Baca isi SOP `SKILL.md` tertentu |
+| 10 | `run_retrospection` | Jalankan korelasi historis lintas sumber |
+| 11 | `list_cases` | Daftar incident cases beserta status SLA & MTTA/MTTR |
+| 12 | `get_entity_risk_scores` | Leaderboard skor RBA entitas |
+| 13 | `run_ioc_sweep` | Sapuan historis daftar IOC watchlist |
+| 14 | `get_compliance_posture` | Evaluasi kepatuhan ISO 27001, NIST CSF 2.0, UU PDP, OJK |
+| 15 | `list_edr_agents` | Inventori sensor EDR & status online WIB |
+| 16 | `search_process_commands` | Pencarian argumen command-line & syscall kernel |
+| 17 | `scan_behavioral_ioas` | Pemindaian tanda perilaku IOA pada telemetri |
+| 18 | `list_custom_agents` | Daftar Custom AI Agents & playbook terikat |
+| 19 | `get_tenant_governance` | Profil Policy Gate & kepatuhan khusus tenant |
 
----
-
-## 3. Memelihara Dokumentasi (Docs-as-Code)
-
-Sumber Markdown dokumentasi ini tersimpan di server pada direktori `/opt/virtus-siem/docs-src/` (`mkdocs.yml` + folder `docs/*.md`), sedangkan hasil kompilasi statis HTML disajikan Nginx di `/var/www/virtus-docs/`.
-
-Untuk memperbarui dokumentasi setelah menambah fitur baru:
-1. Edit atau tambahkan file Markdown di `/opt/virtus-siem/docs-src/docs/`.
-2. Perbarui struktur menu di `mkdocs.yml` jika menambah halaman baru.
-3. Build ulang static site dengan `mkdocs build --strict -d /var/www/virtus-docs/`.
+=== "Contoh Konfigurasi MCP Client"
+    ```json
+    {
+      "mcpServers": {
+        "virtus-siem": {
+          "url": "https://10.100.31.111/virtus-mcp",
+          "headers": {
+            "Authorization": "Bearer <MCP_API_TOKEN>"
+          }
+        }
+      }
+    }
+    ```

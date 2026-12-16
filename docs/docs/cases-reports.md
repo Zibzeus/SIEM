@@ -1,32 +1,43 @@
-# Incident Cases, MTTA/MTTR SLA & Branded HTML/PDF Reports
+# Incident Cases, SLA Tracking & HTML/PDF Reports
 
-Menu **Cases & Reports** mengelola siklus hidup investigasi insiden secara terukur dan menghasilkan laporan formal siap presentasi ke manajemen maupun regulator.
+Modul **Incident Cases** melacak siklus hidup investigasi insiden dari awal hingga resolusi beserta metrik **MTTA** (*Mean Time to Acknowledge*), **MTTR** (*Mean Time to Resolve*), batas **SLA per-Tenant**, serta generator laporan **HTML5 / Print-PDF berlogo resmi Virtus**.
 
-## 1. Lifecycle Incident Case
+---
 
-Anda dapat membuat Case dengan dua cara:
-- **Eskalasi 1-Klik:** Tekan **Create Case** pada cerita korelasi di menu **Correlations & Graph**.
-- **Manual:** Tekan **+ New Case** di menu **Cases & Reports**.
+## Siklus Hidup Case & Perhitungan SLA (WIB)
 
-Status lifecycle dan pelacakan SLA otomatis:
+```mermaid
+stateDiagram-v2
+  [*] --> OPEN : Case dibuat manual / eskalasi dari Story
+  OPEN --> INVESTIGATING : Analis mengambil alih (MTTA tercatat WIB)
+  INVESTIGATING --> CONTAINED : Aksi isolasi / blokir HITL disetujui
+  CONTAINED --> RESOLVED : Investigasi selesai (MTTR tercatat WIB)
+  OPEN --> RESOLVED : False Positive / Closed langsung
+  RESOLVED --> [*]
 
-| Status | Dampak SLA |
-| :--- | :--- |
-| `OPEN` | Jam SLA berjalan; menampilkan status `ON_TRACK` atau `BREACHED` |
-| `INVESTIGATING` | Otomatis mencatat waktu respons pertama (**MTTA / `ack_ts`** dalam WIB) |
-| `CONTAINED` | Menandai ancaman terisolasi sambil melengkapi investigasi |
-| `RESOLVED` | Otomatis mencatat waktu penyelesaian (**MTTR / `resolved_ts`** dalam WIB) |
+  note right of INVESTIGATING
+    SLA Watchdog memeriksa batas
+    sla_critical_minutes & sla_high_minutes
+    sesuai kebijakan Tenant MSSP.
+  end note
+```
 
-Tekan **+ Note** untuk menambahkan log investigasi ber-timestamp **WIB** di dalam Case.
+---
 
-## 2. Branded HTML & Print-to-PDF Reports
+## Ekspor Laporan Resmi Berlogo Virtus
 
-Setiap output laporan Virtus sudah mendukung format **HTML penuh berlogo Virtus** (bukan teks mentah):
+Setiap laporan HTML dihasilkan lengkap dengan CSS cetak (`@media print` untuk *Save as PDF*), grafik ringkasan, skor RBA entitas, teknik MITRE ATT&CK, catatan forensik **WIB**, dan **tanpa teks mentah** seperti `[Model: ... | Tokens: ...]`.
 
-1. **Incident Case Forensic Report:**
-   - Klik **HTML / Print PDF** atau **Download .html** pada baris Case mana pun (`/virtus-api/reports/case/<case_id>.html`).
-   - Memuat logo Virtus tersemat offline (base64), badge SLA (`MTTA`/`MTTR`), **Visual Attack Path SVG**, narasi AI Root-Cause terformat HTML, kronologi bukti **WIB**, dan log catatan analyst.
-2. **Executive Security Report (Per-Tenant):**
-   - Buka menu **AI Advisor & Briefs** -> klik **Open HTML / PDF Report** (`/virtus-api/reports/executive.html?range=24h&tenant_id=<aktif>`).
-   - Memuat KPI ringkas, histogram WIB SVG, analisis AI terstruktur, top deteksi & IP, serta skor Compliance regulasi perusahaan yang sedang aktif.
-   - Tekan tombol **Print / Save as PDF** di pojok kanan atas laporan untuk menyimpan sebagai PDF bersih (`@media print` otomatis menyembunyikan toolbar).
+| Jenis Laporan | Endpoint | Konten Utama |
+| :--- | :--- | :--- |
+| **Executive Security Briefing (24h)** | `/virtus-api/reports/executive.html` | KPI 24 jam, Tren Alert WIB, RBA Top Entities, Deteksi NDR & IOA, Ringkasan Eksekutif AI & Compliance Score |
+| **Forensic Case Report** | `/virtus-api/reports/case/<cid>.html` | Kronologi kasus WIB, MTTA/MTTR vs SLA, Bukti Command/NDR, Riwayat HITL Approvals & Catatan Analis |
+
+=== "Buka & Cetak PDF dari Browser"
+    1. Pada halaman **Incident Cases**, klik tombol **HTML / Print PDF** di baris case terkait (atau **Open HTML / PDF Report** di **AI Advisor**).
+    2. Tekan `Ctrl+P` lalu pilih **Save as PDF** dengan opsi *Background graphics* aktif untuk hasil terbaik.
+
+=== "Unduh via API (Automation)"
+    ```bash
+    curl -sk -b cookies.txt "https://10.100.31.111/virtus-api/reports/executive.html?range=24h&tenant_id=virtus-hq&download=1" -o virtus-exec-report.html
+    ```

@@ -6,17 +6,40 @@ All timestamps across dashboards, histograms, correlation stories, exported repo
 
 ---
 
+## Architecture Overview
+
+```mermaid
+flowchart TB
+  NDR["ExtraHop Reveal(x) NDR\nCEF / Syslog :514"] --> CORR["Correlation & Kernel IOA Engine\n101060-101068 · 102000-102015"]
+  WIN["Windows Sensors\nSysmon · 4688 · PS 4104"] --> CORR
+  LIN["Linux Sensors (auditd)\nexecve · ptrace · setuid · init_module"] --> CORR
+  CORR --> ING["ClickHouse Ingestor\nIP/MAC · Kernel Cols"]
+  ING --> CH[("ClickHouse OLAP\n14 Tables")]
+  CH --> UI["Virtus Falcon Command Center\nSearch · Threat Graph · Kernel Deep-Dive"]
+  CH --> RTR["Real Time Response (RTR)\nInteractive Shell · Cloud Scripts"]
+  SEAMS["Pull Seam Registry\nNDR · EDR · Identity · CDR · TI"] --> AI["AI Agent Studio & SKILL.md\nFinOps Guard · 19 MCP Tools"]
+  CH --> AI
+  AI --> HITL{"HITL Approval Gate\nSafe-Stop · RBAC · Telegram"}
+  RTR --> HITL
+  RTR -->|"!virtus-rtr Callback"| WIN
+  RTR -->|"!virtus-rtr Callback"| LIN
+  HITL --> CONN["Firewall / EDR Connectors\nFortiGate · Palo Alto · MikroTik"]
+```
+
+---
+
 ## Core Capabilities
 
 - **ClickHouse Fast Search & Stacked SVG Histogram (WIB):** Millisecond Simple Search (`source:ndr`, `source:10.100.31.101`, `sev:critical`, `risk:>=70`, `mitre:T1071`, free text) with zero-filled contiguous WIB severity timeline charts.
 - **ExtraHop Reveal(x) NDR & Syslog CEF Integration:** Custom CEF/ODS decoders and correlation rules separating Source Sensor IP, Network Src/Dst IP & MAC addresses, and Risk Scores.
-- **Virtus EDR Fleet, One-Click Installers & Process Command Capture:**
-  - Hosted bootstrap scripts for **Windows** (`install-virtus-edr.ps1` + Sysmon64 + EventID `4688` CommandLine + PowerShell `4104`), **Linux** (`install-virtus-edr.sh` + `auditd execve` full command arguments), and **macOS**.
-  - **CrowdStrike-style Process & Command Explorer** (`proc_name`, `proc_cmd`, `proc_parent`, `proc_user`, `proc_pid`).
-  - **12 Behavioral IOA (Indicators of Attack) Signatures** (real-time + retrospection + custom IOA regex builder).
-- **Real-Time & Retrospection Correlation Engine + Visual Attack Graph:**
-  - Streaming correlation rules (`101060–101068`, `102000–102013`) + ClickHouse historical retrospection connecting cross-source **NDR + Endpoint** stories.
-  - **Attack Path SVG Graph** (`Sensor → Source → Target → MITRE`), **Entity Risk-Based Alerting (RBA)** leaderboard, and **Sigma YAML Importer + 30d Historical Dry-Run**.
+- **Virtus EDR Fleet, One-Click Installers, Kernel Capture & Real Time Response (RTR):**
+  - Hosted bootstrap scripts for **Windows** (`install-virtus-edr.ps1` + Sysmon64 + EventID `4688` CommandLine + PowerShell `4104` + `virtus-rtr`), **Linux** (`install-virtus-edr.sh` + `auditd` `execve`/`ptrace`/`setuid`/`init_module` + `virtus-rtr`), and **macOS**.
+  - **Per-Sensor Kernel & Command Deep-Dive + Falcon Process Execution Tree** (`proc_cmd`, `kernel_syscall`, `kernel_ppid`, `kernel_uid`, `kernel_cwd`, `kernel_exe`) with a **Slide-Over Forensic Inspector Drawer**.
+  - **Virtus RTR (CrowdStrike Falcon-style Real Time Response):** Interactive browser command console (`sysinfo`, `ps`, `netstat`, `ifconfig`, `hotfixes`, `fim`, `history`, `ioa`, `ls`, `cat`, `kill`, `run`, `runscript`, `blockip`, `isolate`) backed by Cloud Scripts, RBAC guardrails & ClickHouse audit persistence.
+  - **13 Behavioral IOA (Indicators of Attack) Signatures** (`IOA-001`–`IOA-013`, including kernel `ptrace`/`init_module`/`setuid`).
+- **Real-Time & Retrospection Correlation Engine + Interactive Falcon Threat Graph:**
+  - Streaming correlation rules (`101060–101068`, `102000–102015`) + ClickHouse historical retrospection connecting cross-source **NDR + Endpoint** stories.
+  - **CrowdStrike Falcon-style 5-Stage Interactive Threat Graph** (`Sensor → Parent → Process/Kernel → IOA/Target IP → MITRE`), **Entity Risk-Based Alerting (RBA)** leaderboard, and **Sigma YAML Importer + 30d Historical Dry-Run**.
 - **Retroactive IOC Sweep & Pull-Based Seam Registry:**
   - Import IOCs in plain text, CSV, **STIX 2.1**, or **MISP JSON** and sweep 30d/90d ClickHouse history.
   - On-demand contextual pull across **NDR, EDR, Identity, CDR, NGFW, and Threat Intel (VT / AbuseIPDB / OTX)**.

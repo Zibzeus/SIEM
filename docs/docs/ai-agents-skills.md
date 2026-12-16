@@ -1,46 +1,45 @@
-# AI Advisor, SKILL.md Studio, Custom AI Agents & MCP
+# AI Advisor, Custom Agents & SKILL.md Studio
 
-Menu **AI Advisor & Briefs** mengintegrasikan **SOC Copilot**, **SKILL.md Playbook Studio**, **Custom AI Agent Studio**, dan integrasi **MCP Desktop Client**.
-
----
-
-## 1. SOC Copilot Chat & FinOps Token Hygiene
-
-- Pilih playbook SOP dari dropdown di kanan atas panel Copilot, lalu ajukan pertanyaan investigasi.
-- Seluruh jawaban dirender sebagai **HTML terstruktur**, lengkap dengan metadata badge (Model, Token, Estimasi Biaya USD, Latency) tanpa teks mentah yang mengganggu.
-- Setiap pemanggilan LLM tunduk pada **AI FinOps Circuit Breaker** di Settings (`daily_budget_usd` & `daily_token_limit`) serta **Deduplication Cache**.
+Virtus menggabungkan **AI Copilot**, **Custom Agent Studio**, dan **SKILL.md SOP Playbooks** yang dioptimalkan biaya (*FinOps*) agar organisasi tetap aman menuju SOC otonom tanpa pembengkakan token API.
 
 ---
 
-## 2. Menambah & Mengelola SOP (`SKILL.md` Studio)
+## Arsitektur 3 Fase Adopsi Agentic SOC
 
-Anda dapat menambah prosedur SOP baru kapan saja di panel **SOC SOP Playbooks (SKILL.md Studio)**:
-
-1. **Buat dari Starter Template:** Isi nama skill (mis. `ransomware-ir`), pilih salah satu dari 4 template (*Alert Triage SOP*, *EDR & IOA Hunt SOP*, *Ransomware Containment*, *Compliance Audit SOP*), lalu klik **+ Create Skill**.
-2. **Upload File `.md`:** Klik **Upload .md** untuk mengunggah file playbook Markdown dari komputer Anda.
-3. **Edit / Hapus:** Pilih skill di dropdown, edit kontennya lalu klik **Save Skill** atau **Delete Skill**.
-
-Setiap file tersimpan di `/opt/virtus-siem/skills/<nama>.md` dan otomatis terekspos melalui MCP `resources/list`.
+```mermaid
+flowchart LR
+  P1["Phase 1: Analyst Assist\nRead-Only MCP (19 Tools)\nDesktop Claude / Gemini / Codex"] -->|"Validasi Akurasi"| P2["Phase 2: Agentic Pilot\nAuto-Triage + Dedup Cache\nWajib Persetujuan Manusia (HITL)"]
+  P2 -->|"Evaluasi Shadow Scorecard"| P3["Phase 3: Production SOC\nAuto Tier-1 + Dual-Approve Tier-2\nContinuous Adversarial Validation"]
+```
 
 ---
 
-## 3. Membuat & Menjalankan Custom AI Agent
+## Optimasi Token, 2-Stage Pipeline & FinOps Circuit Breaker
 
-Panel **Custom AI Agent Studio** memungkinkan tim membuat agent spesialis sendiri tanpa mengubah kode backend:
-
-| Pengaturan Agent | Penjelasan |
-| :--- | :--- |
-| **Model Slot** | `triage` (hemat/cepat), `investigation` (penalaran mendalam), atau `local_private` (Ollama on-prem) |
-| **Tenant Scope** | `*` untuk semua perusahaan atau ID tenant spesifik (mis. `bank-demo`) |
-| **Bound SKILL.md** | Pilih 1 atau lebih SOP yang wajib dipatuhi agent |
-| **Allowed Tools** | Batasi hak akses read-only tool (`search_alerts`, `list_edr_agents`, `search_process_commands`, `scan_behavioral_ioas`, `run_retrospection`, `get_entity_risk_scores`, `run_ioc_sweep`, `get_mitre_matrix`, `list_cases`, `get_compliance_posture`, `pull_seam_context`) |
-| **System Prompt** | Instruksi peran, batasan, dan kriteria eskalasi agent |
-
-Klik **Save Custom Agent**, lalu klik **Run** pada baris agent untuk menjalankannya secara interaktif dengan prompt khusus.
+```mermaid
+flowchart TD
+  AL["Alert Masuk / Hook"] --> DEDUP{"Dedup Cache\nTTL 900s?"}
+  DEDUP -->|"Cache Hit"| SKIP["Lewati Panggilan LLM ($0)"]
+  DEDUP -->|"Baru"| BUD{"FinOps Budget\n< Daily USD & Token Cap?"}
+  BUD -->|"Melebihi Cap"| LOC{"Ollama Lokal\nAktif?"}
+  LOC -->|"Ya"| OLL["Fallback Air-Gapped Ollama"]
+  LOC -->|"Tidak"| PAUSE["Circuit Breaker Pause"]
+  BUD -->|"Aman"| ST1["Stage 1: Triage Slot (Model Hemat)\nKlasifikasi Verdict + Confidence"]
+  ST1 -->|"Level >= 10 atau Investigasi"| ST2["Stage 2: Investigation Slot\nPull Seams + SKILL.md + Usul HITL"]
+  ST1 -->|"Low Risk"| DONE["Simpan Advisory ke ClickHouse"]
+  ST2 --> DONE
+```
 
 ---
 
-## 4. Menghubungkan Claude Desktop / Gemini CLI / Codex via MCP
+## Custom AI Agents & SKILL.md Playbooks
 
-Salin snippet **Desktop AI Client MCP Config (Phase 1 Read-Only)** di sisi kanan halaman ke konfigurasi AI client Anda (`https://10.100.31.111/virtus-mcp` dengan header `Authorization: Bearer <MCP_TOKEN>`).
-AI client eksternal langsung dapat mengakses **19 read-only MCP tools** dan seluruh `SKILL.md` resources.
+Di **AI Advisor & Studio**, buka sub-tab:
+1. **SKILL.md Playbooks:** Pilih template (*Alert Triage SOP*, *EDR & IOA Hunt SOP*, *Ransomware Containment*, *Compliance Audit SOP*) atau unggah file `.md` SOP perusahaan Anda.
+2. **Custom AI Agents:** Buat agent baru dengan memilih:
+   - **Model Slot:** `triage`, `investigation`, atau `local_private` (Ollama air-gapped).
+   - **Tenant Scope:** `*` untuk semua perusahaan atau spesifik satu tenant MSSP.
+   - **Bound Skills & Read-Only Tools:** Pilih playbook `SKILL.md` dan daftar tool read-only (`search_alerts`, `pull_seam_context`, `scan_behavioral_ioas`, `search_process_commands`, `get_compliance_posture`).
+
+!!! info "Keamanan Data AI (Data Residency)"
+    Tenant dengan kebijakan ketat (misalnya Perbankan atau Pemerintahan) dapat mengaktifkan **Local Private Only (Air-Gapped)** di *Governance & MSSP* sehingga seluruh prompt investigasi hanya diarahkan ke endpoint **Ollama lokal** tanpa pernah keluar ke cloud LLM eksternal.

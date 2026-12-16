@@ -1,69 +1,87 @@
-# EDR Fleet, One-Click Installer, Command Capture & IOA
+# EDR Fleet, Telemetri Kernel & Behavioral IOA
 
-Menu **4. EDR Fleet & IOA** menggabungkan manajemen armada endpoint, generator installer 1-klik, pencarian eksekusi command-line (*ala* CrowdStrike), serta mesin **Behavioral IOA (Indicators of Attack)**.
+Modul **EDR Fleet & Kernel** menangkap perintah eksekusi sistem hingga level **syscall kernel** di Linux & Windows, menyajikannya dalam **Per-Sensor Kernel Deep-Dive**, **Falcon Process Execution Tree**, serta mesin **Behavioral IOA (`IOA-001` – `IOA-013`)**.
 
 ---
 
-## 1. Deploy Sensor EDR Baru (One-Click Installer)
+## Alur Telemetri Kernel ke Falcon Process Drawer
 
-Buka panel **+ Deploy New EDR Sensor**:
+```mermaid
+flowchart LR
+  subgraph EP["Endpoint Host (Windows / Linux)"]
+    WLOG["Windows Telemetry\nSysmon EID 1/3/10/11/13/22\nSecurity 4688 · PS 4104"]
+    LLOG["Linux Kernel Auditd\nexecve · ptrace · setuid · setgid\ninit_module · /etc/shadow"]
+  end
 
-=== "Windows (PowerShell)"
-    Jalankan sebagai **Administrator**. Script `install-virtus-edr.ps1` akan otomatis:
+  subgraph STREAM["Encrypted Stream & Promotion"]
+    TLS["Sensor Telemetry TLS :1514"]
+    IOAR["IOA & Kernel Rules\n102000-102015"]
+  end
 
-    1. Menginstal paket sensor endpoint & melakukan pendaftaran otomatis ke server SIEM port `1515/TCP`.
-    2. Mengaktifkan **Event ID 4688 (`ProcessCreationIncludeCmdLine_Enabled`)** serta **PowerShell ScriptBlock Logging (Event ID 4104)**.
-    3. Mengunduh & memasang **Sysmon64** beserta konfigurasi low-noise `/virtus-assets/virtus-sysmon.xml` (merekam EventID `1` ProcessCreate + CommandLine, `3` NetworkConnect, `10` LSASS Access, `11` FileCreate, `13` Registry Run Key, `22` DNSQuery).
+  subgraph CH["ClickHouse Kernel Columns"]
+    KCOLS[("proc_cmd · proc_pid\nkernel_syscall · kernel_ppid\nkernel_uid · kernel_cwd · kernel_exe")]
+  end
 
+  subgraph VIEW["Console Inspection"]
+    DEEP["Per-Sensor Inspector\nKlik Sensor -> Log & Process Tree"]
+    DRAWER["Slide-Over Forensic Drawer\nPID/PPID · UID · CWD · Full Cmd"]
+  end
+
+  WLOG --> TLS
+  LLOG --> TLS
+  TLS --> IOAR --> KCOLS
+  KCOLS --> DEEP --> DRAWER
+```
+
+---
+
+## Deploy Sensor Baru (One-Click Installer + Kernel Capture)
+
+Buka **EDR Fleet & Kernel → Deploy Sensor (1-Click)** untuk menghasilkan perintah instalasi siap pakai yang secara otomatis memasang agen, konfigurasi kernel `auditd` / `Sysmon64`, serta responder **Virtus RTR**.
+
+=== "Windows (PowerShell Admin)"
     ```powershell
-    [Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; Invoke-WebRequest -Uri 'https://10.100.31.111/virtus-assets/install-virtus-edr.ps1' -OutFile "$env:TEMP\install-virtus-edr.ps1"; & "$env:TEMP\install-virtus-edr.ps1" -ServerIP '10.100.31.111' -Group 'default'
+    [Net.ServicePointManager]::ServerCertificateValidationCallback={$true}
+    Invoke-WebRequest -Uri "https://10.100.31.111/virtus-assets/install-virtus-edr.ps1" -OutFile "$env:TEMP\install-virtus-edr.ps1"
+    & "$env:TEMP\install-virtus-edr.ps1" -ServerIP "10.100.31.111" -Group "default"
     ```
 
-=== "Linux (Ubuntu / Debian / RHEL / Rocky)"
-    Jalankan dengan `sudo`. Script `install-virtus-edr.sh` otomatis mendeteksi `apt` maupun `dnf/yum`, mendaftarkan sensor, serta memasang **`auditd`** dengan aturan `/etc/audit/rules.d/99-virtus-edr.rules` untuk merekam setiap eksekusi syscall `execve` (argumen penuh perintah Linux).
-
+=== "Linux Ubuntu/RHEL (sudo)"
     ```bash
-    curl -skL 'https://10.100.31.111/virtus-assets/install-virtus-edr.sh' | sudo bash -s -- --server 10.100.31.111 --group default
+    curl -skL "https://10.100.31.111/virtus-assets/install-virtus-edr.sh" | sudo bash -s -- --server 10.100.31.111 --group default
     ```
 
-=== "macOS (Apple Silicon & Intel)"
-    Jalankan dengan `sudo`:
-
+=== "macOS Apple Silicon / Intel"
     ```bash
-    curl -skL 'https://10.100.31.111/virtus-assets/install-virtus-edr-macos.sh' | sudo bash -s -- --server 10.100.31.111 --group default
+    curl -skL "https://10.100.31.111/virtus-assets/install-virtus-edr-macos.sh" | sudo bash -s -- --server 10.100.31.111 --group default
     ```
 
-!!! tip "Persyaratan Jaringan Endpoint"
-    Pastikan endpoint dapat menghubungi server SIEM melalui port `1515/TCP` (enrollment), `1514/TCP` (stream telemetri terenkripsi), dan `443/TCP` (unduh installer & XML).
+### Port Firewall Wajib Terbuka
+- `1515/TCP`: Pendaftaran sensor otomatis (*Zero-Touch Enrollment*).
+- `1514/TCP`: Pengiriman telemetri proses, kernel syscall & log terenkripsi.
+- `443/TCP`: Pengunduhan skrip installer, konfigurasi `virtus-sysmon.xml`, & callback RTR.
 
 ---
 
-## 2. Process & Command-Line Explorer
+## Katalog Behavioral IOA Bawaan (`IOA-001` – `IOA-013`)
 
-Di bagian **Process & Command-Line Telemetry Explorer**, analyst dapat memfilter histori eksekusi program menurut kata kunci (`powershell`, `sudo`, `curl`, `whoami`, `vssadmin`), nama host/IP, dan rentang waktu (`24h`/`7d`/`30d`), lengkap dengan **Time (WIB)**, **User**, **Parent Process**, dan **Executed Command Line**.
+Berbeda dari IOC berbasis hash statis, **Behavioral IOA** mendeteksi perilaku taktik serangan langsung dari command-line dan syscall kernel:
 
----
+| ID | Nama Behavioral IOA | MITRE | Level |
+| :--- | :--- | :--- | :---: |
+| **IOA-001** | Encoded / Hidden / In-Memory PowerShell (`-enc`, `IEX`, `FromBase64String`) | `T1059.001` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-002** | Credential Dumping / LSASS / `/etc/shadow` Access | `T1003.001` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-003** | Ransomware Recovery / Shadow Copy Inhibit (`vssadmin`, `bcdedit`) | `T1490` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-004** | LOLBin Proxy Execution (`certutil`, `mshta`, `rundll32`, `regsvr32`) | `T1218` | <span class="v-pill">HIGH</span> |
+| **IOA-005** | Linux Reverse Shell / Pipe-to-Shell (`bash -i`, `curl \| sh`, `nc -e`) | `T1059.004` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-006** | Web Server / Office Process Spawning Shell (`nginx`/`winword` -> shell) | `T1059` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-007** | Active Directory / Privilege Discovery (`whoami /priv`, `bloodhound`, `linpeas`) | `T1087` | <span class="v-pill">HIGH</span> |
+| **IOA-008** | Persistence Creation (`schtasks`, `sc create`, Run key, `crontab`) | `T1053` | <span class="v-pill">HIGH</span> |
+| **IOA-009** | Defense Evasion / Defender Disable / Audit Log Clearing | `T1562.001` | <span class="v-pill crit">CRITICAL</span> |
+| **IOA-010** | Lateral Movement / Tunneling (`psexec`, `evil-winrm`, `chisel`, `ligolo`) | `T1021` | <span class="v-pill">HIGH</span> |
+| **IOA-011** | Covert App / C2 Channel (`Telegram`, `ngrok`, DNS tunnel) | `T1071` | <span class="v-pill">HIGH</span> |
+| **IOA-012** | Privileged Sudo / Escalation Command Chain | `T1548.003` | <span class="v-pill">MEDIUM</span> |
+| **IOA-013** | Kernel Syscall Injection / Module Load / Priv Syscall (`ptrace`, `init_module`, `setuid`) | `T1055` | <span class="v-pill crit">CRITICAL</span> |
 
-## 3. Behavioral IOA vs IOC
-
-- **IOC (Indicators of Compromise)** memeriksa artefak statis (*IP, domain, hash MD5/SHA256*).
-- **IOA (Indicators of Attack)** mendeteksi **niat dan rantai perilaku** pada saat serangan berlangsung, meskipun penyerang memakai IP atau file baru.
-
-Virtus SIEM menyertakan **12 Behavioral IOA bawaan (`IOA-001`–`IOA-012`)** beserta rule real-time (`102000–102013`):
-
-| IOA ID | Nama Deteksi Perilaku | Tactic & MITRE |
-| :--- | :--- | :--- |
-| `IOA-001` | Encoded / Hidden / In-Memory PowerShell | Execution (`T1059.001`) |
-| `IOA-002` | OS Credential Dumping / LSASS / `/etc/shadow` | Credential Access (`T1003.001`) |
-| `IOA-003` | Ransomware Volume Shadow Copy Delete | Impact (`T1490`) |
-| `IOA-004` | LOLBin Proxy Execution (`certutil`, `mshta`, `rundll32`) | Defense Evasion (`T1218`) |
-| `IOA-005` | Linux Reverse Shell / `curl \| bash` Pipe | Execution (`T1059.004`) |
-| `IOA-006` | Web Server / Office Spawning OS Shell | Execution (`T1059`) |
-| `IOA-007` | Active Directory / Privilege Enumeration | Discovery (`T1087`) |
-| `IOA-008` | Scheduled Task / Service / Run Key / Cron Persistence | Persistence (`T1053`) |
-| `IOA-009` | Defense Evasion / Defender Disable / Log Clear | Defense Evasion (`T1562.001`) |
-| `IOA-010` | Lateral Movement / Tunneling (`psexec`, `chisel`, `ligolo`) | Lateral Movement (`T1021`) |
-| `IOA-011` | Covert App / C2 Protocol Channel (Telegram / Ngrok) | Command & Control (`T1071`) |
-| `IOA-012` | Privileged Root Sudo / Escalation Chain | Privilege Escalation (`T1548.003`) |
-
-Anda juga dapat membuat **Custom Behavioral IOA Regex Rule** langsung dari form di sebelah kanan tabel IOA dan menjalankan **Scan Behavioral IOAs** kapan saja.
+!!! tip "Inspeksi Per-Sensor & Custom IOA"
+    Klik baris sensor di **Sensor Fleet** untuk menampilkan **Falcon Process Execution Tree** khusus host tersebut beserta filter command/syscall. Analis juga dapat menambahkan signature regex IOA baru dari tab **Behavioral IOAs**.
