@@ -18,6 +18,7 @@ from correlation_engine import (
     run_retrospection,
     utc_str_to_wib,
 )
+from mitre_seams import resolve_time_interval
 from reports_engine import render_attack_graph_svg
 
 # ------------------------------------------------------------------ #7 Multi-Tenant & RBAC Defaults
@@ -328,8 +329,8 @@ def _ip_in_cidrs(ip_str, cidrs):
 
 
 def compute_entity_risk_scores(ch_query, time_range="24h", tenant_cidrs=None):
-    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
-    where = f"WHERE a.ts >= now() - INTERVAL {rng_map[time_range]}" if time_range in rng_map else ""
+    interval = resolve_time_interval(time_range)
+    where = f"WHERE a.ts >= now() - INTERVAL {interval}" if interval else ""
     rows = (
         ch_query(
             f"""
@@ -411,11 +412,11 @@ def build_attack_graph(ch_query, entity_ip="", incident_id="", time_range="7d", 
                 events = []
 
     if not events:
-        rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+        interval = resolve_time_interval(time_range)
         clauses = []
         params = {}
-        if time_range in rng_map:
-            clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+        if interval:
+            clauses.append(f"a.ts >= now() - INTERVAL {interval}")
         if entity_ip:
             parts = [p.strip() for p in entity_ip.split("<->") if p.strip()]
             or_cl = []
@@ -624,8 +625,8 @@ def run_ioc_sweep(ch_query, ch_insert, ioc_values=None, time_range="30d", tenant
     if not targets:
         return {"sweep_id": "", "range": time_range, "iocs_checked": 0, "total_hits": 0, "matches": []}
 
-    rng_map = {"24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY", "90d": "90 DAY"}
-    rng_sql = f"AND a.ts >= now() - INTERVAL {rng_map[time_range]}" if time_range in rng_map else ""
+    interval = resolve_time_interval(time_range)
+    rng_sql = f"AND a.ts >= now() - INTERVAL {interval}" if interval else ""
 
     matches = []
     total_hits = 0

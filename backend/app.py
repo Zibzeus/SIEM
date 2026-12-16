@@ -48,12 +48,13 @@ import exposure_engine
 import playbooks_engine
 import pqc_engine
 import rastro_auth
-from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
+from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam, resolve_time_interval
 from reports_engine import (
     evaluate_compliance_posture,
     md_to_html,
     render_case_html_report,
     render_executive_html_report,
+    render_unified_html_report,
 )
 from rtr_engine import (
     DEFAULT_RTR_SCRIPTS,
@@ -661,16 +662,9 @@ def build_where_clause(q, time_range):
         params[key] = val
         return f"{{p{idx}:String}}"
 
-    range_map = {
-        "15m": "15 MINUTE",
-        "1h": "1 HOUR",
-        "6h": "6 HOUR",
-        "24h": "24 HOUR",
-        "7d": "7 DAY",
-        "30d": "30 DAY",
-    }
-    if time_range in range_map:
-        clauses.append(f"a.ts >= now('UTC') - INTERVAL {range_map[time_range]}")
+    interval = resolve_time_interval(time_range)
+    if interval:
+        clauses.append(f"a.ts >= now('UTC') - INTERVAL {interval}")
 
     q = (q or "").strip()
     if q:
@@ -1956,9 +1950,7 @@ def get_audit():
     return jsonify({"entries": entries})
 
 
-@app.route("/rastro-api/audit/verify")
-@require_auth(is_api=True)
-def verify_audit():
+def _verify_audit_chain():
     rows = ch_query(
         "SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash "
         "FROM rastrosoc.audit_ledger AS al ORDER BY seq ASC"
@@ -1976,7 +1968,13 @@ def verify_audit():
         if calc != r["entry_hash"]:
             broken.append({"seq": r["seq"], "reason": "entry_hash tamper detected"})
         expected_prev = r["entry_hash"]
-    return jsonify({"valid": len(broken) == 0, "checked": len(rows), "broken": broken})
+    return {"valid": len(broken) == 0, "checked": len(rows), "broken": broken}
+
+
+@app.route("/rastro-api/audit/verify")
+@require_auth(is_api=True)
+def verify_audit():
+    return jsonify(_verify_audit_chain())
 
 
 @app.route("/rastro-api/policy/safe-stop", methods=["POST"])
@@ -2680,6 +2678,387 @@ def report_case_html(cid):
     resp = Response(html_doc, mimetype="text/html; charset=utf-8")
     if request.args.get("download") == "1":
         resp.headers["Content-Disposition"] = f'attachment; filename="rastro-{cid}.html"'
+    return resp
+
+
+_UNIFIED_REPORT_ALL_SECTIONS = ["siem", "edr", "exposure", "pqc", "cwpp", "mitre_soar", "governance"]
+
+
+def _parse_report_days(raw_days=None, raw_range=None):
+    """Parse customizable report timeframe (1, 7, 14, 21, 30, up to 90 days)."""
+    if raw_days is not None and str(raw_days).strip() != "":
+        try:
+            d = int(str(raw_days).strip())
+            return max(1, min(90, d))
+        except Exception:
+            pass
+    rr = str(raw_range or "").strip().lower()
+    if rr in ("24h", "1d", "15m", "1h", "6h"):
+        return 1
+    m = re.match(r"^(\d{1,2})d$", rr)
+    if m:
+        return max(1, min(90, int(m.group(1))))
+    return 7
+
+
+def _normalize_report_sections(sections):
+    if not sections:
+        return list(_UNIFIED_REPORT_ALL_SECTIONS)
+    if isinstance(sections, str):
+        raw_list = [s.strip().lower() for s in sections.split(",") if s.strip()]
+    else:
+        raw_list = [str(s).strip().lower() for s in sections if str(s).strip()]
+    valid = [s for s in _UNIFIED_REPORT_ALL_SECTIONS if s in raw_list]
+    return valid or list(_UNIFIED_REPORT_ALL_SECTIONS)
+
+
+def _collect_unified_report(days=7, tenant_id="rastro-hq", sections=None, include_ai=False, actor="admin", cfg=None):
+    """Aggregate live telemetry & posture across all RastroSOC modules for a customizable timeframe."""
+    cfg = cfg or load_config()
+    days = max(1, min(90, int(days or 7)))
+    time_range = "24h" if days == 1 else f"{days}d"
+    window_label = "Last 1 Day" if days == 1 else f"Last {days} Days"
+    enabled = _normalize_report_sections(sections)
+    enabled_set = set(enabled)
+
+    tenant_obj = next((t for t in (cfg.get("tenants") or DEFAULT_TENANTS) if t["id"] == tenant_id), DEFAULT_TENANTS[0])
+    tenant_cidrs = tenant_obj.get("cidrs")
+
+    wib_tz = timezone(timedelta(hours=7))
+    now_utc = datetime.now(timezone.utc)
+    now_wib = now_utc.astimezone(wib_tz)
+    start_wib = now_wib - timedelta(days=days)
+    cutoff_utc_str = (now_utc - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+    report = {
+        "meta": {
+            "days": days,
+            "time_range": time_range,
+            "window_label": window_label,
+            "window_start_wib": start_wib.strftime("%Y-%m-%d %H:%M:%S WIB"),
+            "window_end_wib": now_wib.strftime("%Y-%m-%d %H:%M:%S WIB"),
+            "generated_wib": now_wib.strftime("%Y-%m-%d %H:%M:%S WIB"),
+            "tenant_id": tenant_obj.get("id") or tenant_id,
+            "tenant_name": tenant_obj.get("name") or "Rastro HQ",
+            "sections": enabled,
+        },
+        "executive_kpis": {},
+        "siem": {},
+        "edr": {},
+        "exposure": {},
+        "pqc": {},
+        "cwpp": {},
+        "mitre_soar": {},
+        "governance": {},
+        "ai_narrative_md": "",
+        "ai_usage": {},
+    }
+
+    # 1. SIEM & NDR
+    siem_stats = {"total": 0, "crit": 0, "high": 0, "med": 0, "ndr_total": 0}
+    if "siem" in enabled_set:
+        try:
+            where_sql, params = build_where_clause("", time_range)
+            siem_stats = (ch_query(
+                f"SELECT count() AS total, countIf(rule_level>=12) AS crit, "
+                f"countIf(rule_level>=8 AND rule_level<12) AS high, "
+                f"countIf(rule_level>=5 AND rule_level<8) AS med, "
+                f"countIf(lower(source) IN ('ndr', 'extrahop')) AS ndr_total "
+                f"FROM rastrosoc.alerts AS a {where_sql}",
+                params,
+            ).get("data") or [siem_stats])[0]
+            source_breakdown = ch_query(
+                f"SELECT lower(source) AS source, count() AS cnt "
+                f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY source ORDER BY cnt DESC LIMIT 12",
+                params,
+            ).get("data") or []
+            top_detections = ch_query(
+                f"SELECT if(det_title!='', det_title, rule_description) AS title, "
+                f"max(rule_level) AS max_lvl, count() AS cnt "
+                f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 15",
+                params,
+            ).get("data") or []
+            timeline = build_wib_timeline(ch_query, where_sql, params, time_range)
+            top_sources = compute_entity_risk_scores(ch_query, time_range=time_range, tenant_cidrs=tenant_cidrs)[:12]
+            report["siem"] = {
+                "stats": {k: int(v or 0) for k, v in siem_stats.items()},
+                "source_breakdown": [{"source": r.get("source") or "unknown", "cnt": int(r.get("cnt") or 0)} for r in source_breakdown],
+                "top_detections": [{"title": r.get("title") or "", "max_lvl": int(r.get("max_lvl") or 0), "cnt": int(r.get("cnt") or 0)} for r in top_detections],
+                "top_sources": top_sources,
+                "timeline": timeline,
+            }
+        except Exception as exc:
+            report["siem"] = {"stats": siem_stats, "error": str(exc)}
+
+    # 2. EDR Fleet, Process/Kernel Telemetry, IOA & RTR
+    edr_total = edr_active = ioa_total_hits = 0
+    if "edr" in enabled_set:
+        try:
+            edr_data = list_edr_agents(cfg)
+            sensors = edr_data.get("sensors") or edr_data.get("agents") or []
+            edr_total = len(sensors)
+            edr_active = sum(1 for a in sensors if str(a.get("status", "")).lower() == "active")
+            edr_offline = edr_total - edr_active
+            proc_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.alerts AS a "
+                f"WHERE a.ts >= now('UTC') - INTERVAL {days} DAY "
+                f"AND (proc_cmd != '' OR proc_name != '' OR kernel_syscall != '')"
+            ).get("data") or [{}])[0].get("c") or 0)
+
+            ioa_rules = cfg.get("ioa_rules") or DEFAULT_IOA_RULES
+            ioa_res = scan_behavioral_ioas(ch_query, ioa_rules, time_range=time_range)
+            rule_hits = ioa_res.get("rule_hits") or {}
+            ioa_total_hits = int(ioa_res.get("total_detections") or 0)
+            rules_by_id = {r["id"]: r for r in ioa_rules}
+            ioa_hits = []
+            for iid, cnt in sorted(rule_hits.items(), key=lambda x: x[1], reverse=True):
+                if int(cnt or 0) > 0:
+                    meta_r = rules_by_id.get(iid) or {}
+                    ioa_hits.append({
+                        "id": iid,
+                        "name": meta_r.get("name") or iid,
+                        "tactic": meta_r.get("tactic") or "",
+                        "mitre_id": meta_r.get("mitre_id") or "",
+                        "severity": meta_r.get("severity") or "high",
+                        "hits": int(cnt),
+                    })
+
+            rtr_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.rtr_commands WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0].get("c") or 0)
+            rtr_rows = ch_query(
+                f"SELECT cmd_id, session_id, sensor_id, sensor_name, toString(c.ts) AS ts, "
+                f"operator, command, tier, transport, exit_code, duration_ms, policy_decision "
+                f"FROM rastrosoc.rtr_commands AS c "
+                f"WHERE c.ts >= now('UTC') - INTERVAL {days} DAY ORDER BY c.ts DESC LIMIT 25"
+            ).get("data") or []
+            for r in rtr_rows:
+                r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+
+            report["edr"] = {
+                "fleet": {"total": edr_total, "active": edr_active, "disconnected": edr_offline},
+                "sensors": sensors[:30],
+                "process_events_count": proc_cnt,
+                "ioa_total_hits": ioa_total_hits,
+                "ioa_hits": ioa_hits,
+                "rtr_count": rtr_cnt,
+                "rtr_history": rtr_rows,
+            }
+        except Exception as exc:
+            report["edr"] = {"fleet": {"total": 0, "active": 0, "disconnected": 0}, "error": str(exc)}
+
+    # 3. Exposure Management, CVEs/KEV, CIS & Drifts
+    exp_summary = {"assets_total": 0, "findings_open": 0, "critical_open": 0, "high_open": 0, "kev_open": 0}
+    if "exposure" in enabled_set:
+        try:
+            exp_summary = exposure_engine.get_exposure_summary(ch_query)
+            exp_findings = exposure_engine.list_exposure_findings(ch_query, status="open", limit=30)
+            drift_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.exposure_drifts WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0].get("c") or 0)
+            drifts = ch_query(
+                f"SELECT drift_id, toString(ed.ts) AS ts, asset_id, hostname, ip, drift_type, severity, title "
+                f"FROM rastrosoc.exposure_drifts AS ed WHERE ed.ts >= now('UTC') - INTERVAL {days} DAY "
+                f"ORDER BY ed.ts DESC LIMIT 30"
+            ).get("data") or []
+            for d in drifts:
+                d["ts_wib"] = utc_str_to_wib(d.get("ts"))
+            report["exposure"] = {
+                "summary": exp_summary,
+                "findings": exp_findings,
+                "drift_count": drift_cnt,
+                "drifts": drifts,
+            }
+        except Exception as exc:
+            report["exposure"] = {"summary": exp_summary, "error": str(exc)}
+
+    # 4. Post-Quantum Cryptography (PQC) Readiness & CBOM
+    pqc_summary = {"total_items": 0, "hybrid_pqc_ready": 0, "crypto_agile": 0, "hndl_high_risk": 0, "deprecated_critical": 0, "avg_readiness_score": 0.0}
+    if "pqc" in enabled_set:
+        try:
+            pqc_summary = pqc_engine.get_pqc_summary(ch_query)
+            pqc_audits = pqc_engine.list_pqc_audits(ch_query, limit=40)
+            report["pqc"] = {"summary": pqc_summary, "audits": pqc_audits}
+        except Exception as exc:
+            report["pqc"] = {"summary": pqc_summary, "error": str(exc)}
+
+    # 5. CWPP (Cloud, Kubernetes & Serverless)
+    cwpp_summary = {"total": 0, "privileged": 0, "host_escape": 0, "run_as_root": 0, "hosts": 0}
+    if "cwpp" in enabled_set:
+        try:
+            cwpp_data = exposure_engine.list_cwpp_workloads(ch_query, limit=40)
+            cwpp_summary = cwpp_data.get("summary") or cwpp_summary
+            cloud_alerts_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.alerts "
+                f"WHERE ts >= now('UTC') - INTERVAL {days} DAY "
+                f"AND lower(source) IN ('kubernetes', 'k8s_audit', 'serverless', 'entra_id', 'google_workspace', 'aws_cloudtrail')"
+            ).get("data") or [{}])[0].get("c") or 0)
+            report["cwpp"] = {
+                "summary": cwpp_summary,
+                "workloads": cwpp_data.get("workloads") or [],
+                "cloud_k8s_alerts_count": cloud_alerts_cnt,
+            }
+        except Exception as exc:
+            report["cwpp"] = {"summary": cwpp_summary, "error": str(exc)}
+
+    # 6. MITRE ATT&CK, IOCs, Cases & SOAR
+    mitre_data = {"summary": {}, "tactics": []}
+    if "mitre_soar" in enabled_set or "governance" in enabled_set:
+        try:
+            mitre_data = build_mitre_matrix(ch_query, time_range=time_range)
+        except Exception:
+            mitre_data = {"summary": {}, "tactics": []}
+
+    if "mitre_soar" in enabled_set:
+        try:
+            corr_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.correlated_incidents FINAL "
+                f"WHERE last_seen >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0].get("c") or 0)
+            cases_resp = list_cases(ch_query, tenant_id=tenant_id if tenant_id != "rastro-hq" else None)
+            all_cases = cases_resp.get("cases") or []
+            win_cases = [c for c in all_cases if str(c.get("created_at") or "") >= cutoff_utc_str]
+            iocs_list = list_iocs(ch_query, tenant_id=None)
+            soar_cnt = int((ch_query(
+                f"SELECT count() AS c FROM rastrosoc.playbook_runs WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0].get("c") or 0)
+            soar_runs = ch_query(
+                f"SELECT run_id, toString(pr.ts) AS ts, playbook_id, playbook_name, trigger_source, trigger_ref, "
+                f"status, actions_executed, duration_ms, actor "
+                f"FROM rastrosoc.playbook_runs AS pr WHERE pr.ts >= now('UTC') - INTERVAL {days} DAY "
+                f"ORDER BY pr.ts DESC LIMIT 20"
+            ).get("data") or []
+            for sr in soar_runs:
+                sr["ts_wib"] = utc_str_to_wib(sr.get("ts"))
+            report["mitre_soar"] = {
+                "mitre": mitre_data,
+                "correlated_count": corr_cnt,
+                "cases_count": len(win_cases),
+                "cases_open": sum(1 for c in win_cases if c.get("status") in ("OPEN", "INVESTIGATING", "CONTAINED")),
+                "cases_total_all_time": len(all_cases),
+                "cases": win_cases[:20],
+                "iocs_count": len(iocs_list),
+                "soar_runs_count": soar_cnt,
+                "soar_runs": soar_runs,
+            }
+        except Exception as exc:
+            report["mitre_soar"] = {"mitre": mitre_data, "error": str(exc)}
+
+    # 7. Governance, Compliance, HITL, FinOps & Audit Ledger
+    comp_data = {"score_pct": 0, "pass": 0, "warn": 0, "gap": 0, "controls": []}
+    audit_info = {"valid": False, "checked": 0}
+    if "governance" in enabled_set:
+        try:
+            audit_info = _verify_audit_chain()
+            comp_data = evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id=tenant_id)
+            ctrls = comp_data.get("controls") or []
+            c_pass = sum(1 for c in ctrls if c.get("status") == "PASS")
+            c_warn = sum(1 for c in ctrls if c.get("status") == "WARN")
+            c_gap = len(ctrls) - c_pass - c_warn
+            c_score = round(((c_pass + 0.5 * c_warn) / max(1, len(ctrls))) * 100) if ctrls else 0
+            comp_data = {**comp_data, "score_pct": c_score, "pass": c_pass, "warn": c_warn, "gap": c_gap}
+            hitl_row = (ch_query(
+                f"SELECT count() AS total, countIf(status='PENDING') AS pending, "
+                f"countIf(status='APPROVED') AS approved, countIf(status='REJECTED') AS rejected "
+                f"FROM rastrosoc.approval_queue FINAL WHERE created_at >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0]
+            fin_row = (ch_query(
+                f"SELECT count() AS calls, coalesce(sum(total_tokens), 0) AS total_tokens, "
+                f"coalesce(sum(estimated_cost_usd), 0.0) AS cost_usd "
+                f"FROM rastrosoc.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+            ).get("data") or [{}])[0]
+            report["governance"] = {
+                "compliance": comp_data,
+                "audit_ledger": {"valid": bool(audit_info.get("valid")), "checked": int(audit_info.get("checked") or 0)},
+                "hitl": {k: int(v or 0) for k, v in hitl_row.items()},
+                "finops": {
+                    "calls": int(fin_row.get("calls") or 0),
+                    "total_tokens": int(fin_row.get("total_tokens") or 0),
+                    "cost_usd": round(float(fin_row.get("cost_usd") or 0.0), 6),
+                },
+            }
+        except Exception as exc:
+            report["governance"] = {"compliance": comp_data, "audit_ledger": audit_info, "error": str(exc)}
+
+    report["executive_kpis"] = {
+        "total_alerts": int(siem_stats.get("total") or 0),
+        "crit_alerts": int(siem_stats.get("crit") or 0),
+        "high_alerts": int(siem_stats.get("high") or 0),
+        "edr_total": edr_total,
+        "edr_active": edr_active,
+        "ioa_hits": ioa_total_hits,
+        "open_exposure": int(exp_summary.get("findings_open") or 0),
+        "crit_high_exposure": int(exp_summary.get("critical_open") or 0) + int(exp_summary.get("high_open") or 0),
+        "pqc_readiness_pct": float(pqc_summary.get("avg_readiness_score") or 0.0),
+        "pqc_quantum_vuln": int(pqc_summary.get("hndl_high_risk") or 0) + int(pqc_summary.get("deprecated_critical") or 0),
+        "cwpp_workloads": int(cwpp_summary.get("total") or 0),
+        "cwpp_privileged": int(cwpp_summary.get("privileged") or 0),
+        "compliance_pct": int(comp_data.get("score_pct") or 0),
+        "audit_valid": bool(audit_info.get("valid")),
+    }
+
+    ai_cfg = cfg.get("ai") or {}
+    if include_ai and ai_cfg.get("enabled"):
+        try:
+            skill_txt = read_skill_content("executive-briefing")
+            compact_summary = {
+                "window": window_label,
+                "kpis": report["executive_kpis"],
+                "top_detections": (report["siem"].get("top_detections") or [])[:5],
+                "top_exposure": [
+                    {"cve": f.get("cve_id") or f.get("finding_id"), "title": f.get("title"), "sev": f.get("severity"), "kev": f.get("is_kev")}
+                    for f in (report["exposure"].get("findings") or [])[:5]
+                ],
+                "pqc_summary": pqc_summary,
+                "cwpp_summary": cwpp_summary,
+            }
+            ai_md, _lat, mdl, usage = call_llm_metered(
+                "triage",
+                "unified_report_html",
+                [
+                    {"role": "system", "content": f"You are Rastro Agentic SOC Advisor generating a concise unified platform executive security report in operational English.\n{skill_txt}"},
+                    {"role": "user", "content": f"Synthesize top risks, remediation priorities, and PQC/CWPP/EDR posture for {window_label} ({report['meta']['window_start_wib']} -> {report['meta']['window_end_wib']}):\n{json.dumps(compact_summary)}"},
+                ],
+                cfg,
+                json_mode=False,
+                actor=actor,
+            )
+            report["ai_narrative_md"] = ai_md or ""
+            report["ai_usage"] = {**(usage or {}), "model": mdl}
+        except Exception:
+            pass
+
+    return report
+
+
+@app.route("/rastro-api/reports/unified.json")
+@require_auth(is_api=True)
+def report_unified_json():
+    cfg = load_config()
+    days = _parse_report_days(request.args.get("days"), request.args.get("range"))
+    tenant_id = str(request.args.get("tenant_id") or "rastro-hq")
+    sections = request.args.get("sections") or ""
+    include_ai = request.args.get("ai", "0") == "1"
+    data = _collect_unified_report(days=days, tenant_id=tenant_id, sections=sections, include_ai=include_ai, actor=request.rastro_user, cfg=cfg)
+    resp = Response(json.dumps(data, ensure_ascii=False, indent=2), mimetype="application/json; charset=utf-8")
+    if request.args.get("download") == "1":
+        resp.headers["Content-Disposition"] = f'attachment; filename="rastrosoc-unified-report-{days}d.json"'
+    return resp
+
+
+@app.route("/rastro-api/reports/unified.html")
+@require_auth(is_api=True)
+def report_unified_html():
+    cfg = load_config()
+    days = _parse_report_days(request.args.get("days"), request.args.get("range"))
+    tenant_id = str(request.args.get("tenant_id") or "rastro-hq")
+    sections = request.args.get("sections") or ""
+    include_ai = request.args.get("ai", "0") == "1"
+    data = _collect_unified_report(days=days, tenant_id=tenant_id, sections=sections, include_ai=include_ai, actor=request.rastro_user, cfg=cfg)
+    html_doc = render_unified_html_report(data)
+    resp = Response(html_doc, mimetype="text/html; charset=utf-8")
+    if request.args.get("download") == "1":
+        resp.headers["Content-Disposition"] = f'attachment; filename="rastrosoc-unified-report-{days}d.html"'
     return resp
 
 
@@ -4532,6 +4911,7 @@ MCP_TOOLS = [
     {"name": "list_cloud_k8s_alerts", "description": "List recent Kubernetes Audit, Serverless, and Cloud/Identity security alerts from ClickHouse.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 30}}}},
     {"name": "get_pqc_audit_summary", "description": "Get Post-Quantum Cryptography (NIST FIPS 203/204/205 & CNSA 2.0) readiness KPIs and top HNDL risk items.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 30}}}},
     {"name": "list_cwpp_workloads", "description": "List discovered Kubernetes/Docker container workloads inspected by rastro-agent CWPP and security posture flags.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 40}}}},
+    {"name": "get_unified_platform_report", "description": "Generate a unified multi-module security report across SIEM, NDR, EDR, Exposure, PQC CBOM, CWPP, MITRE/SOAR, and Governance for a customizable timeframe (1, 7, 14, 21, 30, up to 90 days).", "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 7, "minimum": 1, "maximum": 90}, "sections": {"type": "array", "items": {"type": "string"}}, "tenant_id": {"type": "string", "default": "rastro-hq"}}}},
 ]
 
 
@@ -4620,6 +5000,16 @@ def mcp_endpoint():
                 out = {"summary": pqc_engine.get_pqc_summary(ch_query), "items": pqc_engine.list_pqc_audits(ch_query, limit=min(100, int(args.get("limit", 30))))}
             elif tname == "list_cwpp_workloads":
                 out = exposure_engine.list_cwpp_workloads(ch_query, limit=min(150, int(args.get("limit", 40))))
+            elif tname == "get_unified_platform_report":
+                days = _parse_report_days(args.get("days"), args.get("range"))
+                out = _collect_unified_report(
+                    days=days,
+                    tenant_id=str(args.get("tenant_id") or "rastro-hq"),
+                    sections=args.get("sections"),
+                    include_ai=False,
+                    actor=actor,
+                    cfg=cfg,
+                )
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 

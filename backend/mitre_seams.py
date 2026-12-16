@@ -124,16 +124,34 @@ MITRE_TACTICS = [
 ]
 
 
-def build_mitre_matrix(ch_query, time_range="30d"):
-    range_map = {
+def resolve_time_interval(time_range):
+    """Map preset ('15m','1h','6h','24h','1d','7d','14d','21d','30d','90d') or '<N>d' (1..90) to a ClickHouse INTERVAL string."""
+    tr = str(time_range or "").strip().lower()
+    fixed = {
         "15m": "15 MINUTE",
         "1h": "1 HOUR",
         "6h": "6 HOUR",
         "24h": "24 HOUR",
+        "1d": "24 HOUR",
         "7d": "7 DAY",
+        "14d": "14 DAY",
+        "21d": "21 DAY",
         "30d": "30 DAY",
+        "90d": "90 DAY",
     }
-    where_sql = f"WHERE a.ts >= now('UTC') - INTERVAL {range_map[time_range]}" if time_range in range_map else ""
+    if tr in fixed:
+        return fixed[tr]
+    m = re.match(r"^(\d{1,2})d$", tr)
+    if m:
+        n = int(m.group(1))
+        if 1 <= n <= 90:
+            return f"{n} DAY"
+    return ""
+
+
+def build_mitre_matrix(ch_query, time_range="30d"):
+    interval = resolve_time_interval(time_range)
+    where_sql = f"WHERE a.ts >= now('UTC') - INTERVAL {interval}" if interval else ""
 
     rows = ch_query(
         f"""

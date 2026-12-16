@@ -5,7 +5,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from mitre_seams import MITRE_TACTICS
+from mitre_seams import MITRE_TACTICS, resolve_time_interval
 
 WIB_TZ = timezone(timedelta(hours=7))
 
@@ -237,6 +237,7 @@ def build_wib_timeline(ch_query, where_sql, params, time_range="24h"):
     """Build contiguous zero-filled WIB time buckets with severity stack counts."""
     now_wib = datetime.now(WIB_TZ)
     tr = (time_range or "24h").lower()
+    m_days = re.match(r"^(\d{1,2})d$", tr)
 
     if tr == "15m":
         step_sec = 60
@@ -258,9 +259,9 @@ def build_wib_timeline(ch_query, where_sql, params, time_range="24h"):
         slots = 29
         ch_bucket = "formatDateTime(toStartOfInterval(toTimeZone(a.ts, 'Asia/Jakarta'), INTERVAL 6 HOUR), '%Y-%m-%d %H:%i:%S')"
         label_fmt = "%m-%d %H:%M"
-    elif tr in ("30d", "all"):
+    elif tr in ("14d", "21d", "30d", "all") or (m_days and 2 <= int(m_days.group(1)) <= 90):
         step_sec = 86400
-        slots = 30
+        slots = int(m_days.group(1)) if m_days else 30
         ch_bucket = "formatDateTime(toStartOfDay(toTimeZone(a.ts, 'Asia/Jakarta')), '%Y-%m-%d %H:%i:%S')"
         label_fmt = "%m-%d"
     else:
@@ -633,15 +634,8 @@ def _evaluate_rule(rule, events):
 
 def run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True):
     """Run historical event retrospection across ClickHouse alerts and return correlated incidents."""
-    tr = (time_range or "24h").lower()
-    range_sql_map = {
-        "1h": "a.ts >= now() - INTERVAL 1 HOUR",
-        "6h": "a.ts >= now() - INTERVAL 6 HOUR",
-        "24h": "a.ts >= now() - INTERVAL 24 HOUR",
-        "7d": "a.ts >= now() - INTERVAL 7 DAY",
-        "30d": "a.ts >= now() - INTERVAL 30 DAY",
-    }
-    where_sql = f"WHERE {range_sql_map[tr]}" if tr in range_sql_map else ""
+    interval = resolve_time_interval(time_range)
+    where_sql = f"WHERE a.ts >= now() - INTERVAL {interval}" if interval else ""
 
     rows = ch_query(
         f"""

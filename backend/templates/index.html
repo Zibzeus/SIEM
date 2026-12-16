@@ -38,6 +38,9 @@
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Incident Cases</span></span>
         <span class="pill" id="nav-case-cnt">0</span>
       </div>
+      <div class="nav-item" data-view="reports" onclick="go('reports', this)" title="Unified Reports">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg><span class="nav-text">Unified Reports</span></span>
+      </div>
 
       <div class="nav-sec">SIEM &amp; Threat Intel</div>
       <div class="nav-item" data-view="search" onclick="go('search', this)" title="Log Explorer">
@@ -1051,7 +1054,7 @@
                   </div>
                 </div>
                 <div id="exec-out" class="detail-box ai-rich scroll-170 mb-10">Click "Generate 24h" or open a standalone printable HTML report.</div>
-                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (26 READ-ONLY TOOLS)</div>
+                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (27 READ-ONLY TOOLS)</div>
                 <div id="mcp-snippet" class="detail-box mono mt-0"></div>
               </div>
             </div>
@@ -1758,7 +1761,7 @@
           <div class="card-hdr mb-0">
             <div>
               <h3>Docs Portal (MkDocs Material)</h3>
-              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 26 MCP Tools.</div>
+              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 27 MCP Tools.</div>
             </div>
             <div class="flex gap-8">
               <button class="btn" onclick="document.getElementById('docs-frame').src='/rastro-docs/'">Reload Docs</button>
@@ -1767,6 +1770,67 @@
           </div>
         </div>
         <iframe id="docs-frame" src="/rastro-docs/" class="docs-frame"></iframe>
+      </section>
+
+      <!-- ==================== UNIFIED REPORTS CENTER ==================== -->
+      <section id="v-reports" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Unified Multi-Module Security Reports</h3>
+              <div class="card-sub">Aggregate SIEM/NDR, EDR/IOA/RTR, Exposure/CIS, PQC CBOM, CWPP, MITRE/SOAR &amp; Governance into one customizable report.</div>
+            </div>
+            <div class="flex flex-wrap gap-6">
+              <button class="btn primary sm" onclick="loadUnifiedReport()">Generate Preview</button>
+              <button class="btn good sm" onclick="openUnifiedReport('html', false)">Open HTML / Print PDF</button>
+              <button class="btn sm" onclick="openUnifiedReport('html', true)">Download .html</button>
+              <button class="btn sm" onclick="openUnifiedReport('json', true)">Download .json</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-8 mb-10">
+            <span class="txt-xs fw-700 muted">TIMEFRAME:</span>
+            <div class="flex flex-wrap gap-6" id="rep-presets">
+              <button class="btn sm" data-days="1" onclick="setReportDays(1, this)">Last 1 Day</button>
+              <button class="btn sm primary" data-days="7" onclick="setReportDays(7, this)">Last 7 Days</button>
+              <button class="btn sm" data-days="14" onclick="setReportDays(14, this)">Last 14 Days</button>
+              <button class="btn sm" data-days="21" onclick="setReportDays(21, this)">Last 21 Days</button>
+              <button class="btn sm" data-days="30" onclick="setReportDays(30, this)">Last 30 Days</button>
+            </div>
+            <div class="flex items-center gap-6">
+              <span class="txt-xs muted">Custom Days (1-90):</span>
+              <input id="rep-custom-days" type="number" min="1" max="90" value="7" class="w-auto mono" />
+              <button class="btn sm" onclick="setReportDays(document.getElementById('rep-custom-days').value, null)">Apply</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-12 mb-8">
+            <span class="txt-xs fw-700 muted">MODULES:</span>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="siem" checked /> SIEM &amp; NDR</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="edr" checked /> EDR &amp; RTR</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="exposure" checked /> Exposure &amp; CIS</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="pqc" checked /> PQC CBOM</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="cwpp" checked /> CWPP Cloud/K8s</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="mitre_soar" checked /> MITRE, Cases &amp; SOAR</label>
+            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="governance" checked /> Governance &amp; FinOps</label>
+            <label class="flex items-center gap-4 txt-sm txt-accent"><input type="checkbox" id="rep-include-ai" /> Include AI Executive Narrative</label>
+          </div>
+
+          <div class="txt-xs muted mono" id="rep-meta">Select timeframe and click "Generate Preview" or open printable HTML/PDF.</div>
+        </div>
+
+        <div class="kpi-grid" id="rep-kpis">
+          <div class="kpi"><div class="lbl">Alerts in Window</div><div class="val" id="rk-alerts">-</div><div class="sub" id="rk-alerts-sub">SIEM + NDR</div></div>
+          <div class="kpi"><div class="lbl">EDR Sensors</div><div class="val" id="rk-edr">-</div><div class="sub" id="rk-edr-sub">IOA Hits: -</div></div>
+          <div class="kpi crit"><div class="lbl">Open Exposure</div><div class="val txt-crit" id="rk-exp">-</div><div class="sub" id="rk-exp-sub">Crit/High: -</div></div>
+          <div class="kpi ok"><div class="lbl">PQC Readiness</div><div class="val txt-accent" id="rk-pqc">-</div><div class="sub" id="rk-pqc-sub">HNDL Risk: -</div></div>
+          <div class="kpi"><div class="lbl">CWPP Workloads</div><div class="val" id="rk-cwpp">-</div><div class="sub" id="rk-cwpp-sub">Privileged: -</div></div>
+          <div class="kpi ok"><div class="lbl">Compliance Score</div><div class="val txt-ok" id="rk-comp">-</div><div class="sub" id="rk-comp-sub">Audit: -</div></div>
+        </div>
+
+        <div class="grid-2" id="rep-preview-grid">
+          <div class="card"><div class="muted txt-sm">Loading unified platform security report preview...</div></div>
+        </div>
       </section>
     </main>
   </div>
@@ -2195,6 +2259,7 @@
         cases: 'Command & Agentic SOC — Incident Cases',
         approvals: 'Command & Agentic SOC — HITL Approvals',
         advisor: 'Command & Agentic SOC — Agentic SOC',
+        reports: 'Command & Agentic SOC — Unified Reports',
         seams: 'Platform — Seam Registry (Pull)',
         automation: 'Platform — SOAR, Drift & CWPP',
         governance: 'Platform — Governance & FinOps',
@@ -2213,6 +2278,7 @@
       if (view === 'cases') loadCases();
       if (view === 'seams') loadSeams();
       if (view === 'advisor') loadAdvisorView();
+      if (view === 'reports') loadUnifiedReport();
       if (view === 'approvals') loadApprovals();
       if (view === 'automation') loadAutomation();
       if (view === 'governance') loadGovernance();
@@ -3254,6 +3320,123 @@
       const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
       window.open(`/rastro-api/reports/executive.html?range=24h&tenant_id=${encodeURIComponent(tid)}${download ? '&download=1' : ''}`, download ? '_self' : '_blank');
     }
+
+    let _repDays = 7;
+    function setReportDays(days, btn) {
+      const n = Math.max(1, Math.min(90, parseInt(days || 7, 10) || 7));
+      _repDays = n;
+      const inp = document.getElementById('rep-custom-days');
+      if (inp) inp.value = n;
+      document.querySelectorAll('#rep-presets button').forEach(b => {
+        const match = parseInt(b.dataset.days, 10) === n;
+        b.classList.toggle('primary', btn ? b === btn : match);
+      });
+      loadUnifiedReport();
+    }
+    function _buildUnifiedReportParams(includeAiFlag=null) {
+      const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
+      const secs = Array.from(document.querySelectorAll('.rep-sec-cb:checked')).map(c => c.value);
+      const aiOn = includeAiFlag !== null ? includeAiFlag : !!document.getElementById('rep-include-ai')?.checked;
+      const p = new URLSearchParams();
+      p.set('days', String(_repDays));
+      p.set('tenant_id', tid);
+      if (secs.length) p.set('sections', secs.join(','));
+      if (aiOn) p.set('ai', '1');
+      return p;
+    }
+    function openUnifiedReport(fmt='html', download=false) {
+      const p = _buildUnifiedReportParams();
+      if (download) p.set('download', '1');
+      const ep = fmt === 'json' ? '/rastro-api/reports/unified.json' : '/rastro-api/reports/unified.html';
+      window.open(`${ep}?${p.toString()}`, download ? '_self' : '_blank');
+    }
+    async function loadUnifiedReport() {
+      const metaEl = document.getElementById('rep-meta');
+      const grid = document.getElementById('rep-preview-grid');
+      if (metaEl) metaEl.textContent = `Generating unified report preview for Last ${_repDays} ${_repDays === 1 ? 'Day' : 'Days'}...`;
+      try {
+        const p = _buildUnifiedReportParams();
+        const r = await fetch(`/rastro-api/reports/unified.json?${p.toString()}`);
+        const d = await r.json();
+        if (!r.ok) {
+          if (metaEl) metaEl.textContent = d.error || 'Failed to load unified report.';
+          return;
+        }
+        const m = d.meta || {}, k = d.executive_kpis || {};
+        if (metaEl) {
+          metaEl.textContent = `${m.window_label || ''} · ${m.window_start_wib || '-'} -> ${m.window_end_wib || '-'} · Tenant: ${m.tenant_name || 'Rastro HQ'} · Generated: ${m.generated_wib || '-'}`;
+        }
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        setTxt('rk-alerts', Number(k.total_alerts || 0).toLocaleString());
+        setTxt('rk-alerts-sub', `Crit: ${k.crit_alerts || 0} · High: ${k.high_alerts || 0}`);
+        setTxt('rk-edr', `${k.edr_active || 0}/${k.edr_total || 0}`);
+        setTxt('rk-edr-sub', `IOA Hits: ${k.ioa_hits || 0}`);
+        setTxt('rk-exp', String(k.open_exposure || 0));
+        setTxt('rk-exp-sub', `Crit/High: ${k.crit_high_exposure || 0}`);
+        setTxt('rk-pqc', `${Number(k.pqc_readiness_pct || 0).toFixed(1)}%`);
+        setTxt('rk-pqc-sub', `HNDL/Weak: ${k.pqc_quantum_vuln || 0}`);
+        setTxt('rk-cwpp', String(k.cwpp_workloads || 0));
+        setTxt('rk-cwpp-sub', `Privileged: ${k.cwpp_privileged || 0}`);
+        setTxt('rk-comp', `${k.compliance_pct || 0}%`);
+        setTxt('rk-comp-sub', `Audit: ${k.audit_valid ? 'VERIFIED' : 'CHECK'}`);
+
+        const enabled = new Set(m.sections || []);
+        const cards = [];
+
+        if (d.ai_narrative_md) {
+          cards.push(`<div class="card col-span-2"><div class="card-hdr"><h3>Executive AI Security Synthesis (${esc(m.window_label)})</h3><span class="badge info mono">${esc(d.ai_usage?.model || 'AI')} · ${Number(d.ai_usage?.total_tokens || 0).toLocaleString()} tok</span></div><div class="ai-rich">${renderRichHtml(d.ai_narrative_md)}</div></div>`);
+        }
+
+        if (enabled.has('siem') && d.siem) {
+          const dets = (d.siem.top_detections || []).slice(0, 8).map(x => `<tr><td>${esc(x.title)}</td><td class="mono">Lvl ${x.max_lvl || 0}</td><td class="mono fw-700">${x.cnt || 0}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No detections in window</td></tr>';
+          const srcs = (d.siem.source_breakdown || []).map(s => `<span class="pill mono">${esc(String(s.source || '').toUpperCase())}: ${s.cnt}</span>`).join(' ');
+          cards.push(`<div class="card"><div class="card-hdr"><h3>1. SIEM &amp; NDR Telemetry</h3><span class="mono txt-xs muted">${esc(m.window_label)}</span></div><div class="flex flex-wrap gap-6 mb-10">${srcs || '<span class="muted txt-xs">No sources in window</span>'}</div><div class="tbl-wrap"><table><thead><tr><th>Top Detection</th><th>Max Lvl</th><th>Count</th></tr></thead><tbody>${dets}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('edr') && d.edr) {
+          const fl = d.edr.fleet || {};
+          const ioas = (d.edr.ioa_hits || []).slice(0, 8).map(i => `<tr><td class="mono fw-700">${esc(i.id)}</td><td>${esc(i.name)}</td><td class="mono">${esc(i.mitre_id || '-')}</td><td class="mono fw-700">${i.hits}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No behavioral IOA hits in window</td></tr>';
+          cards.push(`<div class="card"><div class="card-hdr"><h3>2. EDR Fleet, IOAs &amp; RTR</h3><span class="mono txt-xs muted">Active ${fl.active || 0}/${fl.total || 0} · Proc ${Number(d.edr.process_events_count || 0).toLocaleString()} · RTR ${d.edr.rtr_count || 0}</span></div><div class="tbl-wrap"><table><thead><tr><th>IOA</th><th>Behavior Rule</th><th>MITRE</th><th>Hits</th></tr></thead><tbody>${ioas}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('exposure') && d.exposure) {
+          const es = d.exposure.summary || {};
+          const rows = (d.exposure.findings || []).slice(0, 8).map(f => `<tr><td class="mono fw-700">${esc(f.cve_id || f.finding_id || '-')}</td><td>${esc(String(f.title || '').slice(0, 58))}</td><td class="mono">${esc(f.hostname || f.ip || '-')}</td><td><span class="lvl ${sevCls(f.severity === 'critical' ? 12 : (f.severity === 'high' ? 8 : 5))}">${esc(String(f.severity || '').toUpperCase())}</span></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No open exposure findings</td></tr>';
+          cards.push(`<div class="card"><div class="card-hdr"><h3>3. Exposure &amp; Vulnerability Mgmt</h3><span class="mono txt-xs muted">Assets ${es.assets_total || 0} · KEV ${es.kev_open || 0} · Drifts ${d.exposure.drift_count || 0}</span></div><div class="tbl-wrap"><table><thead><tr><th>CVE / Check</th><th>Finding</th><th>Asset</th><th>Severity</th></tr></thead><tbody>${rows}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('pqc') && d.pqc) {
+          const ps = d.pqc.summary || {};
+          const tot = Math.max(1, Number(ps.total_items || 0));
+          const pct = n => ps.total_items ? ((Number(n || 0) * 100) / tot).toFixed(1) : '0';
+          const pRows = (d.pqc.audits || []).slice(0, 8).map(a => `<tr><td class="mono">${esc(a.hostname || a.ip || a.target_key || '-')}</td><td class="mono">${esc(a.protocol || 'TLS')}:${a.port || 0}</td><td class="mono">${esc(a.kex_algorithm || a.cipher_suite || '-')}</td><td><span class="badge">${esc(a.quantum_grade || '-')}</span></td><td class="mono fw-700">${a.readiness_score || 0}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No PQC CBOM audits yet</td></tr>';
+          cards.push(`<div class="card"><div class="card-hdr"><h3>4. PQC Readiness &amp; CBOM</h3><span class="mono txt-xs txt-accent">Score ${Number(ps.avg_readiness_score || 0).toFixed(1)}% · Items ${ps.total_items || 0}</span></div><div class="pqc-progress-bar mb-8"><div class="pqc-seg ready" style="width:${pct(ps.hybrid_pqc_ready)}%"></div><div class="pqc-seg agile" style="width:${pct(ps.crypto_agile)}%"></div><div class="pqc-seg hndl" style="width:${pct(ps.hndl_high_risk)}%"></div><div class="pqc-seg crit" style="width:${pct(ps.deprecated_critical)}%"></div></div><div class="tbl-wrap"><table><thead><tr><th>Asset</th><th>Port</th><th>KEX / Cipher</th><th>Grade</th><th>Score</th></tr></thead><tbody>${pRows}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('cwpp') && d.cwpp) {
+          const cs = d.cwpp.summary || {};
+          const wRows = (d.cwpp.workloads || []).slice(0, 8).map(w => `<tr><td class="mono fw-700">${esc(w.pod_name || w.container_name || '-')}</td><td>${esc(w.runtime || '-')}</td><td class="mono">${esc(w.namespace || 'default')}</td><td class="mono">${esc(w.hostname || '-')}</td><td class="mono fw-700">${w.risk_score || 0}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No CWPP container workloads reported</td></tr>';
+          cards.push(`<div class="card"><div class="card-hdr"><h3>5. CWPP (Cloud, K8s &amp; Serverless)</h3><span class="mono txt-xs muted">Workloads ${cs.total || 0} · Privileged ${cs.privileged || 0} · Cloud Alerts ${d.cwpp.cloud_k8s_alerts_count || 0}</span></div><div class="tbl-wrap"><table><thead><tr><th>Workload</th><th>Runtime</th><th>Namespace</th><th>Node</th><th>Risk</th></tr></thead><tbody>${wRows}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('mitre_soar') && d.mitre_soar) {
+          const ms = d.mitre_soar;
+          const mSum = (ms.mitre || {}).summary || {};
+          const cRows = (ms.cases || []).slice(0, 6).map(c => `<tr><td class="mono fw-700">${esc(c.case_id)}</td><td>${esc(String(c.title || '').slice(0, 48))}</td><td><span class="badge">${esc(c.status)}</span></td><td class="mono">${esc(c.created_at_wib || '-')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No cases in window</td></tr>';
+          cards.push(`<div class="card"><div class="card-hdr"><h3>6. MITRE ATT&amp;CK, IOCs, Cases &amp; SOAR</h3><span class="mono txt-xs muted">Tactics ${mSum.active_tactics || 0}/14 · Corr ${ms.correlated_count || 0} · IOCs ${ms.iocs_count || 0} · SOAR ${ms.soar_runs_count || 0}</span></div><div class="tbl-wrap"><table><thead><tr><th>Case ID</th><th>Title</th><th>Status</th><th>Opened (WIB)</th></tr></thead><tbody>${cRows}</tbody></table></div></div>`);
+        }
+
+        if (enabled.has('governance') && d.governance) {
+          const g = d.governance, comp = g.compliance || {}, fin = g.finops || {}, hitl = g.hitl || {}, aud = g.audit_ledger || {};
+          const ctrlRows = (comp.controls || []).slice(0, 8).map(c => `<tr><td>${esc(c.framework)}</td><td class="mono">${esc(c.control_id)}</td><td>${esc(c.title)}</td><td><span class="badge ${c.status === 'PASS' ? 'good' : (c.status === 'WARN' ? 'warn' : 'crit')}">${esc(c.status)}</span></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No controls evaluated</td></tr>';
+          cards.push(`<div class="card col-span-2"><div class="card-hdr"><h3>7. Governance, Compliance, HITL, FinOps &amp; Audit Ledger</h3><span class="mono txt-xs muted">Compliance ${comp.score_pct || 0}% · HITL ${hitl.total || 0} (Pending ${hitl.pending || 0}) · FinOps $${Number(fin.cost_usd || 0).toFixed(4)} (${Number(fin.total_tokens || 0).toLocaleString()} tok) · Audit ${aud.valid ? 'VERIFIED' : 'CHECK'} (${aud.checked || 0})</span></div><div class="tbl-wrap"><table><thead><tr><th>Framework</th><th>Control</th><th>Requirement</th><th>Status</th></tr></thead><tbody>${ctrlRows}</tbody></table></div></div>`);
+        }
+
+        if (grid) grid.innerHTML = cards.join('') || '<div class="card col-span-2"><div class="muted">Select at least one module above to preview.</div></div>';
+      } catch (e) {
+        if (metaEl) metaEl.textContent = 'Error loading unified report: ' + String(e);
+      }
+    }
     function loadSkillEditor() {
       const name = document.getElementById('skill-edit-sel').value, found = skillsCache.find(s => s.name === name);
       document.getElementById('skill-editor').value = found ? found.content : '';
@@ -3464,6 +3647,7 @@
       { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
       { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
       { label: 'Incident Cases & HTML Reports', hint: 'MTTA/MTTR SLA', run: () => go('cases') },
+      { label: 'Unified Security Reports (1d–30d)', hint: 'All-module HTML/PDF & JSON reports', run: () => go('reports') },
       { label: 'HITL Approvals Gate', hint: 'Approve containment & remediation', run: () => go('approvals') },
       { label: 'AI Advisor & SKILL.md Studio', hint: 'Custom agents & SOP playbooks', run: () => go('advisor') },
       { label: 'Seam Registry (Pull Context)', hint: 'Zero-copy telemetry seams', run: () => go('seams') },

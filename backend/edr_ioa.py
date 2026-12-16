@@ -9,7 +9,7 @@ import uuid
 import requests
 
 from correlation_engine import utc_str_to_wib
-from mitre_seams import _get_endpoint_jwt
+from mitre_seams import _get_endpoint_jwt, resolve_time_interval
 
 DEFAULT_IOA_RULES = [
     {
@@ -576,14 +576,14 @@ def _row_to_telemetry_event(r):
 
 def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80):
     """Search CrowdStrike-style process, command-line & kernel syscall telemetry from ClickHouse with WIB timestamps."""
-    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+    interval = resolve_time_interval(time_range)
     clauses = [
         "(proc_cmd != '' OR proc_name != '' OR kernel_syscall != '' OR positionCaseInsensitive(full_log, 'COMMAND=') > 0 "
         "OR rule_id IN ('5402','80784','80790','102000','102001','102002','102003','102004','102005','102006','102007','102008','102009','102010','102011','102012','102013','102014','102015'))"
     ]
     params = {}
-    if time_range in rng_map:
-        clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+    if interval:
+        clauses.append(f"a.ts >= now() - INTERVAL {interval}")
     if host:
         params["host"] = host.strip()
         clauses.append("(positionCaseInsensitive(agent_name, {host:String}) > 0 OR agent_id = {host:String} OR source_ip = {host:String} OR src_ip = {host:String})")
@@ -851,11 +851,11 @@ def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=
             "is_core": False,
         }
 
-    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+    interval = resolve_time_interval(time_range)
     clauses = []
     params = {}
-    if time_range in rng_map:
-        clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+    if interval:
+        clauses.append(f"a.ts >= now() - INTERVAL {interval}")
 
     if sensor.get("is_core"):
         clauses.append(
@@ -961,11 +961,11 @@ def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=
 
 def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", time_range="30d"):
     """Build unified CrowdStrike Falcon Threat & Kernel Process Tree graph across NDR + EDR telemetry."""
-    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+    interval = resolve_time_interval(time_range)
     clauses = []
     params = {}
-    if time_range in rng_map:
-        clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+    if interval:
+        clauses.append(f"a.ts >= now() - INTERVAL {interval}")
     if host.strip():
         params["host"] = host.strip()
         clauses.append("(positionCaseInsensitive(agent_name, {host:String}) > 0 OR agent_id = {host:String} OR source_ip = {host:String})")
@@ -1009,8 +1009,8 @@ def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", t
 
 def scan_behavioral_ioas(ch_query, ioa_rules, time_range="30d"):
     """Evaluate Behavioral IOA signatures across process commands and telemetry in ClickHouse."""
-    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
-    where_sql = f"WHERE a.ts >= now() - INTERVAL {rng_map[time_range]}" if time_range in rng_map else ""
+    interval = resolve_time_interval(time_range)
+    where_sql = f"WHERE a.ts >= now() - INTERVAL {interval}" if interval else ""
     rows = (
         ch_query(
             f"""

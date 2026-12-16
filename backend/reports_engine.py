@@ -500,7 +500,8 @@ def _render_mini_timeline_svg(timeline):
 
 
 def _clean_brand(val):
-    return re.sub(r"\bwazuh\b", "Rastro", str(val or ""), flags=re.IGNORECASE)
+    s = re.sub(r"\bwazuh\b", "Rastro", str(val or ""), flags=re.IGNORECASE)
+    return re.sub(r"\bvirtus\b", "Rastro", s, flags=re.IGNORECASE)
 
 
 def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, compliance, ai_md, usage, time_range, tenant_name="Rastro HQ"):
@@ -690,6 +691,403 @@ def render_case_html_report(case_obj, graph_svg, timeline_events, compliance=Non
     <div class="footer">
       <span>Rastro Enterprise SIEM · Case ID {html.escape(str(case_obj.get('case_id','')))}</span>
       <span>Tenant: {html.escape(str(case_obj.get('tenant_id','rastro-hq')))} · Generated {html.escape(gen_wib)}</span>
+    </div>
+  </div>
+</body>
+</html>"""
+
+
+def _pqc_grade_badge(grade):
+    g = str(grade or "").strip()
+    gl = g.lower()
+    if "hybrid" in gl or "ready" in gl:
+        return f'<span class="badge b-pass">{html.escape(g)}</span>'
+    if "agile" in gl:
+        return f'<span class="badge b-warn">{html.escape(g)}</span>'
+    if "deprecated" in gl or "critical" in gl:
+        return f'<span class="badge b-crit">{html.escape(g)}</span>'
+    return f'<span class="badge b-gap">{html.escape(g or "HNDL High Risk")}</span>'
+
+
+def _kev_or_cat_cell(finding):
+    if int(finding.get("is_kev") or 0) == 1:
+        return '<span class="badge b-crit">KEV</span>'
+    return html.escape(str(finding.get("category") or "vuln").upper())
+
+
+def render_unified_html_report(report_data):
+    """Build standalone printable Unified Multi-Module RastroSOC Security Report HTML5 document."""
+    logo = load_rastro_logo_b64()
+    logo_tag = f'<img src="{logo}" alt="RastroSOC"/>' if logo else ""
+
+    meta = report_data.get("meta") or {}
+    kpis = report_data.get("executive_kpis") or {}
+    enabled = set(meta.get("sections") or ["siem", "edr", "exposure", "pqc", "cwpp", "mitre_soar", "governance"])
+    tenant_name = _clean_brand(meta.get("tenant_name") or meta.get("tenant_id") or "Rastro HQ")
+    window_label = str(meta.get("window_label") or f"Last {int(meta.get('days') or 7)} Days")
+    window_start_wib = str(meta.get("window_start_wib") or "-")
+    window_end_wib = str(meta.get("window_end_wib") or now_wib_str())
+    gen_wib = str(meta.get("generated_wib") or now_wib_str())
+
+    sec_num = 0
+    sections_html = []
+
+    ai_md = (report_data.get("ai_narrative_md") or "").strip()
+    ai_usage = report_data.get("ai_usage") or {}
+    if ai_md:
+        ai_html = md_to_html(strip_raw_model_footer(_clean_brand(ai_md)))
+        usage_note = ""
+        if ai_usage:
+            usage_note = (
+                f"<div style='font-size:11px;color:#64748b;margin-top:8px;font-family:ui-monospace,monospace'>"
+                f"AI Synthesis Model: {html.escape(str(ai_usage.get('model','')))} · "
+                f"Tokens: {int(ai_usage.get('total_tokens') or 0):,} · "
+                f"Est Cost: ${float(ai_usage.get('cost_usd') or 0):.6f}</div>"
+            )
+        sections_html.append(
+            f'<div class="sec"><h2 class="sec-title">Executive AI Security Synthesis ({html.escape(window_label)})</h2>'
+            f'<div class="narrative">{ai_html}{usage_note}</div></div>'
+        )
+
+    if "siem" in enabled:
+        sec_num += 1
+        siem = report_data.get("siem") or {}
+        s_stats = siem.get("stats") or {}
+        tl_svg = _render_mini_timeline_svg(siem.get("timeline") or [])
+        det_rows = "".join(
+            f"<tr><td>{html.escape(_clean_brand(d.get('title') or ''))}</td>"
+            f"<td class='mono'>Lvl {int(d.get('max_lvl') or 0)}</td>"
+            f"<td class='mono'><b>{int(d.get('cnt') or 0):,}</b></td></tr>"
+            for d in (siem.get("top_detections") or [])[:15]
+        ) or "<tr><td colspan='3'>No detections recorded in this window.</td></tr>"
+        src_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(_clean_brand(s.get('entity_ip') or '-'))}</b></td>"
+            f"<td>{html.escape(_clean_brand(', '.join(s.get('sources') or [])))}</td>"
+            f"<td class='mono'>{int(s.get('crit_cnt') or 0)} / {int(s.get('high_cnt') or 0)}</td>"
+            f"<td class='mono'><b>{int(s.get('alert_count') or 0):,}</b></td></tr>"
+            for s in (siem.get("top_sources") or [])[:12]
+        ) or "<tr><td colspan='4'>No active source entities in this window.</td></tr>"
+        by_src_badges = " ".join(
+            f"<span class='badge b-med' style='margin-right:4px'>{html.escape(_clean_brand(str(b.get('source') or 'unknown')).upper())}: {int(b.get('cnt') or 0):,}</span>"
+            for b in (siem.get("source_breakdown") or [])
+        ) or "<span style='color:#64748b;font-size:12px'>No telemetry breakdown available.</span>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. SIEM &amp; NDR Telemetry Overview ({html.escape(window_label)})</h2>
+        <div style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <span style="font-size:11.5px;color:#475569;font-weight:700">Sources:</span> {by_src_badges}
+          <span style="margin-left:auto;font-size:11.5px;color:#475569;font-family:ui-monospace,monospace">
+            Total: <b>{int(s_stats.get('total') or 0):,}</b> · Crit: <b>{int(s_stats.get('crit') or 0):,}</b> · High: <b>{int(s_stats.get('high') or 0):,}</b> · NDR: <b>{int(s_stats.get('ndr_total') or 0):,}</b>
+          </span>
+        </div>
+        {tl_svg}
+        <div class="two-col" style="margin-top:12px">
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">Top Detections</h3>
+            <table><thead><tr><th>Detection / Rule</th><th>Peak Lvl</th><th>Events</th></tr></thead><tbody>{det_rows}</tbody></table>
+          </div>
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">Top Active Source IPs &amp; Entities</h3>
+            <table><thead><tr><th>Entity / IP</th><th>Sources</th><th>Crit/High</th><th>Events</th></tr></thead><tbody>{src_rows}</tbody></table>
+          </div>
+        </div>
+      </div>""")
+
+    if "edr" in enabled:
+        sec_num += 1
+        edr = report_data.get("edr") or {}
+        ef = edr.get("fleet") or {}
+        sensor_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(_clean_brand(a.get('name') or a.get('id') or '-'))}</b></td>"
+            f"<td class='mono'>{html.escape(str(a.get('ip') or '-'))}</td>"
+            f"<td>{html.escape(_clean_brand(a.get('os') or a.get('platform') or '-'))}</td>"
+            f"<td class='mono'>{html.escape(_clean_brand(a.get('version') or '-'))}</td>"
+            f"<td>{_status_badge('PASS' if str(a.get('status','')).lower()=='active' else 'WARN')}</td>"
+            f"<td class='mono'>{html.escape(str(a.get('last_keepalive_wib') or '-'))}</td></tr>"
+            for a in (edr.get("sensors") or [])[:20]
+        ) or "<tr><td colspan='6'>No EDR sensors registered.</td></tr>"
+        ioa_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(str(i.get('id') or '-'))}</b></td>"
+            f"<td>{html.escape(_clean_brand(i.get('name') or ''))}</td>"
+            f"<td class='mono'>{html.escape(str(i.get('mitre_id') or '-'))}</td>"
+            f"<td>{_sev_badge(i.get('severity'))}</td>"
+            f"<td class='mono'><b>{int(i.get('hits') or 0)}</b></td></tr>"
+            for i in (edr.get("ioa_hits") or [])[:15]
+        ) or "<tr><td colspan='5'>No behavioral IOA rule hits in this window.</td></tr>"
+        rtr_rows = "".join(
+            f"<tr><td class='mono'>{html.escape(str(r.get('ts_wib') or '-'))}</td>"
+            f"<td class='mono'>{html.escape(_clean_brand(r.get('sensor_name') or r.get('sensor_id') or '-'))}</td>"
+            f"<td class='mono'>{html.escape(str(r.get('operator') or '-'))}</td>"
+            f"<td class='mono'>{html.escape(_clean_brand(str(r.get('command') or '')[:90]))}</td>"
+            f"<td>{_status_badge('PASS' if int(r.get('exit_code') or 0) == 0 else 'WARN')}</td></tr>"
+            for r in (edr.get("rtr_history") or [])[:12]
+        ) or "<tr><td colspan='5'>No RTR remote shell executions recorded in this window.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. EDR Fleet, Kernel Telemetry, Behavioral IOA &amp; RTR</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+          <div class="kpi"><div class="lbl">Total Sensors</div><div class="val">{int(ef.get('total') or 0)}</div><div class="sub">Active: {int(ef.get('active') or 0)} · Offline: {int(ef.get('disconnected') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">Process / Kernel Events</div><div class="val">{int(edr.get('process_events_count') or 0):,}</div><div class="sub">Window: {html.escape(window_label)}</div></div>
+          <div class="kpi"><div class="lbl">Behavioral IOA Hits</div><div class="val" style="color:#dc2626">{int(edr.get('ioa_total_hits') or 0):,}</div><div class="sub">{len(edr.get('ioa_hits') or [])} triggered rules</div></div>
+          <div class="kpi"><div class="lbl">RTR Commands</div><div class="val">{int(edr.get('rtr_count') or 0)}</div><div class="sub">Live response audit trail</div></div>
+        </div>
+        <h3 style="font-size:12.5px;color:#334155;margin:6px 0">Enrolled EDR Sensor Fleet</h3>
+        <table><thead><tr><th>Sensor</th><th>IP Address</th><th>OS / Platform</th><th>Agent Version</th><th>State</th><th>Last Seen (WIB)</th></tr></thead><tbody>{sensor_rows}</tbody></table>
+        <div class="two-col" style="margin-top:12px">
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">Behavioral IOA Hits</h3>
+            <table><thead><tr><th>IOA ID</th><th>Behavior</th><th>MITRE</th><th>Sev</th><th>Hits</th></tr></thead><tbody>{ioa_rows}</tbody></table>
+          </div>
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">RTR Remote Shell Audit</h3>
+            <table><thead><tr><th>Time (WIB)</th><th>Host</th><th>Operator</th><th>Command</th><th>Exit</th></tr></thead><tbody>{rtr_rows}</tbody></table>
+          </div>
+        </div>
+      </div>""")
+
+    if "exposure" in enabled:
+        sec_num += 1
+        exp = report_data.get("exposure") or {}
+        es = exp.get("summary") or {}
+        f_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(str(f.get('cve_id') or f.get('finding_id') or '-'))}</b></td>"
+            f"<td>{html.escape(_clean_brand(str(f.get('title') or ''))[:90])}</td>"
+            f"<td class='mono'>{html.escape(_clean_brand(str(f.get('hostname') or f.get('ip') or '-')))}</td>"
+            f"<td>{_sev_badge(f.get('severity'))}</td>"
+            f"<td class='mono'>{float(f.get('cvss_score') or 0):.1f}</td>"
+            f"<td>{_kev_or_cat_cell(f)}</td></tr>"
+            for f in (exp.get("findings") or [])[:20]
+        ) or "<tr><td colspan='6'>No open exposure findings in this window.</td></tr>"
+        drift_rows = "".join(
+            f"<tr><td class='mono'>{html.escape(str(d.get('ts_wib') or '-'))}</td>"
+            f"<td class='mono'>{html.escape(_clean_brand(str(d.get('hostname') or d.get('ip') or '-')))}</td>"
+            f"<td>{html.escape(str(d.get('drift_type') or '-'))}</td>"
+            f"<td>{_sev_badge(d.get('severity'))}</td>"
+            f"<td>{html.escape(_clean_brand(str(d.get('title') or ''))[:110])}</td></tr>"
+            for d in (exp.get("drifts") or [])[:12]
+        ) or "<tr><td colspan='5'>No configuration or port drifts detected in this window.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. Exposure Management, Vulnerabilities (CVE/KEV), CIS &amp; Drift</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+          <div class="kpi"><div class="lbl">Scanned Assets</div><div class="val">{int(es.get('assets_total') or 0)}</div><div class="sub">Exposure: {float(es.get('avg_exposure_score') or 0):.1f} · CIS: {float(es.get('avg_posture_score') or 100):.1f}%</div></div>
+          <div class="kpi"><div class="lbl">Open Findings</div><div class="val" style="color:#dc2626">{int(es.get('findings_open') or 0)}</div><div class="sub">Crit: {int(es.get('critical_open') or 0)} · High: {int(es.get('high_open') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">CISA KEV / Exploitable</div><div class="val" style="color:#b45309">{int(es.get('kev_open') or 0)}</div><div class="sub">Active exploit templates</div></div>
+          <div class="kpi"><div class="lbl">Drifts in Window</div><div class="val">{int(exp.get('drift_count') or 0)}</div><div class="sub">Port / package / CIS deltas</div></div>
+        </div>
+        <h3 style="font-size:12.5px;color:#334155;margin:6px 0">Top Open Exposure &amp; Vulnerability Findings</h3>
+        <table><thead><tr><th>CVE / Finding</th><th>Title</th><th>Asset</th><th>Severity</th><th>CVSS</th><th>Type</th></tr></thead><tbody>{f_rows}</tbody></table>
+        <h3 style="font-size:12.5px;color:#334155;margin:12px 0 6px">Attack Surface &amp; Configuration Drifts ({html.escape(window_label)})</h3>
+        <table><thead><tr><th>Detected (WIB)</th><th>Asset</th><th>Drift Type</th><th>Severity</th><th>Detail</th></tr></thead><tbody>{drift_rows}</tbody></table>
+      </div>""")
+
+    if "pqc" in enabled:
+        sec_num += 1
+        pqc = report_data.get("pqc") or {}
+        ps = pqc.get("summary") or {}
+        p_tot_raw = int(ps.get("total_items") or 0)
+        p_tot = max(1, p_tot_raw)
+        p_ready = int(ps.get("hybrid_pqc_ready") or 0)
+        p_hyb = int(ps.get("crypto_agile") or 0)
+        p_vuln = int(ps.get("hndl_high_risk") or 0)
+        p_weak = int(ps.get("deprecated_critical") or 0)
+        w_r = round(p_ready * 100.0 / p_tot, 1) if p_tot_raw else 0
+        w_h = round(p_hyb * 100.0 / p_tot, 1) if p_tot_raw else 0
+        w_v = round(p_vuln * 100.0 / p_tot, 1) if p_tot_raw else 0
+        w_w = round(p_weak * 100.0 / p_tot, 1) if p_tot_raw else 0
+
+        pqc_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(_clean_brand(str(a.get('hostname') or a.get('ip') or a.get('target_key') or '-')))}</b></td>"
+            f"<td class='mono'>{html.escape(str(a.get('protocol') or 'TLS'))}:{int(a.get('port') or 0)}</td>"
+            f"<td class='mono'>{html.escape(str(a.get('kex_algorithm') or a.get('cipher_suite') or '-')[:36])}</td>"
+            f"<td class='mono'>{html.escape(str(a.get('public_key_algo') or '-'))} {int(a.get('public_key_bits') or 0) or ''}</td>"
+            f"<td>{_pqc_grade_badge(a.get('quantum_grade'))}</td>"
+            f"<td class='mono'><b>{int(a.get('readiness_score') or 0)}</b></td></tr>"
+            for a in (pqc.get("audits") or [])[:20]
+        ) or "<tr><td colspan='6'>No cryptographic endpoints audited in CBOM yet.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. Post-Quantum Cryptography (PQC) Readiness &amp; CycloneDX 1.6 CBOM</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:10px">
+          <div class="kpi"><div class="lbl">PQC Readiness Score</div><div class="val" style="color:#0d9488">{float(ps.get('avg_readiness_score') or 0):.1f}%</div><div class="sub">NIST FIPS 203/204/205 · CNSA 2.0</div></div>
+          <div class="kpi"><div class="lbl">Audited Endpoints</div><div class="val">{p_tot_raw}</div><div class="sub">Hybrid-PQC: {p_ready} · Agile: {p_hyb}</div></div>
+          <div class="kpi"><div class="lbl">HNDL High Risk</div><div class="val" style="color:#dc2626">{p_vuln}</div><div class="sub">Shor-vulnerable RSA/ECDSA/ECDH</div></div>
+          <div class="kpi"><div class="lbl">Deprecated / Critical</div><div class="val" style="color:#991b1b">{p_weak}</div><div class="sub">TLS &lt;1.2 / SHA-1 / RC4 / &lt;2048b</div></div>
+        </div>
+        <div style="margin:8px 0 12px">
+          <div style="display:flex;height:12px;width:100%;background:#e2e8f0;border-radius:6px;overflow:hidden">
+            <div style="width:{w_r}%;background:#10b981" title="Hybrid-PQC Ready {p_ready}"></div>
+            <div style="width:{w_h}%;background:#f59e0b" title="Crypto-Agile {p_hyb}"></div>
+            <div style="width:{w_v}%;background:#ef4444" title="HNDL High Risk {p_vuln}"></div>
+            <div style="width:{w_w}%;background:#991b1b" title="Deprecated / Critical {p_weak}"></div>
+          </div>
+          <div style="display:flex;gap:14px;font-size:11px;color:#475569;margin-top:5px;font-family:ui-monospace,monospace">
+            <span><b style="color:#10b981">■</b> Hybrid-PQC Ready: {p_ready} ({w_r}%)</span>
+            <span><b style="color:#f59e0b">■</b> Crypto-Agile: {p_hyb} ({w_h}%)</span>
+            <span><b style="color:#ef4444">■</b> HNDL High Risk: {p_vuln} ({w_v}%)</span>
+            <span><b style="color:#991b1b">■</b> Deprecated/Crit: {p_weak} ({w_w}%)</span>
+          </div>
+        </div>
+        <table><thead><tr><th>Target Asset</th><th>Proto:Port</th><th>KEX / Cipher</th><th>Key Alg</th><th>Quantum Grade</th><th>Score</th></tr></thead><tbody>{pqc_rows}</tbody></table>
+      </div>""")
+
+    if "cwpp" in enabled:
+        sec_num += 1
+        cwpp = report_data.get("cwpp") or {}
+        cs = cwpp.get("summary") or {}
+        w_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(_clean_brand(str(w.get('pod_name') or w.get('container_name') or w.get('container_id') or '-')))}</b></td>"
+            f"<td class='mono'>{html.escape(_clean_brand(str(w.get('hostname') or w.get('ip') or '-')))}</td>"
+            f"<td>{html.escape(str(w.get('runtime') or '-').upper())}</td>"
+            f"<td class='mono'>{html.escape(str(w.get('namespace') or 'default'))}</td>"
+            f"<td class='mono'>{html.escape(str(w.get('image') or '-')[:38])}</td>"
+            f"<td class='mono'><b>{int(w.get('risk_score') or 0)}</b></td>"
+            f"<td class='mono'>{html.escape(str(w.get('scanned_wib') or '-'))}</td></tr>"
+            for w in (cwpp.get("workloads") or [])[:20]
+        ) or "<tr><td colspan='7'>No cloud, Kubernetes, or serverless workloads reported yet.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. Cloud Workload Protection (CWPP — Kubernetes, Serverless &amp; Cloud)</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+          <div class="kpi"><div class="lbl">Container Workloads</div><div class="val">{int(cs.get('total') or 0)}</div><div class="sub">Hosts: {int(cs.get('hosts') or 0)} · Cloud Alerts: {int(cwpp.get('cloud_k8s_alerts_count') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">Privileged Pods</div><div class="val" style="color:#dc2626">{int(cs.get('privileged') or 0)}</div><div class="sub">CAP_SYS_ADMIN / privileged</div></div>
+          <div class="kpi"><div class="lbl">Host Escape Risks</div><div class="val" style="color:#b45309">{int(cs.get('host_escape') or 0)}</div><div class="sub">hostPID / hostNetwork / docker.sock</div></div>
+          <div class="kpi"><div class="lbl">Run As Root</div><div class="val">{int(cs.get('run_as_root') or 0)}</div><div class="sub">UID 0 workload containers</div></div>
+        </div>
+        <table><thead><tr><th>Workload / Pod</th><th>Node / Host</th><th>Runtime</th><th>Namespace</th><th>Image</th><th>Risk</th><th>Scanned (WIB)</th></tr></thead><tbody>{w_rows}</tbody></table>
+      </div>""")
+
+    if "mitre_soar" in enabled:
+        sec_num += 1
+        ms = report_data.get("mitre_soar") or {}
+        m_sum = (ms.get("mitre") or {}).get("summary") or {}
+        mitre_rows = "".join(
+            f"<tr><td class='mono'>{html.escape(str(t.get('tactic_id') or ''))}</td>"
+            f"<td><b>{html.escape(str(t.get('tactic_name') or ''))}</b></td>"
+            f"<td class='mono'>{int(t.get('hit_techniques') or 0)} / {len(t.get('techniques') or [])}</td>"
+            f"<td class='mono'><b>{int(t.get('total_hits') or 0):,}</b></td></tr>"
+            for t in ((ms.get("mitre") or {}).get("tactics") or [])
+            if int(t.get("total_hits") or 0) > 0
+        ) or "<tr><td colspan='4'>No MITRE ATT&amp;CK technique hits in this window.</td></tr>"
+        case_rows = "".join(
+            f"<tr><td class='mono'><b>{html.escape(str(c.get('case_id') or '-'))}</b></td>"
+            f"<td>{html.escape(_clean_brand(str(c.get('title') or ''))[:75])}</td>"
+            f"<td>{_sev_badge(c.get('severity'))}</td>"
+            f"<td>{_status_badge(c.get('status'))}</td>"
+            f"<td class='mono'>{html.escape(str(c.get('created_at_wib') or '-'))}</td></tr>"
+            for c in (ms.get("cases") or [])[:12]
+        ) or "<tr><td colspan='5'>No incident cases created in this window.</td></tr>"
+        soar_rows = "".join(
+            f"<tr><td class='mono'>{html.escape(str(r.get('ts_wib') or '-'))}</td>"
+            f"<td><b>{html.escape(_clean_brand(str(r.get('playbook_name') or r.get('playbook_id') or '-')))}</b></td>"
+            f"<td class='mono'>{html.escape(str(r.get('trigger_source') or r.get('actor') or '-'))}</td>"
+            f"<td>{_status_badge('PASS' if str(r.get('status','')).lower() in ('completed','ok','success','dry_run') else 'WARN')}</td></tr>"
+            for r in (ms.get("soar_runs") or [])[:10]
+        ) or "<tr><td colspan='4'>No SOAR playbook runs recorded in this window.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. MITRE ATT&amp;CK, Threat Intel IOCs, Incident Cases &amp; SOAR</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+          <div class="kpi"><div class="lbl">Active MITRE Tactics</div><div class="val">{int(m_sum.get('active_tactics') or 0)} / 14</div><div class="sub">{int(m_sum.get('active_techniques') or 0)} unique techniques</div></div>
+          <div class="kpi"><div class="lbl">Correlated Incidents</div><div class="val">{int(ms.get('correlated_count') or 0)}</div><div class="sub">Multi-stage kill chains</div></div>
+          <div class="kpi"><div class="lbl">Incident Cases</div><div class="val">{int(ms.get('cases_count') or 0)}</div><div class="sub">Open: {int(ms.get('cases_open') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">IOC Watchlist / SOAR</div><div class="val">{int(ms.get('iocs_count') or 0)}</div><div class="sub">SOAR Runs: {int(ms.get('soar_runs_count') or 0)}</div></div>
+        </div>
+        <div class="two-col">
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">MITRE ATT&amp;CK Tactic Hits ({html.escape(window_label)})</h3>
+            <table><thead><tr><th>Tactic ID</th><th>Tactic</th><th>Techs</th><th>Hits</th></tr></thead><tbody>{mitre_rows}</tbody></table>
+          </div>
+          <div>
+            <h3 style="font-size:12.5px;color:#334155;margin:0 0 6px">SOAR Playbook Executions</h3>
+            <table><thead><tr><th>Time (WIB)</th><th>Playbook</th><th>Trigger</th><th>Status</th></tr></thead><tbody>{soar_rows}</tbody></table>
+          </div>
+        </div>
+        <h3 style="font-size:12.5px;color:#334155;margin:12px 0 6px">Incident Cases ({html.escape(window_label)})</h3>
+        <table><thead><tr><th>Case ID</th><th>Title</th><th>Severity</th><th>Status</th><th>Opened (WIB)</th></tr></thead><tbody>{case_rows}</tbody></table>
+      </div>""")
+
+    if "governance" in enabled:
+        sec_num += 1
+        gov = report_data.get("governance") or {}
+        comp = gov.get("compliance") or {}
+        fin = gov.get("finops") or {}
+        hitl = gov.get("hitl") or {}
+        aud = gov.get("audit_ledger") or {}
+        comp_rows = "".join(
+            f"<tr><td><b>{html.escape(str(c.get('framework') or ''))}</b></td>"
+            f"<td class='mono'>{html.escape(str(c.get('control_id') or ''))}</td>"
+            f"<td>{html.escape(_clean_brand(str(c.get('title') or '')))}</td>"
+            f"<td>{_status_badge(c.get('status'))}</td>"
+            f"<td>{html.escape(_clean_brand(str(c.get('evidence') or '')))}</td></tr>"
+            for c in (comp.get("controls") or [])
+        ) or "<tr><td colspan='5'>No compliance controls evaluated.</td></tr>"
+
+        sections_html.append(f"""
+      <div class="sec">
+        <h2 class="sec-title">{sec_num}. Governance, Compliance Posture, HITL, AI FinOps &amp; Audit Ledger</h2>
+        <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
+          <div class="kpi"><div class="lbl">Compliance Score</div><div class="val" style="color:#0d9488">{int(comp.get('score_pct') or 0)}%</div><div class="sub">Pass {int(comp.get('pass') or 0)} · Warn {int(comp.get('warn') or 0)} · Gap {int(comp.get('gap') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">HITL Approvals</div><div class="val">{int(hitl.get('total') or 0)}</div><div class="sub">Pending: {int(hitl.get('pending') or 0)} · Approved: {int(hitl.get('approved') or 0)}</div></div>
+          <div class="kpi"><div class="lbl">AI FinOps ({html.escape(window_label)})</div><div class="val">${float(fin.get('cost_usd') or 0):.4f}</div><div class="sub">{int(fin.get('total_tokens') or 0):,} tokens · {int(fin.get('calls') or 0)} calls</div></div>
+          <div class="kpi"><div class="lbl">Audit Hash Chain</div><div class="val" style="font-size:17px">{'VERIFIED' if aud.get('valid') else 'CHECK'}</div><div class="sub">{int(aud.get('checked') or 0):,} immutable entries</div></div>
+        </div>
+        <table><thead><tr><th>Framework</th><th>Control</th><th>Requirement</th><th>Status</th><th>Live Evidence</th></tr></thead><tbody>{comp_rows}</tbody></table>
+      </div>""")
+
+    body_sections = "\n".join(sections_html) or "<div class='sec'><p>No report modules selected.</p></div>"
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>RastroSOC Unified Security Report — {html.escape(window_label)}</title>
+<style>{_REPORT_CSS}
+  .kpis-6 {{ display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }}
+  @media (max-width: 960px) {{ .kpis-6 {{ grid-template-columns: repeat(3, 1fr); }} }}
+  @media print {{ .kpis-6 {{ grid-template-columns: repeat(6, 1fr); }} }}
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button onclick="window.print()">Print / Save as PDF</button>
+    <span style="font-size:12px;color:#64748b">Unified Multi-Module Security Report · Window: <b>{html.escape(window_label)}</b> · Timezone: <b>WIB (UTC+7)</b></span>
+  </div>
+  <div class="sheet">
+    <div class="hdr">
+      <div class="hdr-left">
+        {logo_tag}
+        <div>
+          <h1 class="hdr-title">RastroSOC — Unified Platform Security Report</h1>
+          <div class="hdr-sub">SIEM · NDR · EDR · Exposure · PQC (CBOM) · CWPP · Agentic SOC &amp; Governance</div>
+        </div>
+      </div>
+      <div class="hdr-meta">
+        <div><b>Tenant:</b> {html.escape(tenant_name)}</div>
+        <div><b>Period:</b> {html.escape(window_label)} ({html.escape(window_start_wib)} → {html.escape(window_end_wib)})</div>
+        <div><b>Generated:</b> {html.escape(gen_wib)}</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="kpis-6">
+        <div class="kpi"><div class="lbl">Alerts ({html.escape(window_label)})</div><div class="val">{int(kpis.get('total_alerts') or 0):,}</div><div class="sub">Crit: {int(kpis.get('crit_alerts') or 0):,} · High: {int(kpis.get('high_alerts') or 0):,}</div></div>
+        <div class="kpi"><div class="lbl">EDR Sensors</div><div class="val">{int(kpis.get('edr_active') or 0)}/{int(kpis.get('edr_total') or 0)}</div><div class="sub">IOA Hits: {int(kpis.get('ioa_hits') or 0)}</div></div>
+        <div class="kpi"><div class="lbl">Open Exposure</div><div class="val" style="color:#dc2626">{int(kpis.get('open_exposure') or 0)}</div><div class="sub">Crit/High: {int(kpis.get('crit_high_exposure') or 0)}</div></div>
+        <div class="kpi"><div class="lbl">PQC Readiness</div><div class="val" style="color:#0d9488">{float(kpis.get('pqc_readiness_pct') or 0):.1f}%</div><div class="sub">HNDL Risk: {int(kpis.get('pqc_quantum_vuln') or 0)}</div></div>
+        <div class="kpi"><div class="lbl">CWPP Workloads</div><div class="val">{int(kpis.get('cwpp_workloads') or 0)}</div><div class="sub">Privileged: {int(kpis.get('cwpp_privileged') or 0)}</div></div>
+        <div class="kpi"><div class="lbl">Compliance</div><div class="val">{int(kpis.get('compliance_pct') or 0)}%</div><div class="sub">Audit: {'VERIFIED' if kpis.get('audit_valid') else 'CHECK'}</div></div>
+      </div>
+      {body_sections}
+    </div>
+    <div class="footer">
+      <span>RastroSOC Unified 6-in-1 Security Platform · Report Scope: {html.escape(window_label)}</span>
+      <span>Confidential — Generated {html.escape(gen_wib)}</span>
     </div>
   </div>
 </body>
