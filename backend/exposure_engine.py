@@ -411,6 +411,359 @@ def query_osv_for_packages(packages, os_id, os_version, listening_procs=None, ke
     return out
 
 
+# ------------------------------------------------------------------ High-Profile CVE Watchlist, App SBOM-Lite & Windows Matching
+def _parse_ver_tuple(ver_str):
+    raw = str(ver_str or "").strip()
+    if not raw:
+        return None
+    if ":" in raw and raw.split(":", 1)[0].isdigit():
+        raw = raw.split(":", 1)[1]
+    raw = re.sub(r"(\d+)p(\d+)", r"\1.\2", raw, flags=re.IGNORECASE)
+    core = re.split(r"[-+~]", raw, maxsplit=1)[0]
+    nums = [int(x) for x in re.findall(r"\d+", core)[:5]]
+    if not nums:
+        return None
+    while len(nums) < 4:
+        nums.append(0)
+    return tuple(nums[:4])
+
+
+def _ver_matches_range(ver_str, ranges=None, exact=None):
+    if exact:
+        clean_v = str(ver_str or "").strip().lower().lstrip("v")
+        for ex in exact:
+            ex_l = str(ex).lower().lstrip("v")
+            if clean_v == ex_l or clean_v.startswith(ex_l + "-") or clean_v.startswith(ex_l + "+"):
+                return True
+    vt = _parse_ver_tuple(ver_str)
+    if vt is None or not ranges:
+        return False
+    for min_inc, max_exc in ranges:
+        lo_ok = True if not min_inc else (vt >= _parse_ver_tuple(min_inc))
+        hi_ok = True if not max_exc else (vt < _parse_ver_tuple(max_exc))
+        if lo_ok and hi_ok:
+            return True
+    return False
+
+
+HIGH_PROFILE_CVE_WATCHLIST = [
+    {
+        "cve_id": "CVE-2025-55182",
+        "title": "React2Shell — React Server Components Flight Protocol Unauthenticated RCE",
+        "packages": ["react-server-dom-webpack", "react-server-dom-turbopack", "react-server-dom-parcel", "react"],
+        "exact": ["19.0.0", "19.1.0", "19.1.1", "19.2.0"],
+        "ranges": [],
+        "fixed": "19.0.1 / 19.1.2 / 19.2.1",
+        "cvss": 10.0,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2025-29927",
+        "title": "Next.js Middleware Authorization Bypass via x-middleware-subrequest",
+        "packages": ["next"],
+        "ranges": [("11.1.4", "12.3.5"), ("13.0.0", "13.5.9"), ("14.0.0", "14.2.25"), ("15.0.0", "15.2.3")],
+        "fixed": "12.3.5 / 13.5.9 / 14.2.25 / 15.2.3",
+        "cvss": 9.1,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2024-4577",
+        "title": "PHP-CGI Argument Injection (PHP2Shell — especially critical on Windows/CGI deployments)",
+        "packages": ["php", "php-cgi", "xampp"],
+        "ranges": [("5.0.0", "8.1.29"), ("8.2.0", "8.2.20"), ("8.3.0", "8.3.8")],
+        "fixed": "8.1.29 / 8.2.20 / 8.3.8",
+        "cvss": 9.8,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2024-6387",
+        "title": "OpenSSH regreSSHion — Unauthenticated Signal Handler Race Condition RCE",
+        "packages": ["openssh", "openssh-server"],
+        "ranges": [("8.5.0", "9.8.0")],
+        "fixed": "9.8p1",
+        "cvss": 8.1,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2021-44228",
+        "title": "Apache Log4j2 JNDI Lookup Remote Code Execution (Log4Shell)",
+        "packages": ["log4j-core", "log4j"],
+        "ranges": [("2.0.0", "2.15.0")],
+        "fixed": "2.17.1",
+        "cvss": 10.0,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2021-41773",
+        "title": "Apache HTTP Server Path Traversal & Remote Code Execution",
+        "packages": ["apache", "httpd", "apache2"],
+        "ranges": [("2.4.49", "2.4.51")],
+        "fixed": "2.4.51",
+        "cvss": 7.5,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2023-44487",
+        "title": "Nginx HTTP/2 Rapid Reset Stream Cancellation DoS",
+        "packages": ["nginx"],
+        "ranges": [("1.0.0", "1.25.3")],
+        "fixed": "1.25.3",
+        "cvss": 7.5,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2024-3094",
+        "title": "XZ Utils Compromised Tarball Supply-Chain SSHD Backdoor",
+        "packages": ["xz", "xz-utils", "liblzma"],
+        "ranges": [("5.6.0", "5.6.2")],
+        "fixed": "5.6.2 / 5.4.x",
+        "cvss": 10.0,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2024-21626",
+        "title": "runc Working Directory File Descriptor Container Escape",
+        "packages": ["runc"],
+        "ranges": [("0.1.0", "1.1.12")],
+        "fixed": "1.1.12",
+        "cvss": 8.6,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2023-38545",
+        "title": "curl / libcurl SOCKS5 Proxy Heap Buffer Overflow",
+        "packages": ["curl", "libcurl"],
+        "ranges": [("7.69.0", "8.4.0")],
+        "fixed": "8.4.0",
+        "cvss": 9.8,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2024-11477",
+        "title": "7-Zip Zstandard Decompression Integer Underflow RCE",
+        "packages": ["7-zip", "7zip", "p7zip"],
+        "ranges": [("1.0.0", "24.9.0")],
+        "fixed": "24.09",
+        "cvss": 7.8,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2024-32002",
+        "title": "Git Recursive Clone Symlink Case-Insensitive Submodule RCE",
+        "packages": ["git"],
+        "ranges": [("2.0.0", "2.45.1")],
+        "fixed": "2.45.1",
+        "cvss": 9.0,
+        "severity": "critical",
+    },
+    {
+        "cve_id": "CVE-2024-31497",
+        "title": "PuTTY ECDSA NIST P-521 Private Key Recovery Vulnerability",
+        "packages": ["putty"],
+        "ranges": [("0.68.0", "0.81.0")],
+        "fixed": "0.81",
+        "cvss": 7.5,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2023-38831",
+        "title": "WinRAR Crafted ZIP Archive Code Execution",
+        "packages": ["winrar"],
+        "ranges": [("1.0.0", "6.23.0")],
+        "fixed": "6.23",
+        "cvss": 7.8,
+        "severity": "high",
+    },
+    {
+        "cve_id": "CVE-2024-0727",
+        "title": "OpenSSL Malicious PKCS12 Parsing NULL Pointer Dereference DoS",
+        "packages": ["openssl"],
+        "ranges": [("3.0.0", "3.0.13"), ("3.1.0", "3.1.5"), ("3.2.0", "3.2.1")],
+        "fixed": "3.0.13 / 3.1.5 / 3.2.1",
+        "cvss": 5.5,
+        "severity": "medium",
+    },
+]
+
+
+def _pkg_matches_watchlist_token(raw_name, rule_pkgs):
+    nl = str(raw_name or "").lower().strip()
+    if not nl:
+        return False
+    leaf = nl.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+    for rp in rule_pkgs:
+        rpl = rp.lower()
+        if nl == rpl or leaf == rpl:
+            return True
+        if nl.startswith(rpl + " ") or nl.startswith(rpl + "-") or nl.startswith(rpl + "_"):
+            return True
+    return False
+
+
+def match_watchlist_entries(items, platform="linux", kev_by_cve=None):
+    kev_by_cve = kev_by_cve or {}
+    out = []
+    seen = set()
+    for it in (items or []):
+        name = str(it.get("name") or "").strip()
+        ver = str(it.get("version") or "").strip()
+        eco = str(it.get("ecosystem") or platform or "app")
+        src_path = str(it.get("source_path") or "")
+        if not name or not ver:
+            continue
+        for rule in HIGH_PROFILE_CVE_WATCHLIST:
+            if not _pkg_matches_watchlist_token(name, rule["packages"]):
+                continue
+            if not _ver_matches_range(ver, ranges=rule.get("ranges"), exact=rule.get("exact")):
+                continue
+            cid = rule["cve_id"]
+            dkey = (name, cid)
+            if dkey in seen:
+                continue
+            seen.add(dkey)
+            extra = " [Windows/CGI exposed risk]" if (cid == "CVE-2024-4577" and platform == "windows") else ""
+            src_note = f" from {src_path}" if src_path else ""
+            out.append({
+                "package_name": name,
+                "installed_version": ver,
+                "proc_match": bool(it.get("proc_match")) or eco in ("runtime", "banner"),
+                "cve_id": cid,
+                "osv_id": f"WATCHLIST-{eco}{src_note}",
+                "severity": rule["severity"],
+                "cvss_score": float(rule["cvss"]),
+                "fixed_version": rule["fixed"],
+                "summary": rule["title"] + extra,
+            })
+    return out
+
+
+def query_osv_app_dependencies(app_deps, kev_by_cve=None):
+    kev_by_cve = kev_by_cve or {}
+    osv_ecosystems = {"npm", "PyPI", "Packagist", "Maven", "Go"}
+    osv_items = [d for d in (app_deps or []) if str(d.get("ecosystem") or "") in osv_ecosystems]
+    pkg_vuln_pairs = []
+
+    for idx in range(0, len(osv_items), 80):
+        chunk = osv_items[idx:idx + 80]
+        queries = [
+            {"version": str(d.get("version") or ""), "package": {"name": str(d.get("name") or ""), "ecosystem": str(d.get("ecosystem"))}}
+            for d in chunk
+        ]
+        try:
+            r = requests.post(OSV_BATCH_URL, json={"queries": queries}, timeout=12)
+            if r.status_code != 200:
+                continue
+            results = (r.json() or {}).get("results") or []
+            for d, res in zip(chunk, results):
+                for v in (res.get("vulns") or [])[:5]:
+                    vid = str(v.get("id") or "").strip()
+                    if vid:
+                        pkg_vuln_pairs.append((d, vid))
+        except Exception:
+            continue
+
+    osv_cache = _read_json_file(OSV_CACHE_PATH, {})
+    details_map = {}
+    uncached = []
+    for _, vid in pkg_vuln_pairs:
+        if vid in details_map:
+            continue
+        cached = osv_cache.get(vid)
+        if isinstance(cached, dict) and cached.get("cve_id"):
+            details_map[vid] = cached
+        elif vid not in uncached:
+            uncached.append(vid)
+
+    if uncached:
+        def _fetch_one(vid):
+            try:
+                resp = requests.get(OSV_VULN_URL + urllib.parse.quote(vid, safe=""), timeout=6)
+                if resp.status_code == 200:
+                    return vid, _parse_osv_vuln_detail(resp.json() or {}, vid, kev_by_cve)
+            except Exception:
+                pass
+            return vid, None
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for vid, parsed in pool.map(_fetch_one, uncached[:30]):
+                if parsed:
+                    details_map[vid] = parsed
+                    osv_cache[vid] = parsed
+        try:
+            _write_json_file(OSV_CACHE_PATH, osv_cache)
+        except Exception:
+            pass
+
+    out = []
+    seen = set()
+    for d, vid in pkg_vuln_pairs:
+        det = details_map.get(vid)
+        if not det:
+            det_cve = _extract_canonical_cve({}, vid)
+            det = {"osv_id": vid, "cve_id": det_cve, "severity": "medium", "cvss_score": 5.5, "fixed_version": "", "summary": f"Security advisory {vid} for {d['name']}"}
+        dkey = (d["name"], det["cve_id"])
+        if dkey in seen:
+            continue
+        seen.add(dkey)
+        out.append({
+            "package_name": d["name"],
+            "installed_version": d["version"],
+            "proc_match": False,
+            "cve_id": det["cve_id"],
+            "osv_id": f"{vid} ({d.get('ecosystem')}:{d.get('source_path', 'manifest')})",
+            "severity": det["severity"],
+            "cvss_score": float(det["cvss_score"]),
+            "fixed_version": det["fixed_version"],
+            "summary": det["summary"],
+        })
+
+    for wm in match_watchlist_entries(app_deps, platform="app", kev_by_cve=kev_by_cve):
+        dkey = (wm["package_name"], wm["cve_id"])
+        if dkey not in seen:
+            seen.add(dkey)
+            out.append(wm)
+    return out
+
+
+WINDOWS_TCP_AUG2024_KBS = {
+    "KB5041585", "KB5041580", "KB5041578", "KB5041773",
+    "KB5043064", "KB5044284", "KB5046617", "KB5048685",
+    "KB5050009", "KB5051974", "KB5053598", "KB5055518",
+}
+
+
+def match_windows_packages(packages, os_name, kev_by_cve=None):
+    kev_by_cve = kev_by_cve or {}
+    sw_items = []
+    kb_ids = set()
+    for p in (packages or []):
+        name = str(p.get("name") or "").strip()
+        ver = str(p.get("version") or "").strip()
+        if not name:
+            continue
+        if re.match(r"^KB\d{6,8}$", name.upper()) and ver.lower() == "installed":
+            kb_ids.add(name.upper())
+        else:
+            sw_items.append({"ecosystem": "windows-uninstall", "name": name, "version": ver, "source_path": "HKLM-Uninstall"})
+
+    out = match_watchlist_entries(sw_items, platform="windows", kev_by_cve=kev_by_cve)
+    if kb_ids and not (kb_ids & WINDOWS_TCP_AUG2024_KBS):
+        max_kb = max((int(k[2:]) for k in kb_ids if k[2:].isdigit()), default=0)
+        if 0 < max_kb < 5041578:
+            out.append({
+                "package_name": os_name or "Microsoft Windows",
+                "installed_version": f"MaxKB={max(kb_ids)}",
+                "proc_match": True,
+                "cve_id": "CVE-2024-38063",
+                "osv_id": "WIN-HOTFIX-CHECK",
+                "severity": "critical",
+                "cvss_score": 9.8,
+                "fixed_version": "Aug 2024+ Cumulative Update",
+                "summary": "Windows TCP/IP IPv6 Zero-Click Remote Code Execution (missing Aug 2024+ Cumulative Update KB)",
+            })
+    return out
+
+
 # ------------------------------------------------------------------ Scoring
 def compute_priority(cvss=0.0, epss=0.0, is_kev=False, runtime_exposed=False, severity="medium"):
     sev = str(severity or "medium").lower()
@@ -481,6 +834,7 @@ def ingest_agent_exposure(payload, ch_query, ch_insert):
     arch = str(payload.get("arch") or "x86_64")
     inv_hash = str(payload.get("inventory_hash") or "")
     packages = payload.get("packages") or []
+    app_deps = payload.get("app_dependencies") or []
     open_ports = payload.get("open_ports") or []
     posture_checks = payload.get("posture_checks") or []
     now_utc = _utc_ms_now()
@@ -502,8 +856,19 @@ def ingest_agent_exposure(payload, ch_query, ch_insert):
         except Exception:
             recent_alerts = 0
 
-    # Match packages via OSV.dev & enrich with EPSS + KEV
+    # Match OS packages, App SBOM-lite dependencies, and Windows Uninstall/KB entries via OSV + High-Profile Watchlist
     cve_matches = query_osv_for_packages(packages, os_id, os_version, exposed_procs, kev_by_cve)
+    app_matches = query_osv_app_dependencies(app_deps, kev_by_cve=kev_by_cve)
+    win_matches = match_windows_packages(packages, os_name, kev_by_cve=kev_by_cve) if platform == "windows" else []
+
+    merged_matches = []
+    seen_pairs = set()
+    for m in (cve_matches + app_matches + win_matches):
+        pk = (m.get("package_name"), m.get("cve_id"))
+        if pk not in seen_pairs:
+            seen_pairs.add(pk)
+            merged_matches.append(m)
+    cve_matches = merged_matches
     epss_map = lookup_epss_batch([m["cve_id"] for m in cve_matches])
 
     findings = []
@@ -705,6 +1070,7 @@ def ingest_agent_exposure(payload, ch_query, ch_insert):
         "ok": True,
         "asset_id": asset_id,
         "packages_count": len(packages),
+        "app_deps_count": len(app_deps),
         "open_ports_count": len(open_ports),
         "cve_matches": len(cve_matches),
         "open_findings": open_cnt,
@@ -826,8 +1192,33 @@ def _inspect_tls(ip, port, hostname):
     return issues
 
 
+def _extract_banners_from_text(text, src_tag, port):
+    found = []
+    s = str(text or "")
+    patterns = [
+        (r"OpenSSH[_\s/](\d+\.\d+(?:p\d+)?)", "openssh"),
+        (r"nginx/(\d+\.\d+(?:\.\d+)?)", "nginx"),
+        (r"Apache/(\d+\.\d+(?:\.\d+)?)", "apache"),
+        (r"PHP/(\d+\.\d+(?:\.\d+)?)", "php"),
+        (r"Next\.js\s+v?(\d+\.\d+\.\d+)", "next"),
+        (r"Microsoft-IIS/(\d+\.\d+)", "iis"),
+    ]
+    for pat, prod in patterns:
+        m = re.search(pat, s, re.IGNORECASE)
+        if m:
+            found.append({
+                "ecosystem": "banner",
+                "name": prod,
+                "version": m.group(1),
+                "source_path": f"{src_tag}:{port}",
+                "port": port,
+            })
+    return found
+
+
 def _inspect_http_headers(ip, port):
     issues = []
+    banners = []
     scheme = "https" if port in (443, 8443) else "http"
     url = f"{scheme}://{ip}:{port}/"
     try:
@@ -854,6 +1245,7 @@ def _inspect_http_headers(ip, port):
                 "remediation": "Add add_header directives (X-Content-Type-Options, X-Frame-Options, CSP, HSTS) in Nginx/web server",
             })
         srv_hdr = hdrs.get("server", "")
+        xpb_hdr = hdrs.get("x-powered-by", "")
         if srv_hdr and any(ch.isdigit() for ch in srv_hdr):
             issues.append({
                 "finding_id": f"http:banner:{port}",
@@ -865,9 +1257,14 @@ def _inspect_http_headers(ip, port):
                 "evidence": f"Server: {srv_hdr}",
                 "remediation": "Set server_tokens off; in Nginx or hide Server version header",
             })
+        banners.extend(_extract_banners_from_text(srv_hdr, "http-server", port))
+        banners.extend(_extract_banners_from_text(xpb_hdr, "http-x-powered-by", port))
+        meta_gen = re.findall(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)["\']', r.text[:4096], re.IGNORECASE)
+        for mg in meta_gen:
+            banners.extend(_extract_banners_from_text(mg, "html-meta-generator", port))
     except Exception:
         pass
-    return issues
+    return issues, banners
 
 
 def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None, ch_query=None, ch_insert=None):
@@ -875,6 +1272,7 @@ def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None,
     hosts = _expand_probe_targets(target_spec, cfg)
     scan_ports = sorted({int(p) for p in (ports or DEFAULT_PROBE_PORTS) if 1 <= int(p) <= 65535})[:128]
     now_utc = _utc_ms_now()
+    kev_by_cve = (load_kev_cache(auto_sync_if_missing=True).get("by_cve") or {})
 
     all_assets = []
     all_findings = []
@@ -901,8 +1299,11 @@ def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None,
         total_open_ports += len(open_ports)
 
         raw_issues = []
+        passive_banners = []
         for op in open_ports:
             pnum = op["port"]
+            if op.get("process"):
+                passive_banners.extend(_extract_banners_from_text(op["process"], "tcp-banner", pnum))
             if pnum in RISKY_EXPOSED_PORTS:
                 title, sev, rem = RISKY_EXPOSED_PORTS[pnum]
                 raw_issues.append({
@@ -918,9 +1319,49 @@ def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None,
             if pnum in TLS_PROBE_PORTS:
                 raw_issues.extend(_inspect_tls(ip, pnum, hostname))
             if pnum in HTTP_PROBE_PORTS:
-                raw_issues.extend(_inspect_http_headers(ip, pnum))
+                h_iss, h_ban = _inspect_http_headers(ip, pnum)
+                raw_issues.extend(h_iss)
+                passive_banners.extend(h_ban)
+
+        banner_cves = match_watchlist_entries(passive_banners, platform="network", kev_by_cve=kev_by_cve)
+        banner_epss = lookup_epss_batch([m["cve_id"] for m in banner_cves])
 
         host_findings = []
+        for bm in banner_cves:
+            cid = bm["cve_id"]
+            fid = f"cve:{bm['package_name']}:{cid}"
+            prev = existing_meta.get(fid, {})
+            st = prev.get("status") if prev.get("status") == "accepted_risk" else "open"
+            is_kev = 1 if cid in kev_by_cve else 0
+            epss = float(banner_epss.get(cid, 0.0))
+            prio = compute_priority(bm["cvss_score"], epss, bool(is_kev), True, bm["severity"])
+            host_findings.append({
+                "finding_id": fid,
+                "asset_id": asset_id,
+                "sensor_id": "",
+                "hostname": hostname,
+                "ip": ip,
+                "category": "cve",
+                "cve_id": cid,
+                "title": bm["summary"],
+                "package_name": bm["package_name"],
+                "installed_version": bm["installed_version"],
+                "fixed_version": bm["fixed_version"],
+                "severity": bm["severity"],
+                "cvss_score": float(bm["cvss_score"]),
+                "epss_score": round(epss, 4),
+                "is_kev": is_kev,
+                "runtime_exposed": 1,
+                "priority_score": prio,
+                "port": 0,
+                "protocol": "tcp",
+                "evidence": f"Passive service banner matched {bm['package_name']} {bm['installed_version']} ({bm['osv_id']})",
+                "remediation_cmd": f"Upgrade {bm['package_name']} to {bm['fixed_version']} and suppress version banners",
+                "status": st,
+                "first_seen": prev.get("first_seen") or now_utc,
+                "last_seen": now_utc,
+            })
+
         for iss in raw_issues:
             fid = iss["finding_id"]
             prev = existing_meta.get(fid, {})
