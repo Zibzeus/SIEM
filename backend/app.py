@@ -91,6 +91,43 @@ AUDIT_LOCK = "/var/lib/virtus-siem/audit.lock"
 CH_URL = "http://127.0.0.1:8123/"
 OSD_AUTH_URL = "https://127.0.0.1:5601/api/v1/auth/authinfo"
 IDX_URL = "https://127.0.0.1:9200"
+SYSTEM_SERVICE_USERS = {"kibanaserver", "kibanaro", "logstash", "readall", "snapshotrestore", "anomalyadmin"}
+PROTECTED_USERS = SYSTEM_SERVICE_USERS | {"admin"}
+VALID_RBAC_ROLES = {"containment_approver", "tier1_analyst", "executive_readonly"}
+
+
+def _get_indexer_auth():
+    return (
+        os.environ.get("VIRTUS_INDEXER_USER", "admin"),
+        os.environ.get("VIRTUS_INDEXER_PASS", ""),
+    )
+
+
+def _validate_password_strength(pw):
+    s = str(pw or "")
+    if len(s) < 8:
+        return False, "Password must be at least 8 characters"
+    if not any(c.isupper() for c in s):
+        return False, "Password must include at least one uppercase letter"
+    if not any(c.islower() for c in s):
+        return False, "Password must include at least one lowercase letter"
+    if not any(c.isdigit() for c in s):
+        return False, "Password must include at least one digit"
+    if not any(not c.isalnum() for c in s):
+        return False, "Password must include at least one symbol"
+    return True, ""
+
+
+def _parse_tenants_list(val, role="tier1_analyst"):
+    if isinstance(val, str):
+        items = [x.strip() for x in val.split(",") if x.strip()]
+    elif isinstance(val, list):
+        items = [str(x).strip() for x in val if str(x).strip()]
+    else:
+        items = []
+    if items:
+        return items
+    return ["*"] if role == "containment_approver" else ["virtus-hq"]
 
 app = Flask(__name__, template_folder="/opt/virtus-siem/templates")
 
@@ -2898,6 +2935,211 @@ def rbac_endpoint():
     save_config(cfg)
     append_audit("mssp_rbac", request.virtus_user, "human", "update_rbac", target=uname, policy_decision="ALLOW", details=rbac[uname])
     return jsonify({"ok": True, "rbac": rbac})
+
+
+@app.route("/virtus-api/users", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def users_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
+    idx_user, idx_pass = _get_indexer_auth()
+    if not idx_pass:
+        return jsonify({"error": "Indexer admin credentials not configured (VIRTUS_INDEXER_PASS)"}), 500
+    rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
+
+    if request.method == "GET":
+        try:
+            r = requests.get(f"{IDX_URL}/_plugins/_security/api/internalusers", auth=(idx_user, idx_pass), verify=False, timeout=6)
+            if r.status_code != 200:
+                return jsonify({"error": f"Security API error: HTTP {r.status_code}"}), 502
+            raw_users = r.json() or {}
+        except Exception as exc:
+            return jsonify({"error": f"Failed to fetch users: {exc}"}), 502
+
+        users = []
+        for uname, umeta in raw_users.items():
+            if uname.lower() in SYSTEM_SERVICE_USERS:
+                continue
+            r_rec = rbac.get(uname)
+            if r_rec:
+                role = r_rec.get("role", "tier1_analyst")
+                tenants = r_rec.get("tenants") or (["*"] if role == "containment_approver" else ["virtus-hq"])
+            elif uname == "admin":
+                role = "containment_approver"
+                tenants = ["*"]
+            else:
+                role = "tier1_analyst"
+                tenants = ["virtus-hq"]
+            attrs = (umeta or {}).get("attributes") or {}
+            users.append(
+                {
+                    "username": uname,
+                    "role": role,
+                    "tenants": tenants,
+                    "department": str((r_rec or {}).get("department") or attrs.get("department") or "SOC"),
+                    "description": str((r_rec or {}).get("description") or (umeta or {}).get("description") or ""),
+                    "is_system": uname == "admin",
+                    "can_delete": (uname.lower() not in PROTECTED_USERS) and (uname != request.virtus_user),
+                    "has_login": True,
+                }
+            )
+        users.sort(key=lambda x: (0 if x["username"] == "admin" else 1, x["username"].lower()))
+        return jsonify(
+            {
+                "ok": True,
+                "users": users,
+                "roles": sorted(VALID_RBAC_ROLES),
+                "tenants": [t["id"] for t in (cfg.get("tenants") or DEFAULT_TENANTS)],
+            }
+        )
+
+    body = request.get_json(silent=True) or {}
+    uname = str(body.get("username") or "").strip()
+    password = str(body.get("password") or "")
+    role = str(body.get("role") or "tier1_analyst").strip()
+    department = str(body.get("department") or "SOC").strip() or "SOC"
+    description = str(body.get("description") or "").strip()
+    tenants = _parse_tenants_list(body.get("tenants"), role)
+
+    if not re.match(r"^[a-zA-Z0-9._-]{3,32}$", uname):
+        return jsonify({"error": "Username must be 3-32 chars (letters, digits, ., _, -)"}), 400
+    if uname.lower() in PROTECTED_USERS:
+        return jsonify({"error": f"Username '{uname}' is reserved"}), 400
+    if role not in VALID_RBAC_ROLES:
+        return jsonify({"error": f"Invalid role: {role}"}), 400
+    pw_ok, pw_err = _validate_password_strength(password)
+    if not pw_ok:
+        return jsonify({"error": pw_err}), 400
+
+    try:
+        chk = requests.get(f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}", auth=(idx_user, idx_pass), verify=False, timeout=5)
+        if chk.status_code == 200:
+            return jsonify({"error": f"Username '{uname}' already exists"}), 409
+        sec_payload = {
+            "password": password,
+            "backend_roles": ["kibanauser", "readall"],
+            "attributes": {"department": department, "virtus_role": role},
+            "description": description or f"Virtus SIEM {role}",
+        }
+        res = requests.put(
+            f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
+            auth=(idx_user, idx_pass),
+            json=sec_payload,
+            verify=False,
+            timeout=6,
+        )
+        if res.status_code not in (200, 201):
+            return jsonify({"error": f"Failed to create login user: HTTP {res.status_code} {res.text[:160]}"}), 502
+    except Exception as exc:
+        return jsonify({"error": f"Security API error: {exc}"}), 502
+
+    rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description or f"Virtus SIEM {role}"}
+    cfg["rbac"] = rbac
+    save_config(cfg)
+    _AUTH_CACHE.clear()
+    append_audit(
+        "user_mgmt",
+        request.virtus_user,
+        "human",
+        "create_user",
+        target=uname,
+        policy_decision="ALLOW",
+        details={"role": role, "tenants": tenants, "department": department},
+    )
+    return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department}), 201
+
+
+@app.route("/virtus-api/users/<username>", methods=["PUT", "DELETE"])
+@require_auth(is_api=True)
+def user_detail_endpoint(username):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
+    uname = str(username or "").strip()
+    if not re.match(r"^[a-zA-Z0-9._-]{1,32}$", uname):
+        return jsonify({"error": "Invalid username"}), 400
+    if uname.lower() in SYSTEM_SERVICE_USERS:
+        return jsonify({"error": "System service account cannot be modified"}), 403
+
+    idx_user, idx_pass = _get_indexer_auth()
+    if not idx_pass:
+        return jsonify({"error": "Indexer admin credentials not configured (VIRTUS_INDEXER_PASS)"}), 500
+    rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
+
+    if request.method == "DELETE":
+        if uname.lower() in PROTECTED_USERS:
+            return jsonify({"error": "System user cannot be deleted"}), 403
+        if uname == request.virtus_user:
+            return jsonify({"error": "Cannot delete your own active account"}), 400
+        try:
+            res = requests.delete(
+                f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
+                auth=(idx_user, idx_pass),
+                verify=False,
+                timeout=6,
+            )
+            if res.status_code not in (200, 404):
+                return jsonify({"error": f"Failed to delete login user: HTTP {res.status_code}"}), 502
+        except Exception as exc:
+            return jsonify({"error": f"Security API error: {exc}"}), 502
+
+        rbac.pop(uname, None)
+        cfg["rbac"] = rbac
+        save_config(cfg)
+        _AUTH_CACHE.clear()
+        append_audit("user_mgmt", request.virtus_user, "human", "delete_user", target=uname, policy_decision="ALLOW")
+        return jsonify({"ok": True, "deleted": uname})
+
+    body = request.get_json(silent=True) or {}
+    existing_rec = dict(rbac.get(uname) or {"role": "containment_approver" if uname == "admin" else "tier1_analyst", "tenants": ["*"] if uname == "admin" else ["virtus-hq"]})
+    role = str(body.get("role") or existing_rec.get("role") or "tier1_analyst").strip()
+    if role not in VALID_RBAC_ROLES:
+        return jsonify({"error": f"Invalid role: {role}"}), 400
+    tenants = _parse_tenants_list(body.get("tenants") if "tenants" in body else existing_rec.get("tenants"), role)
+    department = str(body.get("department") if "department" in body else existing_rec.get("department") or "SOC").strip() or "SOC"
+    description = str(body.get("description") if "description" in body else existing_rec.get("description") or "").strip()
+    new_pw = str(body.get("password") or "")
+
+    if new_pw:
+        if uname == "admin":
+            return jsonify({"error": "Built-in admin password cannot be reset from this form"}), 400
+        pw_ok, pw_err = _validate_password_strength(new_pw)
+        if not pw_ok:
+            return jsonify({"error": pw_err}), 400
+        try:
+            sec_payload = {
+                "password": new_pw,
+                "backend_roles": ["kibanauser", "readall"],
+                "attributes": {"department": department, "virtus_role": role},
+                "description": description or f"Virtus SIEM {role}",
+            }
+            res = requests.put(
+                f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
+                auth=(idx_user, idx_pass),
+                json=sec_payload,
+                verify=False,
+                timeout=6,
+            )
+            if res.status_code not in (200, 201):
+                return jsonify({"error": f"Failed to reset password: HTTP {res.status_code} {res.text[:160]}"}), 502
+        except Exception as exc:
+            return jsonify({"error": f"Security API error: {exc}"}), 502
+
+    rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description}
+    cfg["rbac"] = rbac
+    save_config(cfg)
+    _AUTH_CACHE.clear()
+    append_audit(
+        "user_mgmt",
+        request.virtus_user,
+        "human",
+        "reset_password_and_update" if new_pw else "update_user",
+        target=uname,
+        policy_decision="ALLOW",
+        details={"role": role, "tenants": tenants, "department": department, "password_changed": bool(new_pw)},
+    )
+    return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department, "password_updated": bool(new_pw)})
 
 
 # ------------------------------------------------------------------ Virtus EDR Sensor Fleet, Installers, Process & IOA Engine

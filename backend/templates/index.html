@@ -1687,7 +1687,10 @@
               </div>
             </div>
             <div class="card">
-              <div class="card-hdr"><h3>Role-Based Access Control (RBAC)</h3></div>
+              <div class="card-hdr">
+                <h3>Role-Based Access Control (RBAC)</h3>
+                <button class="btn sm good" onclick="go('settings'); setTimeout(()=>{ const b=document.querySelector('#v-settings .subtab[data-tab=set-users-tab]'); if(b) b.click(); }, 80)">+ Create / Manage Login Users</button>
+              </div>
               <table><thead><tr><th>Username</th><th>Role</th><th>Tenants</th></tr></thead><tbody id="rbac-body"></tbody></table>
               <div class="grid-2" style="gap:8px; margin-top:10px">
                 <input id="rb-user" type="text" placeholder="Username" />
@@ -1752,6 +1755,7 @@
           <button class="subtab active" data-tab="set-ai-tab" onclick="switchTab('set','set-ai-tab',this)">AI &amp; Model Portfolio</button>
           <button class="subtab" data-tab="set-pol-tab" onclick="switchTab('set','set-pol-tab',this)">Policy, FinOps &amp; Alerts</button>
           <button class="subtab" data-tab="set-conn-tab" onclick="switchTab('set','set-conn-tab',this)">Connectors &amp; Automation</button>
+          <button class="subtab" data-tab="set-users-tab" onclick="switchTab('set','set-users-tab',this);loadUsers()">Users &amp; Access (RBAC)</button>
         </div>
 
         <div id="set-ai-tab" class="tab-pane active">
@@ -1846,6 +1850,82 @@
                 <thead><tr><th>Connector</th><th>Type</th><th>Base URL / API Key</th><th>Enabled / Mode</th><th>Actions</th></tr></thead>
                 <tbody id="conn-body"></tbody>
               </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="set-users-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Create Login User (Virtus SIEM + RBAC)</h3>
+                  <div class="card-sub">Buat akun login baru sekaligus atur Role RBAC &amp; cakupan Tenant dalam satu langkah.</div>
+                </div>
+              </div>
+              <div class="field"><label>Username</label><input id="usr-new-name" type="text" placeholder="e.g. analyst01 (3-32 karakter)" /></div>
+              <div class="grid-2">
+                <div class="field"><label>Password</label><input id="usr-new-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                <div class="field"><label>Confirm Password</label><input id="usr-new-pass2" type="password" placeholder="Ulangi password" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label>RBAC Role</label>
+                  <select id="usr-new-role">
+                    <option value="tier1_analyst">tier1_analyst (Tier-1 SOC Analyst)</option>
+                    <option value="containment_approver">containment_approver (Admin &amp; Approver)</option>
+                    <option value="executive_readonly">executive_readonly (Executive Read-Only)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Tenants (comma or *)</label><input id="usr-new-ten" type="text" value="virtus-hq" placeholder="virtus-hq atau *" /></div>
+              </div>
+              <div class="field"><label>Department / Notes</label><input id="usr-new-dept" type="text" value="SOC" placeholder="e.g. SOC Tier-1 / Incident Response" /></div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+                <button class="btn good" id="btn-create-usr" onclick="createVirtusUser()">Create Login User</button>
+              </div>
+              <div id="usr-msg" class="mono" style="font-size:11.5px; margin-top:10px; color:var(--muted)"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Active Login Accounts &amp; Access Control</h3>
+                  <div class="card-sub">Kelola role RBAC, tenant scope, reset password, atau hapus user non-sistem.</div>
+                </div>
+                <button class="btn sm primary" onclick="loadUsers()">Refresh Users</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Username</th><th>Role</th><th>Tenants</th><th>Department</th><th>Actions</th></tr></thead>
+                  <tbody id="users-body"></tbody>
+                </table>
+              </div>
+              <div id="usr-edit-box" style="display:none; margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.6)">
+                <div class="card-hdr" style="margin-bottom:8px">
+                  <h4 style="margin:0; color:#fff">Edit / Reset Password: <span id="usr-ed-label" class="mono" style="color:var(--virtus-sky)"></span></h4>
+                  <button class="btn sm" onclick="cancelEditUser()">Cancel</button>
+                </div>
+                <input id="usr-ed-name" type="hidden" />
+                <div class="grid-2">
+                  <div class="field">
+                    <label>RBAC Role</label>
+                    <select id="usr-ed-role">
+                      <option value="tier1_analyst">tier1_analyst</option>
+                      <option value="containment_approver">containment_approver</option>
+                      <option value="executive_readonly">executive_readonly</option>
+                    </select>
+                  </div>
+                  <div class="field"><label>Tenants (comma or *)</label><input id="usr-ed-ten" type="text" /></div>
+                </div>
+                <div class="grid-2">
+                  <div class="field"><label>Department</label><input id="usr-ed-dept" type="text" /></div>
+                  <div class="field"><label>New Password (opsional, kosongkan jika tidak diubah)</label><input id="usr-ed-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center">
+                  <button class="btn primary" onclick="saveEditUser()">Save Changes</button>
+                  <span id="usr-ed-msg" class="mono" style="font-size:11.5px; color:var(--muted)"></span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -3632,6 +3712,136 @@
       document.getElementById('s-ti-vt').value = d.threat_intel.virustotal_api_key || ''; document.getElementById('s-ti-ab').value = d.threat_intel.abuseipdb_api_key || '';
       document.getElementById('s-n-en').checked = !!d.notifications.enabled; document.getElementById('s-n-tg').value = d.notifications.telegram_bot_token || '';
       document.getElementById('s-n-chat').value = d.notifications.telegram_chat_id || ''; document.getElementById('s-n-slack').value = d.notifications.slack_webhook_url || '';
+      loadUsers().catch(()=>{});
+    }
+
+    let _virtusUsers = [];
+    async function loadUsers() {
+      const tb = document.getElementById('users-body');
+      if (!tb) return;
+      try {
+        const r = await fetch('/virtus-api/users');
+        const d = await r.json();
+        if (r.status === 403) {
+          tb.innerHTML = '<tr><td colspan="5" style="color:#FCD34D">Hanya role <b>containment_approver</b> (Admin) yang dapat melihat &amp; mengelola akun login.</td></tr>';
+          return;
+        }
+        if (!r.ok) {
+          tb.innerHTML = `<tr><td colspan="5" style="color:#FCA5A5">${esc(d.error || 'Gagal memuat daftar user')}</td></tr>`;
+          return;
+        }
+        _virtusUsers = d.users || [];
+        tb.innerHTML = _virtusUsers.map(u => `
+          <tr>
+            <td class="mono"><b>${esc(u.username)}</b>${u.is_system ? ' <span class="pill sky">SYSTEM</span>' : ''}</td>
+            <td><span class="pill ${u.role==='containment_approver'?'crit':(u.role==='tier1_analyst'?'sky':'ok')}">${esc(u.role)}</span></td>
+            <td class="mono">${esc((u.tenants||[]).join(', '))}</td>
+            <td class="mono">${esc(u.department || 'SOC')}</td>
+            <td>
+              <div style="display:flex; gap:5px; flex-wrap:wrap">
+                <button class="btn sm primary" onclick="openEditUser('${esc(u.username)}')">Edit / Reset PW</button>
+                ${u.can_delete ? `<button class="btn sm danger" onclick="deleteVirtusUser('${esc(u.username)}')">Delete</button>` : ''}
+              </div>
+            </td>
+          </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No login users found</td></tr>';
+      } catch (e) {
+        tb.innerHTML = `<tr><td colspan="5" style="color:#FCA5A5">${esc(e.message || e)}</td></tr>`;
+      }
+    }
+
+    async function createVirtusUser() {
+      const msgEl = document.getElementById('usr-msg');
+      const btn = document.getElementById('btn-create-usr');
+      const username = document.getElementById('usr-new-name').value.trim();
+      const password = document.getElementById('usr-new-pass').value;
+      const password2 = document.getElementById('usr-new-pass2').value;
+      const role = document.getElementById('usr-new-role').value;
+      const tenants = document.getElementById('usr-new-ten').value.trim();
+      const department = document.getElementById('usr-new-dept').value.trim() || 'SOC';
+
+      if (!username || !password) {
+        if (msgEl) msgEl.innerHTML = '<span style="color:#FCA5A5">Username dan Password wajib diisi.</span>';
+        return;
+      }
+      if (password !== password2) {
+        if (msgEl) msgEl.innerHTML = '<span style="color:#FCA5A5">Konfirmasi password tidak cocok.</span>';
+        return;
+      }
+      if (btn) btn.disabled = true;
+      if (msgEl) msgEl.innerHTML = '<span style="color:var(--virtus-sky)">Membuat akun login...</span>';
+      try {
+        const r = await fetch('/virtus-api/users', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username, password, role, tenants, department}),
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Error: ${esc(d.error || 'Failed')}</span>`;
+          return;
+        }
+        if (msgEl) msgEl.innerHTML = `<span style="color:#6EE7B7">User <b>${esc(d.username)}</b> (${esc(d.role)}) berhasil dibuat dan siap login di /virtus/login.</span>`;
+        document.getElementById('usr-new-name').value = '';
+        document.getElementById('usr-new-pass').value = '';
+        document.getElementById('usr-new-pass2').value = '';
+        await Promise.all([loadUsers(), loadGovernance()]);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function openEditUser(username) {
+      const u = (_virtusUsers || []).find(x => x.username === username);
+      if (!u) return;
+      document.getElementById('usr-edit-box').style.display = 'block';
+      document.getElementById('usr-ed-label').textContent = u.username;
+      document.getElementById('usr-ed-name').value = u.username;
+      document.getElementById('usr-ed-role').value = u.role || 'tier1_analyst';
+      document.getElementById('usr-ed-ten').value = (u.tenants || ['virtus-hq']).join(', ');
+      document.getElementById('usr-ed-dept').value = u.department || 'SOC';
+      const pwIn = document.getElementById('usr-ed-pass');
+      pwIn.value = '';
+      pwIn.disabled = u.username === 'admin';
+      pwIn.placeholder = u.username === 'admin' ? 'Admin password tidak dapat diubah dari form ini' : 'Min 8 chars: A-Z, a-z, 0-9, symbol';
+      document.getElementById('usr-ed-msg').textContent = '';
+    }
+
+    function cancelEditUser() {
+      const box = document.getElementById('usr-edit-box');
+      if (box) box.style.display = 'none';
+    }
+
+    async function saveEditUser() {
+      const uname = document.getElementById('usr-ed-name').value.trim();
+      if (!uname) return;
+      const msgEl = document.getElementById('usr-ed-msg');
+      const payload = {
+        role: document.getElementById('usr-ed-role').value,
+        tenants: document.getElementById('usr-ed-ten').value.trim(),
+        department: document.getElementById('usr-ed-dept').value.trim() || 'SOC',
+      };
+      const newPw = document.getElementById('usr-ed-pass').value;
+      if (newPw) payload.password = newPw;
+      const r = await fetch(`/virtus-api/users/${encodeURIComponent(uname)}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">${esc(d.error || 'Update gagal')}</span>`;
+        return;
+      }
+      cancelEditUser();
+      await Promise.all([loadUsers(), loadGovernance()]);
+    }
+
+    async function deleteVirtusUser(username) {
+      if (!confirm(`Hapus user login '${username}' dari Virtus SIEM?`)) return;
+      const r = await fetch(`/virtus-api/users/${encodeURIComponent(username)}`, {method: 'DELETE'});
+      const d = await r.json();
+      if (!r.ok) { alert(d.error || 'Gagal menghapus user'); return; }
+      await Promise.all([loadUsers(), loadGovernance()]);
     }
     async function saveSettings() {
       const prot = document.getElementById('s-pol-prot').value.split(',').map(x=>x.trim()).filter(Boolean);
