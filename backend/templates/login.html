@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RastroSOC — Sign In</title>
   <link rel="icon" href="/rastro-assets/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
     body {
@@ -13,87 +16,116 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background-color: #090B10;
-      background-image: radial-gradient(#1E2536 1px, transparent 1px);
-      background-size: 22px 22px;
-      color: #F1F5F9;
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #09090B;
+      color: #E4E4E7;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
     .card {
-      width: 410px;
+      width: 380px;
       max-width: calc(100vw - 32px);
-      background: #121620;
-      border: 1px solid #1F2636;
-      border-top: 2px solid #0F766E;
-      border-radius: 12px;
-      padding: 32px 28px 26px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-    }
-    .logo-wrap { text-align: center; margin-bottom: 14px; }
-    .logo-wrap img { height: 96px; border-radius: 10px; }
-    h1 { font-size: 20px; font-weight: 700; margin: 6px 0 4px; text-align: center; letter-spacing: -0.2px; color: #F8FAFC; }
-    p.sub { font-size: 12.5px; color: #7D8BA6; text-align: center; margin: 0 0 12px; }
-    .cap-badge {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10px;
-      letter-spacing: 0.6px;
-      text-align: center;
-      color: #99F6E4;
-      background: rgba(15, 118, 110, 0.16);
-      border: 1px solid rgba(45, 212, 191, 0.24);
+      background: #111114;
+      border: 1px solid #242429;
       border-radius: 6px;
-      padding: 5px 8px;
-      margin-bottom: 20px;
+      padding: 28px 24px 22px;
     }
-    label { display: block; font-size: 11.5px; font-weight: 500; color: #B6C2D9; margin-bottom: 6px; }
+    .brand-hdr {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #242429;
+    }
+    .brand-hdr img {
+      width: 40px;
+      height: 40px;
+      border-radius: 4px;
+      border: 1px solid #242429;
+      display: block;
+    }
+    h1 {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 2px;
+      letter-spacing: -0.2px;
+      color: #FAFAFA;
+    }
+    p.sub {
+      font-size: 11px;
+      color: #71717A;
+      margin: 0;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: #A1A1AA;
+      margin-bottom: 5px;
+    }
     input {
       width: 100%;
-      padding: 10px 12px;
-      margin-bottom: 14px;
-      background: #0B0E14;
-      border: 1px solid #1F2636;
-      border-radius: 7px;
-      color: #F8FAFC;
-      font-size: 13.5px;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+      background: #09090B;
+      border: 1px solid #242429;
+      border-radius: 4px;
+      color: #E4E4E7;
+      font-size: 13px;
+      font-family: inherit;
       outline: none;
-      transition: border-color 0.14s;
+      transition: border-color 0.12s;
     }
-    input:focus { border-color: #2DD4BF; }
+    input:focus { border-color: #0D9488; }
     button {
       width: 100%;
-      padding: 11px;
-      background: #0F766E;
-      border: 1px solid rgba(45, 212, 191, 0.35);
-      border-radius: 7px;
-      color: #fff;
-      font-size: 13.5px;
+      padding: 9px 12px;
+      margin-top: 2px;
+      background: #0D9488;
+      border: 1px solid #14B8A6;
+      border-radius: 4px;
+      color: #FAFAFA;
+      font-size: 13px;
       font-weight: 600;
+      font-family: inherit;
       cursor: pointer;
-      transition: background 0.14s;
+      transition: background 0.12s;
     }
     button:hover { background: #14B8A6; }
+    button:disabled { opacity: 0.65; cursor: wait; }
     .err {
       display: none;
-      background: rgba(239, 68, 68, 0.16);
-      border: 1px solid rgba(239, 68, 68, 0.55);
-      color: #FCA5A5;
-      border-radius: 7px;
-      padding: 9px 12px;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.38);
+      color: #F87171;
+      border-radius: 4px;
+      padding: 8px 10px;
       font-size: 12px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
-    .foot { text-align: center; margin-top: 18px; font-size: 11px; color: #7D8BA6; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid #242429;
+      font-size: 10.5px;
+      color: #71717A;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+    }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="logo-wrap">
-      <img src="/rastro-assets/rastro-login.png" alt="RastroSOC" />
+    <div class="brand-hdr">
+      <img src="/rastro-assets/rastro-mark.png" alt="RastroSOC" />
+      <div>
+        <h1>RastroSOC</h1>
+        <p class="sub">Unified Security Platform · WIB (UTC+7)</p>
+      </div>
     </div>
-    <h1>RastroSOC</h1>
-    <p class="sub">Agentic SOC Command Center · WIB (UTC+7)</p>
-    <div class="cap-badge">CLICKHOUSE SIEM · UNIFIED RUST SENSOR · 24 MCP TOOLS</div>
     <div id="err" class="err"></div>
     <form id="login-form">
       <label for="user">Username</label>
@@ -102,11 +134,14 @@
       <input id="pass" type="password" autocomplete="current-password" required />
       <div id="totp-wrap" style="display:none">
         <label for="totp">Authenticator Code (6-Digit 2FA)</label>
-        <input id="totp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" />
+        <input id="totp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
       </div>
-      <button type="submit" id="btn">Sign In to RastroSOC</button>
+      <button type="submit" id="btn">Sign In</button>
     </form>
-    <div class="foot">Rastro Security Operations Platform</div>
+    <div class="foot">
+      <span>SIEM · EDR · Exposure · CWPP · PQC</span>
+      <span>26 MCP</span>
+    </div>
   </div>
 
   <script>
@@ -139,7 +174,7 @@
         if (d && d.mfa_required) {
           document.getElementById('totp-wrap').style.display = 'block';
           document.getElementById('totp').focus();
-          err.textContent = d.error || 'Masukkan 6-digit kode Authenticator (2FA).';
+          err.textContent = d.error || 'Enter your 6-digit authenticator code (2FA).';
         } else {
           err.textContent = (d && d.error) ? d.error : 'Invalid username or password';
         }
@@ -149,7 +184,7 @@
         err.style.display = 'block';
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Sign In to RastroSOC';
+        btn.textContent = 'Sign In';
       }
     });
   </script>
