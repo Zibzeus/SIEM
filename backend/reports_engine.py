@@ -876,7 +876,7 @@ def render_unified_html_report(report_data):
             f"<tr><td class='mono'>{html.escape(str(r.get('ts_wib') or '-'))}</td>"
             f"<td><b>{html.escape(_clean_brand(str(r.get('playbook_name') or r.get('playbook_id') or '-')))}</b></td>"
             f"<td class='mono'>{html.escape(str(r.get('trigger_source') or r.get('actor') or '-'))}</td>"
-            f"<td>{_status_badge('PASS' if str(r.get('status','')).lower() in ('completed','ok','success','dry_run') else 'WARN')}</td></tr>"
+            f"<td>{_status_badge('PASS' if str(r.get('status','')).lower() in ('completed','ok','success') else 'WARN')}</td></tr>"
             for r in (ms.get("soar_runs") or [])[:10]
         ) or "<tr><td colspan='4'>No SOAR playbook runs recorded in this window.</td></tr>"
 

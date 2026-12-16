@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
   <title>RastroSOC — Unified Security &amp; Agentic SOC</title>
   <link rel="icon" href="/rastro-assets/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=4" />
+  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=5" />
 </head>
 <body>
   <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" onclick="closeMobileNav()"></div>
@@ -21,9 +22,9 @@
           <div class="brand-tag"><span class="brand-dot"></span> 6-IN-1 AGENTIC SOC</div>
         </div>
       </div>
-      <button class="rail-toggle" id="rail-toggle" onclick="toggleSidebar()" title="Collapse / Expand Sidebar">‹</button>
+      <button class="rail-toggle" id="rail-toggle" onclick="toggleSidebar()" title="Collapse / Expand Sidebar" aria-label="Collapse or expand navigation sidebar">‹</button>
     </div>
-    <nav>
+    <nav aria-label="Primary Security Modules">
       <div class="nav-sec">Command &amp; Agentic SOC</div>
       <div class="nav-item active" data-view="overview" onclick="go('overview', this)" title="Overview">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-text">Overview</span></span>
@@ -361,17 +362,17 @@
         <div id="corr-rules-tab" class="tab-pane">
           <div class="card">
             <div class="card-hdr">
-              <h3>Detection-as-Code: Sigma YAML Importer &amp; 30d Historical Dry-Run</h3>
+              <h3>Detection-as-Code: Sigma YAML Importer &amp; 30d Historical Backtest</h3>
               <div class="flex flex-wrap gap-6">
                 <button class="btn sm" onclick="loadSampleSigma()">Load Sample Sigma</button>
                 <button class="btn sm" onclick="parseSigma()">Parse YAML</button>
-                <button class="btn sm primary" onclick="dryRunSigma()">Dry-Run vs 30d History</button>
+                <button class="btn sm primary" onclick="backtestSigma()">Backtest vs 30d History</button>
                 <button class="btn sm good" onclick="saveSigmaRule()">Activate Rule</button>
               </div>
             </div>
             <div class="grid-2">
               <textarea id="sigma-yaml" rows="8" class="mono" placeholder="Paste Sigma YAML rule here (title, logsource, detection, tags, level)..."></textarea>
-              <div id="sigma-out" class="detail-box" style="margin-top:0; min-height:170px">Paste Sigma YAML and click "Dry-Run vs 30d History" to preview matches before activating.</div>
+              <div id="sigma-out" class="detail-box" style="margin-top:0; min-height:170px">Paste Sigma YAML and click "Backtest vs 30d History" to preview matches against ClickHouse history before activating.</div>
             </div>
           </div>
 
@@ -1001,7 +1002,7 @@
               <button class="btn sm" onclick="toggleNewInvestigationForm(false)">Cancel</button>
             </div>
             <div class="grid-2 gap-8">
-              <div class="field"><label>Investigation Title</label><input id="inv-new-title" type="text" placeholder="e.g. Multi-Stage Host &amp; NDR Intrusion on 10.100.31.110" /></div>
+              <div class="field"><label>Investigation Title</label><input id="inv-new-title" type="text" placeholder="e.g. Multi-Stage Host &amp; NDR Intrusion" /></div>
               <div class="grid-2 gap-8">
                 <div class="field"><label>Severity</label><select id="inv-new-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
                 <div class="field"><label>Primary Entity IP (optional)</label><input id="inv-new-ip" type="text" placeholder="Auto-filled from selected detections or enter IP" /></div>
@@ -1345,7 +1346,7 @@
           </div>
           <div class="seam-strip" id="seam-strip"></div>
           <div class="search-row">
-            <input id="pull-ind" type="text" class="search-input" value="10.100.31.110" placeholder="Enter IP, hostname, or user (e.g. 10.100.31.110 or 10.100.22.35)" />
+            <input id="pull-ind" type="text" class="search-input" value="" placeholder="Enter IP, hostname, or user indicator from your telemetry" />
             <button class="btn primary" onclick="runSeamPull()">Pull Context Across All Enabled Seams</button>
           </div>
           <div id="pull-out" class="detail-box" style="display:none"></div>
@@ -1498,12 +1499,9 @@
                 <hr style="border-color:var(--border); margin:10px 0" />
                 <div class="grid-2 gap-8">
                   <div class="field"><label>Ticketing Provider</label><select id="tk-prov"><option value="jira">Jira</option><option value="servicenow">ServiceNow</option><option value="thehive">TheHive</option><option value="webhook">Webhook</option></select></div>
-                  <div class="field"><label>Mode</label><select id="tk-mode"><option value="dry_run">Dry-Run (Simulated)</option><option value="live">Live Integration</option></select></div>
-                </div>
-                <div class="grid-2 gap-8">
-                  <div class="field"><label>Base URL</label><input id="tk-url" type="text" placeholder="https://jira.company.local" /></div>
                   <div class="field"><label>Project Key / User</label><input id="tk-proj" type="text" value="SEC" /></div>
                 </div>
+                <div class="field"><label>Base URL</label><input id="tk-url" type="text" placeholder="https://jira.company.local" /></div>
                 <div class="grid-2 gap-8">
                   <div class="field"><label>API Token</label><input id="tk-tok" type="password" placeholder="Leave unchanged or paste token" /></div>
                   <label class="flex gap-6 items-center pt-8"><input id="tk-en" type="checkbox" /> Enable External Ticketing</label>
@@ -1825,10 +1823,9 @@
           </div>
           <div class="card">
             <div class="card-hdr">
-              <h3>Policy Gate, Threat Hunting &amp; Adversarial Validation</h3>
+              <h3>Policy Gate &amp; Threat Hunting</h3>
               <div class="flex flex-wrap gap-8">
                 <button class="btn primary" onclick="runHunt()">Run Threat Hunt (24h)</button>
-                <button class="btn good" onclick="runValidation()">Run Adversarial Validation</button>
                 <button class="btn" onclick="verifyAudit()">Verify Audit Hash Chain</button>
               </div>
             </div>
@@ -1968,7 +1965,7 @@
             </div>
             <div class="grid-2">
               <div class="field"><label>Agentic Phase Mode</label><select id="s-pol-phase"><option value="phase1_assist">Phase 1: Analyst Assist (Read-Only)</option><option value="phase2_pilot">Phase 2: Agentic Pilot (HITL Required)</option><option value="phase3_production">Phase 3: Full Agentic SOC</option></select></div>
-              <div class="field"><label>Response Execution</label><select id="s-pol-exec"><option value="dry_run">Dry-Run (Simulate Only)</option><option value="live">Live Webhook Execution</option></select></div>
+              <div class="field"><label>Response Execution</label><select id="s-pol-exec"><option value="live">Live Execution</option><option value="manual_only">Manual Only (Paused)</option></select></div>
             </div>
             <div class="field"><label>Protected Assets (comma-separated IPs/CIDRs)</label><input id="s-pol-prot" type="text" /></div>
             <div class="field"><label>Response Containment Webhook URL</label><input id="s-pol-wh" type="password" /></div>
@@ -2009,7 +2006,7 @@
             <div class="card-hdr">
               <div>
                 <h3>Live Containment Connectors</h3>
-                <div class="card-sub">Invoked automatically after a human analyst approves an action in the HITL Queue (respects global dry_run/live mode).</div>
+                <div class="card-sub">Invoked automatically after a human analyst approves an action in the HITL Queue.</div>
               </div>
             </div>
             <div class="tbl-wrap">
@@ -2148,7 +2145,7 @@
           <div class="card-hdr mb-0">
             <div>
               <h3>Docs Portal (MkDocs Material)</h3>
-              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 27 MCP Tools.</div>
+              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 29 MCP Tools.</div>
             </div>
             <div class="flex gap-8">
               <button class="btn" onclick="document.getElementById('docs-frame').src='/rastro-docs/'">Reload Docs</button>
@@ -2224,14 +2221,14 @@
 
   <!-- ==================== CROWDSTRIKE FALCON SLIDE-OVER FORENSIC DRAWER ==================== -->
   <div id="drawer-backdrop" class="drawer-backdrop" onclick="closeFalconDrawer()"></div>
-  <aside id="falcon-drawer" class="falcon-drawer" aria-hidden="true">
+  <aside id="falcon-drawer" class="falcon-drawer" role="dialog" aria-modal="true" aria-label="Forensic Telemetry Inspector" aria-hidden="true">
     <div class="drawer-hdr">
       <div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:5px;" id="dr-badges"></div>
         <div style="font-size:15px; font-weight:700; color:#fff; word-break:break-word;" id="dr-title">Forensic Telemetry Inspector</div>
         <div class="mono" style="font-size:11px; color:var(--rastro-sky); margin-top:3px;" id="dr-ts">-</div>
       </div>
-      <button class="btn sm" onclick="closeFalconDrawer()" title="Close (Esc)">✕</button>
+      <button class="btn sm" onclick="closeFalconDrawer()" title="Close (Esc)" aria-label="Close Forensic Inspector">✕</button>
     </div>
     <div class="drawer-body" id="dr-body"></div>
   </aside>
@@ -3169,12 +3166,12 @@
       document.getElementById('sigma-out').textContent = JSON.stringify(d.rule, null, 2);
       return d.rule;
     }
-    async function dryRunSigma() {
+    async function backtestSigma() {
       const rule = await parseSigma();
       if (!rule) return;
-      document.getElementById('sigma-out').textContent = 'Dry-running Sigma rule against 30d ClickHouse history...';
-      const d = await fetch('/rastro-api/correlations/dry-run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({rule, range:'30d'})}).then(r=>r.json());
-      document.getElementById('sigma-out').innerHTML = renderRichHtml(`### Sigma 30d Historical Dry-Run\n- **Rule:** ${rule.name}\n- **Events Scanned:** ${d.scanned_events}\n- **Incidents Matched:** **${d.incidents_found}**\n- **Noise Rating:** **${d.noise_rating}**\n- **Filter Query:** \`${rule.match_query || '*'}\` | MITRE: \`${(rule.match_techniques||[]).join(',') || '-'}\``);
+      document.getElementById('sigma-out').textContent = 'Backtesting Sigma rule against 30d ClickHouse history...';
+      const d = await fetch('/rastro-api/correlations/backtest', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({rule, range:'30d'})}).then(r=>r.json());
+      document.getElementById('sigma-out').innerHTML = renderRichHtml(`### Sigma 30d Historical Backtest\n- **Rule:** ${rule.name}\n- **Events Scanned:** ${d.scanned_events}\n- **Incidents Matched:** **${d.incidents_found}**\n- **Noise Rating:** **${d.noise_rating}**\n- **Filter Query:** \`${rule.match_query || '*'}\` | MITRE: \`${(rule.match_techniques||[]).join(',') || '-'}\``);
     }
     async function saveSigmaRule() {
       const rule = _parsedSigmaRule || await parseSigma();
@@ -4014,7 +4011,7 @@
     async function delSeam(id) { await fetch(`/rastro-api/seams/${encodeURIComponent(id)}`, {method:'DELETE'}); loadSeams(); }
     async function testSeam(id) {
       const out = document.getElementById('pull-out'); out.style.display = 'block'; out.textContent = `Testing pull on seam ${id}...`;
-      const ind = document.getElementById('pull-ind').value.trim() || '10.100.31.110';
+      const ind = document.getElementById('pull-ind').value.trim();
       const d = await fetch(`/rastro-api/seams/${encodeURIComponent(id)}/test`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({indicator: ind})}).then(r=>r.json());
       out.textContent = JSON.stringify(d, null, 2);
     }
@@ -4988,7 +4985,7 @@
         <td><strong>${esc(p.id)}</strong><div class="muted txt-sm">${esc(p.name)}</div></td>
         <td class="mono txt-sm">${esc((p.trigger_sources||[]).join(', ') || '*')} (lvl&gt;=${p.min_level||0})</td>
         <td class="mono txt-sm">${esc((p.actions||[]).join(', '))}</td>
-        <td><button class="btn sm" onclick="runPlaybookNow('${esc(p.id)}', true)">Dry-Run</button> <button class="btn sm primary" onclick="runPlaybookNow('${esc(p.id)}', false)">Run</button></td>
+        <td><button class="btn sm primary" onclick="runPlaybookNow('${esc(p.id)}')">Run Playbook</button></td>
       </tr>`).join('');
       document.getElementById('soar-runs-tb').innerHTML = (runs.runs || []).map(r => `<tr>
         <td class="mono txt-sm">${esc(r.ts_wib)}</td>
@@ -5010,7 +5007,6 @@
 
       const tcfg = tk.ticketing || {};
       document.getElementById('tk-prov').value = tcfg.provider || 'jira';
-      document.getElementById('tk-mode').value = tcfg.mode || 'dry_run';
       document.getElementById('tk-url').value = tcfg.base_url || '';
       document.getElementById('tk-proj').value = tcfg.project_key || 'SEC';
       document.getElementById('tk-tok').value = tcfg.api_token || '';
@@ -5116,16 +5112,15 @@
       showAutoBanner(r.ok ? `Saved playbook ${d.playbook?.id}` : `Playbook error: ${d.error||r.status}`, !r.ok);
       if (r.ok) loadAutomation();
     }
-    async function runPlaybookNow(pbId, dryRun) {
-      const r = await fetch(`/rastro-api/playbooks/${encodeURIComponent(pbId)}/run`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({dry_run: dryRun})});
+    async function runPlaybookNow(pbId) {
+      const r = await fetch(`/rastro-api/playbooks/${encodeURIComponent(pbId)}/run`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})});
       const d = await r.json();
-      showAutoBanner(r.ok ? `Playbook ${pbId} (${dryRun?'dry-run':'live'}): ${JSON.stringify(d.runs)}` : `Error: ${d.error}`, !r.ok);
+      showAutoBanner(r.ok ? `Playbook ${pbId} executed: ${JSON.stringify(d.runs)}` : `Error: ${d.error}`, !r.ok);
       if (r.ok) loadAutomation();
     }
     async function saveTicketingCfg() {
       const r = await fetch('/rastro-api/ticketing/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
         provider: document.getElementById('tk-prov').value,
-        mode: document.getElementById('tk-mode').value,
         base_url: document.getElementById('tk-url').value.trim(),
         project_key: document.getElementById('tk-proj').value.trim(),
         api_token: document.getElementById('tk-tok').value.trim(),
@@ -5286,7 +5281,6 @@
       showToast('Policy Gate rules reset to defaults.');
     }
     async function runHunt() { const el = document.getElementById('gov-out'); el.style.display='block'; el.textContent='Running Threat Hunt...'; const d=await fetch('/rastro-api/harness/hunt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({range:'24h'})}).then(r=>r.json()); el.textContent=d.report+'\n\nTop Offenders:\n'+JSON.stringify(d.offenders,null,2); loadGovernance(); }
-    async function runValidation() { const el = document.getElementById('gov-out'); el.style.display='block'; el.textContent='Injecting adversarial validation probes...'; const d=await fetch('/rastro-api/validation/run',{method:'POST'}).then(r=>r.json()); el.textContent=JSON.stringify(d,null,2); loadGovernance(); loadHealth(); }
     async function verifyAudit() { const el = document.getElementById('gov-out'); el.style.display='block'; const d=await fetch('/rastro-api/audit/verify').then(r=>r.json()); el.textContent=`Audit Ledger Hash Chain Verification:\nValid: ${d.valid}\nEntries Checked: ${d.checked}\nBroken Links: ${JSON.stringify(d.broken)}`; }
     function presetAI(base, model) {
       document.getElementById('s-ai-base').value = base;
@@ -5489,7 +5483,7 @@
             <td><b>${esc(c.name)}</b><br/><span class="muted txt-sm">${esc(c.notes)}</span></td>
             <td class="mono">${esc(c.type)}<br/><span class="pill info txt-xs">${esc(at)}</span></td>
             <td><input id="cn-url-${i}" type="text" value="${esc(c.base_url)}" placeholder="https://..." style="margin-bottom:4px" /><input id="cn-key-${i}" type="password" value="${esc(c.api_key)}" placeholder="API Key / Bearer" /></td>
-            <td><label class="chk-inline txt-sm"><input id="cn-en-${i}" type="checkbox" ${c.enabled?'checked':''} /> Enabled</label><br/><select id="cn-md-${i}" style="margin-top:4px; padding:3px 6px; font-size:11.5px"><option value="dry_run" ${c.mode==='dry_run'?'selected':''}>dry_run</option><option value="live" ${c.mode==='live'?'selected':''}>live</option></select></td>
+            <td><label class="chk-inline txt-sm"><input id="cn-en-${i}" type="checkbox" ${c.enabled?'checked':''} /> Enabled</label><br/><select id="cn-md-${i}" style="margin-top:4px; padding:3px 6px; font-size:11.5px"><option value="live" ${c.mode!=='manual_only'?'selected':''}>live</option><option value="manual_only" ${c.mode==='manual_only'?'selected':''}>manual_only</option></select></td>
             <td><div class="action-row"><button class="btn sm primary" onclick="saveConnector('${esc(c.id)}',${i})">Save</button><button class="btn sm" onclick="toggleConnAuthDrawer('${esc(c.id)}',${i})">Auth</button><button class="btn sm" onclick="testConnector('${esc(c.id)}')">Test</button></div></td>
           </tr>
           <tr id="cn-auth-row-${i}" class="hidden"><td colspan="5"><div id="cn-auth-box-${i}" class="auth-box mb-0"></div><div class="flex gap-8 mt-6"><button class="btn sm primary" onclick="saveConnector('${esc(c.id)}',${i})">Save Auth + Connector</button></div></td></tr>`;
@@ -5511,7 +5505,7 @@
       document.getElementById('s-loc-en').checked = !!loc.enabled; document.getElementById('s-loc-base').value = loc.base_url || ''; document.getElementById('s-loc-model').value = loc.model || '';
       if (md && md.endpoints) syncAllSettingsModelDropdowns(md.endpoints);
       document.getElementById('s-fin-usd').value = (d.finops||{}).daily_budget_usd || 5.0; document.getElementById('s-fin-tok').value = (d.finops||{}).daily_token_limit || 500000;
-      document.getElementById('s-pol-phase').value = (d.policy||{}).phase_mode || 'phase2_pilot'; document.getElementById('s-pol-exec').value = (d.policy||{}).response_execution_mode || 'dry_run';
+      document.getElementById('s-pol-phase').value = (d.policy||{}).phase_mode || 'phase2_pilot'; document.getElementById('s-pol-exec').value = (d.policy||{}).response_execution_mode === 'manual_only' ? 'manual_only' : 'live';
       document.getElementById('s-pol-prot').value = ((d.policy||{}).protected_assets || []).join(', '); document.getElementById('s-pol-wh').value = (d.policy||{}).response_webhook_url || '';
       document.getElementById('s-mcp-tok').value = d.mcp_api_token || '';
       document.getElementById('s-ti-vt').value = d.threat_intel.virustotal_api_key || ''; document.getElementById('s-ti-ab').value = d.threat_intel.abuseipdb_api_key || '';
@@ -6101,8 +6095,8 @@
     if (h && document.querySelector(`[data-view="${h}"]`)) go(h, document.querySelector(`[data-view="${h}"]`));
     else loadOverview();
   </script>
-  <div id="toast-stack"></div>
-  <div id="cmdk-backdrop" onclick="if(event.target===this)closeCmdK()">
+  <div id="toast-stack" aria-live="polite"></div>
+  <div id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette" onclick="if(event.target===this)closeCmdK()">
     <div class="cmdk-box">
       <div class="cmdk-head">
         <span class="pill ok">Quick Jump</span>

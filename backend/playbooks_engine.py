@@ -57,7 +57,6 @@ DEFAULT_PLAYBOOKS = [
 DEFAULT_TICKETING = {
     "enabled": False,
     "provider": "jira",
-    "mode": "dry_run",
     "base_url": "",
     "project_key": "SEC",
     "username": "",
@@ -95,20 +94,17 @@ def parse_playbook_yaml(raw_yaml):
 def dispatch_ticket(ticket_cfg, case_data):
     tcfg = ticket_cfg or DEFAULT_TICKETING
     provider = str(tcfg.get("provider") or "jira").lower()
-    mode = str(tcfg.get("mode") or "dry_run").lower()
     base_url = str(tcfg.get("base_url") or "").strip().rstrip("/")
     proj = str(tcfg.get("project_key") or "SEC").strip()
     title = str(case_data.get("title") or "RastroSOC Security Incident")
     summary = str(case_data.get("summary") or title)
 
-    if mode != "live" or not base_url or not tcfg.get("enabled"):
-        fake_id = f"{proj}-{uuid.uuid4().hex[:4].upper()}"
+    if not tcfg.get("enabled") or not base_url:
         return {
-            "ok": True,
-            "mode": "dry_run",
+            "ok": False,
+            "skipped": True,
             "provider": provider,
-            "ticket_id": fake_id,
-            "note": f"[dry_run] Simulated {provider} ticket {fake_id} for {title[:80]}",
+            "note": "External ticketing disabled or base_url not configured",
         }
 
     headers = {"Content-Type": "application/json"}
@@ -175,7 +171,6 @@ def evaluate_and_run_playbooks(
     notify_fn=None,
     actor="soar-engine",
     force_pb_id="",
-    dry_run=False,
 ):
     playbooks = list((cfg or {}).get("playbooks") or DEFAULT_PLAYBOOKS)
     matched = [pb for pb in playbooks if (pb.get("id") == force_pb_id if force_pb_id else _playbook_matches(pb, event))]
@@ -203,17 +198,14 @@ def evaluate_and_run_playbooks(
 
         for act in (pb.get("actions") or []):
             if act == "open_case":
-                if dry_run:
-                    action_results.append({"action": act, "ok": True, "dry_run": True, "case_id": case_obj["case_id"]})
-                else:
-                    try:
-                        upsert_case(ch_insert, case_obj)
-                        action_results.append({"action": act, "ok": True, "case_id": case_obj["case_id"]})
-                    except Exception as e:
-                        action_results.append({"action": act, "ok": False, "error": str(e)[:160]})
+                try:
+                    upsert_case(ch_insert, case_obj)
+                    action_results.append({"action": act, "ok": True, "case_id": case_obj["case_id"]})
+                except Exception as e:
+                    action_results.append({"action": act, "ok": False, "error": str(e)[:160]})
             elif act == "rtr_triage_readonly":
-                if dry_run or not rtr_fn:
-                    action_results.append({"action": act, "ok": True, "dry_run": True, "commands": ["ps", "netstat"]})
+                if not rtr_fn:
+                    action_results.append({"action": act, "ok": False, "skipped": True, "reason": "RTR helper unavailable"})
                 else:
                     try:
                         rtr_out = rtr_fn(ev_agent, ev_ip)
@@ -221,8 +213,8 @@ def evaluate_and_run_playbooks(
                     except Exception as e:
                         action_results.append({"action": act, "ok": False, "error": str(e)[:160]})
             elif act == "notify_channels":
-                if dry_run or not notify_fn:
-                    action_results.append({"action": act, "ok": True, "dry_run": True, "message": ev_title[:120]})
+                if not notify_fn:
+                    action_results.append({"action": act, "ok": False, "skipped": True, "reason": "Notification dispatcher unavailable"})
                 else:
                     try:
                         notify_fn(
@@ -235,42 +227,37 @@ def evaluate_and_run_playbooks(
                         action_results.append({"action": act, "ok": False, "error": str(e)[:160]})
             elif act == "create_ticket":
                 tcfg = (cfg or {}).get("ticketing") or DEFAULT_TICKETING
-                if dry_run:
-                    tcfg = dict(tcfg, mode="dry_run")
                 tres = dispatch_ticket(tcfg, case_obj)
                 action_results.append({"action": act, **tres})
             elif act == "queue_hitl_containment":
                 app_id = "apr-" + uuid.uuid4().hex[:10]
-                if dry_run:
-                    action_results.append({"action": act, "ok": True, "dry_run": True, "approval_id": app_id})
-                else:
-                    now_dt = datetime.now(timezone.utc)
-                    exp_dt = now_dt + timedelta(hours=4)
-                    ch_insert("rastrosoc.approval_queue", [{
-                        "id": app_id,
-                        "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                        "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                        "alert_id": str(event.get("alert_id") or run_id),
-                        "detection_id": pb["id"],
-                        "title": f"[SOAR {pb['id']}] {ev_title[:120]}",
-                        "src_ip": ev_ip,
-                        "dst_ip": "10.100.31.111",
-                        "action_tier": 2,
-                        "action_type": "isolate_host" if ev_agent else "block_ip",
-                        "target": ev_ip if ev_ip not in ("-", "") else ev_agent,
-                        "proposed_params": json.dumps({"playbook": pb["id"], "run_id": run_id}),
-                        "ai_verdict": "True Positive",
-                        "ai_confidence": 92,
-                        "ai_summary": case_obj["summary"],
-                        "cited_evidence": f"playbook={pb['id']} alert={event.get('alert_id', '-')}",
-                        "status": "PENDING",
-                        "decided_by": "",
-                        "decided_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                        "decision_note": "",
-                        "human_verdict": "",
-                        "execution_result": "",
-                    }])
-                    action_results.append({"action": act, "ok": True, "approval_id": app_id, "status": "PENDING"})
+                now_dt = datetime.now(timezone.utc)
+                exp_dt = now_dt + timedelta(hours=4)
+                ch_insert("rastrosoc.approval_queue", [{
+                    "id": app_id,
+                    "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                    "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                    "alert_id": str(event.get("alert_id") or run_id),
+                    "detection_id": pb["id"],
+                    "title": f"[SOAR {pb['id']}] {ev_title[:120]}",
+                    "src_ip": ev_ip,
+                    "dst_ip": "10.100.31.111",
+                    "action_tier": 2,
+                    "action_type": "isolate_host" if ev_agent else "block_ip",
+                    "target": ev_ip if ev_ip not in ("-", "") else ev_agent,
+                    "proposed_params": json.dumps({"playbook": pb["id"], "run_id": run_id}),
+                    "ai_verdict": "True Positive",
+                    "ai_confidence": 92,
+                    "ai_summary": case_obj["summary"],
+                    "cited_evidence": f"playbook={pb['id']} alert={event.get('alert_id', '-')}",
+                    "status": "PENDING",
+                    "decided_by": "",
+                    "decided_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                    "decision_note": "",
+                    "human_verdict": "",
+                    "execution_result": "",
+                }])
+                action_results.append({"action": act, "ok": True, "approval_id": app_id, "status": "PENDING"})
 
         dur_ms = int((time.time() - t0) * 1000)
         run_row = {
@@ -280,7 +267,7 @@ def evaluate_and_run_playbooks(
             "playbook_name": pb["name"],
             "trigger_source": ev_src,
             "trigger_ref": str(event.get("alert_id") or "-"),
-            "status": "dry_run" if dry_run else "completed",
+            "status": "completed",
             "actions_executed": len(action_results),
             "results_json": json.dumps(action_results, ensure_ascii=False),
             "duration_ms": dur_ms,
@@ -292,7 +279,7 @@ def evaluate_and_run_playbooks(
             append_audit(
                 "soar_playbook", str(actor), "playbooks_engine",
                 f"run:{pb['id']}", target=run_row["trigger_ref"],
-                policy_decision="DRY_RUN" if dry_run else "ALLOW",
+                policy_decision="ALLOW",
                 details={"run_id": run_id, "actions": len(action_results)},
             )
         runs.append(run_row)

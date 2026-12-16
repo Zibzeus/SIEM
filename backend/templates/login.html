@@ -3,12 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
   <title>RastroSOC — Sign In</title>
   <link rel="icon" href="/rastro-assets/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
+    :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -78,6 +80,7 @@
       transition: border-color 0.12s;
     }
     input:focus { border-color: #0D9488; }
+    :focus-visible { outline: 2px solid #14B8A6; outline-offset: 2px; }
     button {
       width: 100%;
       padding: 9px 12px;
@@ -140,7 +143,7 @@
     </form>
     <div class="foot">
       <span>SIEM · EDR · Exposure · CWPP · PQC</span>
-      <span>26 MCP</span>
+      <span>29 MCP</span>
     </div>
   </div>
 

@@ -25,7 +25,7 @@ sequenceDiagram
     PG->>Q: Simpan item PENDING + batas TTL
     Q->>TG: Kirim kartu Approve / Reject ke Telegram & UI
     HM->>Q: Approve + Human Verdict (True/False Positive)
-    Q->>CN: Eksekusi aksi (respects dry_run / live mode)
+    Q->>CN: Eksekusi aksi (live / manual_only policy)
     Q->>AL: Catat keputusan + Shadow Eval Scorecard
   end
 ```

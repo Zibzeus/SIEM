@@ -503,7 +503,8 @@ def _build_incident(rule, entity_label, window_events):
         + (10 if len(sources) > 1 else 0),
     )
 
-    sig = f"{rule['id']}|{entity_label}|{first_ev['ts']}|{len(window_events)}"
+    rid = str(rule.get("id") or "custom-rule")
+    sig = f"{rid}|{entity_label}|{first_ev['ts']}|{len(window_events)}"
     inc_id = "inc-" + hashlib.sha1(sig.encode()).hexdigest()[:14]
 
     tactic_labels = [f"{tid} ({TACTIC_NAME_MAP.get(tid, tid)})" for tid in tactics]
@@ -522,8 +523,8 @@ def _build_incident(rule, entity_label, window_events):
 
     return {
         "incident_id": inc_id,
-        "rule_id": rule["id"],
-        "rule_name": rule["name"],
+        "rule_id": str(rule.get("id") or "custom-rule"),
+        "rule_name": rule.get("name") or "Custom Rule",
         "severity": rule.get("severity") or ("critical" if risk_score >= 80 else "high"),
         "entity_ip": entity_label,
         "entity_host": ", ".join(hosts[:3]) or entity_label,
@@ -621,7 +622,7 @@ def _evaluate_rule(rule, events):
             if matched:
                 ips = sorted({e["entity_ip"] for e in win if e["entity_ip"] != "unknown"})
                 entity_label = " <-> ".join(ips[:3]) if grp_key.startswith("subnet:") and ips else grp_key
-                span_key = (rule["id"], entity_label, win[0]["ts"], win[-1]["ts"])
+                span_key = (str(rule.get("id") or "custom-rule"), entity_label, win[0]["ts"], win[-1]["ts"])
                 if span_key not in seen_spans:
                     seen_spans.add(span_key)
                     incidents.append(_build_incident(rule, entity_label, win))
@@ -686,7 +687,7 @@ def run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True):
         ch_insert("rastrosoc.correlated_incidents", db_rows)
 
     return {
-        "range": tr,
+        "range": time_range,
         "scanned_events": len(events),
         "rules_evaluated": len(active_rules),
         "incidents_found": len(all_incidents),

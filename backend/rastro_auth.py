@@ -189,9 +189,8 @@ def ensure_auth_db(cfg=None, default_admin_pass=""):
             u = str(uname or "").strip()
             if not u or u == "admin" or u.lower() in SYSTEM_SKIP_USERS:
                 continue
-            if u in ("analyst", "exec") and len(rbac) <= 4:
-                # Default template placeholders only migrated if no password needed; keep clean
-                pass
+            if u in ("analyst", "exec"):
+                continue
             exists = conn.execute("SELECT username FROM users WHERE username = ?", (u,)).fetchone()
             if not exists:
                 role = str((rec or {}).get("role") or "tier1_analyst")

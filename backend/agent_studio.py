@@ -194,7 +194,7 @@ INDUSTRY_PRESETS = {
         "policy": {
             "phase_mode": "phase2_pilot",
             "safe_stop": False,
-            "response_execution_mode": "dry_run",
+            "response_execution_mode": "live",
             "max_containment_per_hour": 2,
             "tier2_approval_ttl_minutes": 15,
             "auto_approve_tier1": False,
@@ -220,7 +220,7 @@ INDUSTRY_PRESETS = {
         "policy": {
             "phase_mode": "phase2_pilot",
             "safe_stop": False,
-            "response_execution_mode": "dry_run",
+            "response_execution_mode": "live",
             "max_containment_per_hour": 3,
             "tier2_approval_ttl_minutes": 30,
             "auto_approve_tier1": False,
@@ -245,7 +245,7 @@ INDUSTRY_PRESETS = {
         "policy": {
             "phase_mode": "phase2_pilot",
             "safe_stop": False,
-            "response_execution_mode": "dry_run",
+            "response_execution_mode": "live",
             "max_containment_per_hour": 3,
             "tier2_approval_ttl_minutes": 30,
             "auto_approve_tier1": False,
@@ -270,7 +270,7 @@ INDUSTRY_PRESETS = {
         "policy": {
             "phase_mode": "phase3_production",
             "safe_stop": False,
-            "response_execution_mode": "dry_run",
+            "response_execution_mode": "live",
             "max_containment_per_hour": 5,
             "tier2_approval_ttl_minutes": 30,
             "auto_approve_tier1": True,
@@ -312,7 +312,7 @@ def resolve_tenant_governance(tenant_id, cfg):
     policy = {
         "phase_mode": ov_pol.get("phase_mode") or g_pol.get("phase_mode", "phase2_pilot"),
         "safe_stop": bool(ov_pol["safe_stop"]) if "safe_stop" in ov_pol else bool(g_pol.get("safe_stop", False)),
-        "response_execution_mode": ov_pol.get("response_execution_mode") or g_pol.get("response_execution_mode", "dry_run"),
+        "response_execution_mode": ov_pol.get("response_execution_mode") or g_pol.get("response_execution_mode", "live"),
         "protected_assets": eff_prot,
         "max_containment_per_hour": int(ov_pol.get("max_containment_per_hour") or g_pol.get("max_containment_per_hour") or 3),
         "tier2_approval_ttl_minutes": int(ov_pol.get("tier2_approval_ttl_minutes") or g_pol.get("tier2_approval_ttl_minutes") or 30),
@@ -647,11 +647,12 @@ def run_tiered_orchestration(
         ip_hits = _re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", prompt)
     except Exception:
         pass
-    target_ip = ip_hits[0] if ip_hits else "10.100.31.110"
+    target_ip = ip_hits[0] if ip_hits else ""
     policy_decisions = []
-    for act, tier in [("open_case", 1), ("block_ip", 2), ("isolate_host", 2)]:
-        dec, rsn = evaluate_policy_fn(act, tier, target_ip, cfg, tenant_id=tenant_id, agent_tier=mgr_agent.get("agent_tier", "MANAGER"), actor_role="containment_approver")
-        policy_decisions.append({"action": act, "tier": tier, "target": target_ip, "decision": dec, "reason": rsn})
+    if target_ip:
+        for act, tier in [("open_case", 1), ("block_ip", 2), ("isolate_host", 2)]:
+            dec, rsn = evaluate_policy_fn(act, tier, target_ip, cfg, tenant_id=tenant_id, agent_tier=mgr_agent.get("agent_tier", "MANAGER"), actor_role="containment_approver")
+            policy_decisions.append({"action": act, "tier": tier, "target": target_ip, "decision": dec, "reason": rsn})
 
     return {
         "ok": True,

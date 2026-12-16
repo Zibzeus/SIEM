@@ -728,7 +728,7 @@ def _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append
             ar_cmd = "!route-null" if verb == "route-null" else "!firewall-drop"
             ar_args = ["delete" if verb == "unblockip" else "add", "-", target_ip]
         if sensor.get("is_core"):
-            return 0, "local-policy", f"Core Sensor #{aid}: simulated {ar_cmd} {ar_args} (self-block safeguarded).", ""
+            return 126, "policy-gate", "", f"BLOCKED_BY_SELF_PROTECTION: Core Sensor #{aid} cannot execute {ar_cmd} {ar_args} on itself."
         res = _controller_put_ar(cfg, aid, ar_cmd, arguments=ar_args, alert_data={"srcip": target_ip})
         return 0, "active-response", f"Dispatched {ar_cmd} for {target_ip} on sensor #{aid}: {res.get('message','OK')}", ""
 

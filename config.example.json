@@ -74,7 +74,7 @@
   "policy": {
     "phase_mode": "phase2_pilot",
     "safe_stop": false,
-    "response_execution_mode": "dry_run",
+    "response_execution_mode": "live",
     "auto_approve_tier1_in_phase3": false,
     "tier2_approval_ttl_minutes": 30,
     "max_containment_per_hour": 3,

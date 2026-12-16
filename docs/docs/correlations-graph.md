@@ -17,14 +17,14 @@ flowchart LR
 
 ---
 
-## Alur Detection-as-Code: Sigma YAML Dry-Run
+## Alur Detection-as-Code: Sigma YAML Backtest
 
 Sebelum mengaktifkan rule korelasi baru, uji rule Sigma YAML terhadap histori ClickHouse 30 hari terakhir agar tim Detection Engineering dapat menilai potensi *false positive* (*Noise Rating*).
 
 ```mermaid
 flowchart LR
   YML["Paste / Sample Sigma YAML"] --> PARSE["POST /sigma/parse\nKonversi Logsource & Tags"]
-  PARSE --> DRY["POST /correlations/dry-run\nUji ke ClickHouse 30 Hari"]
+  PARSE --> DRY["POST /correlations/backtest\nUji ke ClickHouse 30 Hari"]
   DRY --> SCORE{"Noise Rating"}
   SCORE -->|"LOW / MEDIUM"| ACT["POST /correlations/rules\nAktifkan ke Engine"]
   SCORE -->|"HIGH"| TUNE["Perketat Filter Keywords"] --> YML

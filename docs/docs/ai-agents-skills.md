@@ -8,8 +8,8 @@ Rastro menggabungkan **AI Copilot**, **Custom Agent Studio**, dan **SKILL.md SOP
 
 ```mermaid
 flowchart LR
-  P1["Phase 1: Analyst Assist\nRead-Only MCP (19 Tools)\nDesktop Claude / Gemini / Codex"] -->|"Validasi Akurasi"| P2["Phase 2: Agentic Pilot\nAuto-Triage + Dedup Cache\nWajib Persetujuan Manusia (HITL)"]
-  P2 -->|"Evaluasi Shadow Scorecard"| P3["Phase 3: Production SOC\nAuto Tier-1 + Dual-Approve Tier-2\nContinuous Adversarial Validation"]
+  P1["Phase 1: Analyst Assist\nRead-Only MCP (29 Tools)\nDesktop Claude / Gemini / Codex"] -->|"Validasi Akurasi"| P2["Phase 2: Agentic Pilot\nAuto-Triage + Dedup Cache\nWajib Persetujuan Manusia (HITL)"]
+  P2 -->|"Evaluasi Shadow Scorecard"| P3["Phase 3: Production SOC\nAuto Tier-1 + Dual-Approve Tier-2\nLive Containment Connectors"]
 ```
 
 ---

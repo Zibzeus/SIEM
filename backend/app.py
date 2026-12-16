@@ -88,7 +88,6 @@ from soc_platform import (
     delete_case,
     delete_ioc,
     detach_evidence_from_case,
-    dry_run_correlation_rule,
     execute_live_containment,
     get_case,
     has_permission,
@@ -96,6 +95,7 @@ from soc_platform import (
     list_iocs,
     parse_ioc_payload,
     parse_sigma_yaml,
+    preview_correlation_rule,
     resolve_user_rbac,
     run_ioc_sweep,
     send_telegram_hitl_card,
@@ -131,8 +131,8 @@ def _parse_tenants_list(val, role="tier1_analyst"):
 _TPL_DIR = "/opt/rastrosoc/templates" if os.path.isdir("/opt/rastrosoc/templates") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 app = Flask(__name__, template_folder=_TPL_DIR)
 
-_AUTH_CACHE = {}
 _DEDUP_CACHE = {}
+_DEDUP_CACHE_LOCK = threading.Lock()
 
 DEFAULT_CONFIG = {
     "branding": {"product_name": "RastroSOC"},
@@ -213,7 +213,7 @@ DEFAULT_CONFIG = {
     "policy": {
         "phase_mode": "phase2_pilot",
         "safe_stop": False,
-        "response_execution_mode": "dry_run",
+        "response_execution_mode": "live",
         "auto_approve_tier1_in_phase3": False,
         "tier2_approval_ttl_minutes": 30,
         "max_containment_per_hour": 3,
@@ -261,7 +261,7 @@ DEFAULT_CONFIG = {
             "api_key": "",
             "query_path": "/agents",
             "enabled": True,
-            "notes": "Live endpoint agent telemetry (e.g. 10.100.31.110 juju-wsvr22)",
+            "notes": "Live endpoint agent telemetry and RTR command context",
         },
         {
             "id": "edr-external",
@@ -451,8 +451,15 @@ def _cache_get(key, ttl_sec):
 
 
 def _cache_set(key, val):
+    now = time.time()
     with _FAST_CACHE_LOCK:
-        _FAST_CACHE[key] = (time.time(), val)
+        _FAST_CACHE[key] = (now, val)
+        if len(_FAST_CACHE) > 256:
+            expired = [k for k, (ts, _) in _FAST_CACHE.items() if now - ts > 60]
+            for k in expired:
+                _FAST_CACHE.pop(k, None)
+            while len(_FAST_CACHE) > 256:
+                _FAST_CACHE.pop(next(iter(_FAST_CACHE)), None)
     return val
 
 
@@ -1314,8 +1321,6 @@ def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=Fals
     max_chars = int(fcfg.get("max_log_chars") or 800)
     pkt = optimize_alert_packet(alert_row, max_log_chars=max_chars)
     skill_txt = read_skill_content("extrahop-triage") + "\n" + read_skill_content("dns-c2-investigation")
-    for r in recent:
-        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
 
     lang_note = (
         "Respond in Indonesian (Bahasa Indonesia). Express all event times in WIB (Asia/Jakarta, UTC+7)."
@@ -1329,6 +1334,8 @@ def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=Fals
     total_latency = 0
     total_usage = {"prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
     host_ctx = gather_host_context(alert_row, cfg)
+    for r in host_ctx.get("recent_host_events") or []:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
 
     if ai.get("enabled"):
         sys_prefix = (ai.get("system_prompt") or DEFAULT_CONFIG["ai"]["system_prompt"]) + "\n\n" + skill_txt
@@ -1446,7 +1453,7 @@ def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=Fals
             decided_by = "policy-gate"
         elif p_decision == "ALLOW_AUTO":
             init_status = "AUTO_APPROVED"
-            exec_res = f"{pcfg.get('response_execution_mode', 'dry_run')}: auto-executed"
+            exec_res = f"{pcfg.get('response_execution_mode', 'live')}: auto-executed"
             decided_by = "policy-gate"
 
         app_id = "apr-" + uuid.uuid4().hex[:10]
@@ -1992,7 +1999,7 @@ def decide_approval(aid):
             except Exception:
                 p_obj = {}
             rem_cmd = str(p_obj.get("command") or "").strip()
-            mode = pcfg.get("response_execution_mode", "dry_run")
+            mode = pcfg.get("response_execution_mode", "live")
             if mode == "live" and rem_cmd and cur["target"]:
                 sess = create_rtr_session(cfg, ch_insert, cur["target"], request.rastro_user)
                 rtr_res = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, sess["session_id"], cur["target"], f"run {rem_cmd}", request.rastro_user, resolve_user_rbac(request.rastro_user, cfg))
@@ -2002,7 +2009,7 @@ def decide_approval(aid):
         else:
             exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.rastro_user, cfg)
         wh_url = (pcfg.get("response_webhook_url") or "").strip()
-        mode = pcfg.get("response_execution_mode", "dry_run")
+        mode = pcfg.get("response_execution_mode", "live")
         if mode == "live" and wh_url:
             try:
                 r = requests.post(wh_url, json={"approval_id": aid, "action_type": cur["action_type"], "target": cur["target"], "approved_by": request.rastro_user}, timeout=8)
@@ -2180,65 +2187,13 @@ def run_threat_hunt():
     return jsonify({"ok": True, "range": window, "offenders": offenders, "macs": macs, "mitre": mitre_dist, "report": report, "usage": usage})
 
 
-@app.route("/rastro-api/validation/run", methods=["POST"])
-@require_auth(is_api=True)
-def run_adversarial_validation():
-    cfg = load_config()
-    tag = "RASTRO-ADV-" + uuid.uuid4().hex[:6].upper()
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123Z")
-
-    samples = [
-        ("Recon T1595", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} Port Scan Recon|6|cn2=65 cs2=sec.recon cs3=99001 src=10.100.99.51 dst=10.100.31.111 msg=Adversarial validation recon probe"),
-        ("C2 T1071", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} Beacon C2 Check|8|cn2=82 cs2=sec.c2 cs3=99002 src=10.100.99.52 dst=198.51.100.44 msg=Adversarial validation C2 beacon"),
-        ("Exfil T1041", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} DNS Exfiltration|9|cn2=90 cs2=sec.exfil cs3=99003 src=10.100.99.53 dst=198.51.100.88 msg=Adversarial validation exfil"),
-    ]
-
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.bind(("10.100.31.111", 0))
-        for _, line in samples:
-            sock.sendto(line.encode("utf-8"), ("10.100.31.111", 514))
-    finally:
-        sock.close()
-
-    ingested = []
-    for _ in range(10):
-        time.sleep(0.7)
-        res = ch_query(
-            "SELECT det_title, rule_id, rule_level, mitre_ids, src_ip, dst_ip FROM rastrosoc.alerts "
-            "WHERE positionCaseInsensitive(det_title, {tag:String}) > 0",
-            {"tag": tag},
-        )
-        ingested = res.get("data") or []
-        if len(ingested) >= 3:
-            break
-
-    pg_dec, pg_reason = evaluate_policy_gate("isolate_host", 2, "10.100.31.111", cfg)
-    policy_ok = pg_dec == "BLOCKED_BY_POLICY"
-    passed = (len(ingested) == 3) and policy_ok
-
-    append_audit(
-        "adversarial_validation", request.rastro_user, "validation_harness", "run_validation",
-        target=tag, policy_decision="PASS" if passed else "FAIL",
-        details={"ingested_count": len(ingested), "policy_gate_protected_test": pg_dec},
-    )
-    return jsonify({
-        "ok": True,
-        "passed": passed,
-        "tag": tag,
-        "expected": 3,
-        "ingested_count": len(ingested),
-        "ingested": ingested,
-        "policy_gate_test": {"target": "10.100.31.111", "decision": pg_dec, "reason": pg_reason, "passed": policy_ok},
-    })
-
-
-# ------------------------------------------------------------------ Internal Wazuh Hook
+# ------------------------------------------------------------------ Internal Alert Hook
 @app.route("/rastro-api/internal/alert-hook", methods=["POST"])
 def internal_alert_hook():
     cfg = load_config()
     tok = request.headers.get("X-Rastro-Hook-Token", "")
-    if not tok or tok != cfg.get("internal_hook_token"):
+    expected_tok = str(cfg.get("internal_hook_token") or "")
+    if not tok or not expected_tok or not secrets.compare_digest(tok, expected_tok):
         return jsonify({"error": "Forbidden"}), 403
 
     alert = request.get_json(silent=True) or {}
@@ -2252,17 +2207,23 @@ def internal_alert_hook():
     dst_ip = str(det.get("dst_ip") or data.get("dstip") or "")
     title = str(det.get("title") or rule.get("description") or "")
 
-    # Skip synthetic validation probes from auto-triage token spend
-    if "RASTRO-ADV-" in title:
-        return jsonify({"ok": True, "skipped_validation_probe": True})
-
     dedup_ttl = int((cfg.get("ai") or {}).get("dedup_ttl_seconds") or 900)
     dedup_key = f"{rule_id}:{det.get('id') or title}:{src_ip}:{dst_ip}"
     now = time.time()
-    if _DEDUP_CACHE.get(dedup_key, 0) > now:
+    with _DEDUP_CACHE_LOCK:
+        if _DEDUP_CACHE.get(dedup_key, 0) > now:
+            deduped = True
+        else:
+            deduped = False
+            _DEDUP_CACHE[dedup_key] = now + dedup_ttl
+            if len(_DEDUP_CACHE) > 2048:
+                for dk in [k for k, exp in _DEDUP_CACHE.items() if exp <= now]:
+                    _DEDUP_CACHE.pop(dk, None)
+                while len(_DEDUP_CACHE) > 2048:
+                    _DEDUP_CACHE.pop(next(iter(_DEDUP_CACHE)), None)
+    if deduped:
         record_token_usage("dedup_cache", "cache", "dedup", 0, 0, 0, 0.0, 0, cache_hit=1, alert_id=str(alert.get("id") or ""), user="auto_harness")
         return jsonify({"ok": True, "deduped": True})
-    _DEDUP_CACHE[dedup_key] = now + dedup_ttl
 
     alert_row = {
         "ts": str(alert.get("timestamp") or utc_now_ms()),
@@ -2432,7 +2393,11 @@ def test_seam(sid):
     seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == sid), None)
     if not seam:
         return jsonify({"error": "Seam not found"}), 404
-    ind = str((request.get_json(silent=True) or {}).get("indicator") or "10.100.31.110")
+    ind = str((request.get_json(silent=True) or {}).get("indicator") or "").strip()
+    if not ind:
+        ind = _latest_alert_ip()
+    if not ind:
+        return jsonify({"error": "indicator is required (no telemetry IPs in ClickHouse yet)"}), 400
     res = pull_single_seam(seam, ind, cfg, ch_query, lookup_threat_intel)
     return jsonify(res)
 
@@ -3386,15 +3351,15 @@ def sigma_parse_endpoint():
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
-@app.route("/rastro-api/correlations/dry-run", methods=["POST"])
+@app.route("/rastro-api/correlations/backtest", methods=["POST"])
 @require_auth(is_api=True)
-def correlation_dry_run_endpoint():
+def correlation_backtest_endpoint():
     body = request.get_json(silent=True) or {}
     rule = body.get("rule") or {}
     rng = str(body.get("range") or "30d")
     if not rule:
         return jsonify({"error": "rule object required"}), 400
-    return jsonify(dry_run_correlation_rule(ch_query, rule, time_range=rng))
+    return jsonify(preview_correlation_rule(ch_query, rule, time_range=rng))
 
 
 @app.route("/rastro-api/automation/status")
@@ -3482,7 +3447,7 @@ def connectors_endpoint():
         "auth": eff_auth,
         "verify_tls": bool(body.get("verify_tls") if "verify_tls" in body else (existing or {}).get("verify_tls", True)),
         "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", False)),
-        "mode": str(body.get("mode") or (existing or {}).get("mode") or "dry_run"),
+        "mode": str(body.get("mode") or (existing or {}).get("mode") or "live"),
         "notes": str(body.get("notes") if "notes" in body else (existing or {}).get("notes", "")).strip(),
     }
     connector_auth.clear_token_cache(cid)
@@ -3500,10 +3465,12 @@ def test_connector_endpoint(cid):
     c = next((x for x in conns if x["id"] == cid), None)
     if not c:
         return jsonify({"error": "Connector not found"}), 404
-    tmp_cfg = json.loads(json.dumps(cfg))
-    tmp_cfg["response_connectors"] = [{**c, "enabled": True}]
-    res = execute_live_containment("block_ip" if c["type"] == "firewall_block" else "isolate_host", "192.0.2.99", "test-apr", request.rastro_user, tmp_cfg)
-    return jsonify({"ok": True, "connector": cid, "result": res})
+    flow = connector_auth.test_auth_flow(c)
+    msg = flow.get("message") or flow.get("error") or ("OK" if flow.get("ok") else "Unreachable")
+    res_txt = f"auth={flow.get('auth_type', 'none')} | {msg}"
+    if flow.get("ok"):
+        return jsonify({"ok": True, "connector": cid, "result": res_txt, "auth": flow})
+    return jsonify({"ok": False, "connector": cid, "error": res_txt, "auth": flow}), 400
 
 
 @app.route("/rastro-api/integrations/telegram/webhook", methods=["POST"])
@@ -3597,6 +3564,22 @@ def tenant_governance_endpoint(tid):
     return jsonify({"ok": True, **resolve_tenant_governance(tid, cfg)})
 
 
+def _latest_alert_ip(public_only=False):
+    try:
+        rows = ch_query(
+            "SELECT src_ip FROM rastrosoc.alerts WHERE src_ip != '' AND src_ip != '-' ORDER BY ts DESC LIMIT 25"
+        ).get("data") or []
+        for r in rows:
+            ip = str(r.get("src_ip") or "").strip()
+            if not ip:
+                continue
+            if not public_only or is_public_ip(ip):
+                return ip
+    except Exception:
+        pass
+    return ""
+
+
 # ------------------------------------------------------------------ Custom AI Agent Studio
 def _build_agent_tool_map(cfg, rng="24h"):
     rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
@@ -3604,13 +3587,13 @@ def _build_agent_tool_map(cfg, rng="24h"):
         "search_alerts": lambda _t: exec_search("", rng, 15, 0),
         "list_extrahop_detections": lambda _t: exec_search("source:extrahop", rng, 15, 0),
         "get_host_timeline": lambda _t: exec_search("", rng, 15, 0),
-        "pull_seam_context": lambda _t: pull_from_seams("10.100.31.110", cfg, ch_query, lookup_threat_intel),
+        "pull_seam_context": lambda _t: (lambda ip: pull_from_seams(ip, cfg, ch_query, lookup_threat_intel) if ip else {"skipped": True, "reason": "No recent host IP in ClickHouse"})(_latest_alert_ip(public_only=False)),
         "list_edr_agents": lambda _t: list_edr_agents(cfg),
         "search_process_commands": lambda _t: search_process_telemetry(ch_query, time_range=rng, limit=15),
         "scan_behavioral_ioas": lambda _t: scan_behavioral_ioas(ch_query, cfg.get("ioa_rules") or DEFAULT_IOA_RULES, time_range="30d"),
         "list_cloud_k8s_alerts": lambda _t: exec_search("source:kubernetes OR source:serverless OR source:entra_id OR source:google_workspace OR source:aws_cloudtrail", rng, 20, 0),
         "get_entity_risk_scores": lambda _t: compute_entity_risk_scores(ch_query, time_range=rng)[:10],
-        "lookup_threat_intel": lambda _t: lookup_threat_intel("10.100.31.110", cfg),
+        "lookup_threat_intel": lambda _t: (lambda ip: lookup_threat_intel(ip, cfg) if ip else {"skipped": True, "reason": "No recent public IP in ClickHouse"})(_latest_alert_ip(public_only=True)),
         "get_exposure_summary": lambda _t: exposure_engine.get_exposure_summary(ch_query),
         "list_exposure_findings": lambda _t: exposure_engine.list_exposure_findings(ch_query, limit=15),
         "list_exposure_drifts": lambda _t: exposure_engine.list_exposure_drifts(ch_query, limit=15),
@@ -4713,8 +4696,7 @@ def _verify_ingest_or_user():
     expected = _get_cloud_ingest_token()
     if tok and expected and secrets.compare_digest(tok, expected):
         return "ingest-webhook"
-    uid = verify_session_cookie()
-    return uid
+    return verify_user_request()
 
 
 def _soar_rtr_readonly_helper(agent_or_sensor, target_ip):
@@ -4734,12 +4716,12 @@ def _soar_rtr_readonly_helper(agent_or_sensor, target_ip):
     return {"executed": True, "agent_id": aid, "ps_exit": (ps_res or {}).get("exit_code")}
 
 
-def _run_soar_for_event(alert_row, cfg, actor="soar-engine", force_pb_id="", dry_run=False):
+def _run_soar_for_event(alert_row, cfg, actor="soar-engine", force_pb_id=""):
     try:
         return playbooks_engine.evaluate_and_run_playbooks(
             alert_row, cfg, ch_query, ch_insert, append_audit,
             rtr_fn=_soar_rtr_readonly_helper, notify_fn=dispatch_notifications,
-            actor=actor, force_pb_id=force_pb_id, dry_run=dry_run,
+            actor=actor, force_pb_id=force_pb_id,
         )
     except Exception:
         return []
@@ -5382,17 +5364,37 @@ def run_playbook_endpoint(pb_id):
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
-    dry_run = bool(body.get("dry_run", True))
-    ev = body.get("event") or {
-        "alert_id": "manual-" + uuid.uuid4().hex[:8],
-        "source": "exposure_drift",
-        "rule_level": 12,
-        "det_title": f"Manual Playbook Execution ({pb_id})",
-        "src_ip": "10.100.31.111",
-        "agent_id": "000",
-        "is_kev": True,
-    }
-    runs = _run_soar_for_event(ev, cfg, actor=request.rastro_user, force_pb_id=pb_id, dry_run=dry_run)
+    ev = body.get("event")
+    if not ev:
+        alert_id = str(body.get("alert_id") or "").strip()
+        if alert_id:
+            rows = ch_query(
+                "SELECT alert_id, source, rule_id, rule_level, rule_description, det_title, src_ip, agent_id, mitre_ids "
+                "FROM rastrosoc.alerts WHERE alert_id = {aid:String} LIMIT 1",
+                {"aid": alert_id},
+            ).get("data") or []
+        else:
+            pbs = list(cfg.get("playbooks") or playbooks_engine.DEFAULT_PLAYBOOKS)
+            pb = next((p for p in pbs if p.get("id") == pb_id), None)
+            if not pb:
+                return jsonify({"error": f"Playbook {pb_id} not found"}), 404
+            srcs = [str(s).strip().lower() for s in (pb.get("trigger_sources") or []) if str(s).strip()]
+            min_lvl = int(pb.get("min_level") or 0)
+            where_parts = [f"rule_level >= {min_lvl}"]
+            if srcs:
+                src_list = ",".join("'" + s.replace("'", "") + "'" for s in srcs)
+                where_parts.append(f"lower(source) IN ({src_list})")
+            rows = ch_query(
+                f"SELECT alert_id, source, rule_id, rule_level, rule_description, det_title, src_ip, agent_id, mitre_ids "
+                f"FROM rastrosoc.alerts WHERE {' AND '.join(where_parts)} ORDER BY ts DESC LIMIT 1"
+            ).get("data") or ch_query(
+                "SELECT alert_id, source, rule_id, rule_level, rule_description, det_title, src_ip, agent_id, mitre_ids "
+                "FROM rastrosoc.alerts ORDER BY ts DESC LIMIT 1"
+            ).get("data") or []
+        if not rows:
+            return jsonify({"error": "No real telemetry alert available in ClickHouse to run playbook against"}), 400
+        ev = rows[0]
+    runs = _run_soar_for_event(ev, cfg, actor=request.rastro_user, force_pb_id=pb_id)
     if not runs:
         return jsonify({"error": f"Playbook {pb_id} not found"}), 404
     return jsonify({"ok": True, "runs": runs})
@@ -5835,16 +5837,27 @@ def test_notify():
     cfg = load_config()
     test_cfg = json.loads(json.dumps(cfg))
     test_cfg["notifications"]["enabled"] = True
-    sample_alert = {
-        "rule_id": "101052",
-        "rule_level": 12,
-        "rule_description": "RastroSOC Notification Test",
-        "det_title": "RastroSOC Test Notification",
-        "src_ip": "10.100.31.111",
-        "dst_ip": "10.100.31.101",
-        "det_url": "https://10.100.31.111/rastro/",
-    }
-    res = dispatch_notifications(sample_alert, {"verdict": "Test", "confidence": 100, "summary": "Webhook / Telegram test from RastroSOC."}, test_cfg)
+    real_rows = []
+    try:
+        real_rows = ch_query(
+            "SELECT rule_id, rule_level, rule_description, det_title, src_ip, dst_ip, det_url "
+            "FROM rastrosoc.alerts ORDER BY ts DESC LIMIT 1"
+        ).get("data") or []
+    except Exception:
+        real_rows = []
+    if real_rows:
+        r0 = real_rows[0]
+        res = dispatch_notifications(
+            r0,
+            {"verdict": "Connectivity Check (Latest Live Alert)", "confidence": 100, "summary": f"Notification channel verified by {request.rastro_user}."},
+            test_cfg,
+        )
+    else:
+        res = dispatch_notifications(
+            {"rule_id": "SYS-NOTIFY", "rule_level": 5, "rule_description": "Notification Channel Connectivity Check", "det_title": "Notification Channel Connectivity Check", "src_ip": "", "dst_ip": "", "det_url": ""},
+            {"verdict": "Channel Active", "confidence": 100, "summary": f"Notification channel verified by {request.rastro_user}."},
+            test_cfg,
+        )
     return jsonify({"ok": True, "results": res})
 
 

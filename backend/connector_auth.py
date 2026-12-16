@@ -17,9 +17,22 @@ import time
 import urllib.parse
 
 import requests
+from requests.adapters import HTTPAdapter
 
+_HTTP_LOCAL = threading.local()
 _TOKEN_CACHE = {}
 _TOKEN_LOCK = threading.Lock()
+
+
+def _get_http_session():
+    sess = getattr(_HTTP_LOCAL, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+        sess.mount("http://", adapter)
+        sess.mount("https://", adapter)
+        _HTTP_LOCAL.session = sess
+    return sess
 
 AUTH_SECRET_FIELDS = ("token", "api_key", "client_secret", "refresh_token", "password")
 
@@ -277,7 +290,7 @@ def _acquire_oauth2_token(connector_cfg, auth_cfg, timeout=10, force_refresh=Fal
         form["refresh_token"] = rt
 
     verify_tls = bool(auth_cfg.get("verify_tls", connector_cfg.get("verify_tls", True)))
-    r = requests.post(
+    r = _get_http_session().post(
         token_url,
         data=form,
         headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
@@ -360,7 +373,7 @@ def _acquire_session_rotating_token(connector_cfg, auth_cfg, timeout=10, force_r
                 body_obj["api_key"] = api_key
             req_kw["json"] = body_obj
 
-    r = requests.request(method, login_url, **req_kw)
+    r = _get_http_session().request(method, login_url, **req_kw)
     if r.status_code >= 400:
         raise RuntimeError(f"Session token login failed HTTP {r.status_code}: {r.text[:240]}")
 
@@ -493,7 +506,7 @@ def authenticated_request(
             kwargs["json"] = json_body
         if data is not None:
             kwargs["data"] = data
-        resp = requests.request(str(method or "GET").upper(), url, **kwargs)
+        resp = _get_http_session().request(str(method or "GET").upper(), url, **kwargs)
         return resp, meta
 
     resp, meta = _run_once(force_refresh=False)

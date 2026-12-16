@@ -100,10 +100,10 @@ def collect_live_posture_signals(ch_query, mitre_data, audit_info, cfg, user_lis
     pqc_stats = _safe_one(
         ch_query,
         "SELECT count() AS total, "
-        "countIf(quantum_grade='PQC_READY') AS ready_cnt, "
-        "countIf(quantum_grade='HYBRID') AS hybrid_cnt, "
-        "countIf(quantum_grade='QUANTUM_VULNERABLE') AS qvuln_cnt, "
-        "countIf(quantum_grade='WEAK_DEPRECATED') AS weak_cnt, "
+        "countIf(quantum_grade IN ('Hybrid-PQC Ready', 'PQC_READY')) AS ready_cnt, "
+        "countIf(quantum_grade IN ('Crypto-Agile', 'HYBRID')) AS hybrid_cnt, "
+        "countIf(quantum_grade IN ('HNDL High Risk', 'QUANTUM_VULNERABLE')) AS qvuln_cnt, "
+        "countIf(quantum_grade IN ('Deprecated / Critical', 'WEAK_DEPRECATED')) AS weak_cnt, "
         "avg(readiness_score) AS avg_score "
         "FROM rastrosoc.exposure_pqc_audit FINAL",
     )
@@ -494,11 +494,11 @@ def evaluate_compliance_matrix(ch_query, mitre_data, audit_info, cfg, tenant_pro
               "Run PQC & Quantum Audit (CBOM) across gateways and host endpoints.", "exposure_pqc_audit"),
         _ctrl("NIST PQC / CNSA 2.0", "FIPS-203-HYBRID", "Key Exchange", "ML-KEM (Kyber) Post-Quantum Hybrid Key Agreement",
               st_pqc_hybrid,
-              f"PQC_READY={s['pqc_ready']}, HYBRID={s['pqc_hybrid']}, QUANTUM_VULNERABLE={s['pqc_qvuln']}",
+              f"Hybrid-PQC Ready={s['pqc_ready']}, Crypto-Agile={s['pqc_hybrid']}, HNDL High Risk={s['pqc_qvuln']}",
               "Enable X25519MLKEM768 (FIPS 203) in OpenSSL 3.5 / Nginx / OpenSSH 9.0+ gateways.", "exposure_pqc_audit"),
         _ctrl("NIST PQC / CNSA 2.0", "CNSA-2.0-NO-WEAK", "Legacy Elimination", "Zero Weak / Deprecated Algorithms (TLS<1.2, RC4, SHA1)",
               st_pqc_weak,
-              f"{s['pqc_weak']} WEAK_DEPRECATED endpoint findings out of {s['pqc_total']} audited",
+              f"{s['pqc_weak']} Deprecated / Critical endpoint findings out of {s['pqc_total']} audited",
               "Immediately disable TLS 1.0/1.1, SHA-1, 3DES, RC4, or RSA<2048 services.", "exposure_pqc_audit"),
         _ctrl("NIST PQC / CNSA 2.0", "NIST-IR-8547", "HNDL Mitigation", "Harvest-Now-Decrypt-Later (HNDL) Exposure Reduction",
               "PASS" if (s["pqc_total"] > 0 and s["pqc_weak"] == 0 and (s["pqc_ready"] + s["pqc_hybrid"]) > 0) else ("WARN" if s["pqc_total"] > 0 else "GAP"),
@@ -516,7 +516,7 @@ def evaluate_compliance_matrix(ch_query, mitre_data, audit_info, cfg, tenant_pro
         "hitl_enforced": ("PASS" if not pol["auto_approve_tier1"] else "WARN", f"HITL enforced; Protected assets={len(pol['protected_assets'])}", "Disable auto-approve Tier 1"),
         "mtta_under_sla": ("PASS" if pol["sla_critical_minutes"] <= 60 else "WARN", f"Target Critical SLA={pol['sla_critical_minutes']}m", "Lower SLA critical threshold"),
         "kev_zero": (st_kev, f"{s['kev_open']} open CISA KEV findings across {s['exposure_scans']} scans", "Patch open CISA KEV vulnerabilities"),
-        "pqc_no_weak": (st_pqc_weak, f"{s['pqc_weak']} WEAK_DEPRECATED cipher findings across {s['pqc_total']} endpoints", "Disable weak/deprecated ciphers"),
+        "pqc_no_weak": (st_pqc_weak, f"{s['pqc_weak']} Deprecated / Critical cipher findings across {s['pqc_total']} endpoints", "Disable weak/deprecated ciphers"),
         "mfa_enforced": (st_mfa, f"{s['users_2fa']}/{s['users_total']} users with TOTP 2FA", "Enroll all users in TOTP 2FA"),
         "exposure_scanned": ("PASS" if s["exposure_scans"] > 0 else "WARN", f"{s['exposure_scans']} exposure scans across {s['exposure_assets']} assets", "Run Exposure scan"),
         "manual_pass": ("PASS", "Attested PASS by company governance administrator", ""),

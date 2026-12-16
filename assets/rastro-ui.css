@@ -1,5 +1,6 @@
 /* RastroSOC Design System — Synthesizing Palantir Blueprint, Elastic EUI, IBM Carbon, Grafana & Linear */
 :root {
+  color-scheme: dark;
   --bg: #09090B;
   --sidebar: #0D0D10;
   --topbar: #0D0D10;
@@ -50,6 +51,8 @@ body {
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #4A4A55; }
+* { scrollbar-color: var(--border-strong) var(--bg); scrollbar-width: thin; }
+:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
 /* Monospace & Tabular Contract */
 .mono, code, pre, .kbd {

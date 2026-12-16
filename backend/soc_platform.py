@@ -35,8 +35,6 @@ DEFAULT_TENANTS = [
 
 DEFAULT_RBAC = {
     "admin": {"role": "containment_approver", "tenants": ["*"]},
-    "analyst": {"role": "tier1_analyst", "tenants": ["rastro-hq"]},
-    "exec": {"role": "executive_readonly", "tenants": ["rastro-hq"]},
 }
 
 ROLE_PERMISSIONS = {
@@ -973,11 +971,11 @@ def parse_sigma_yaml(yaml_text):
     return {"ok": True, "rule": rule, "extracted_keywords": keywords[:8]}
 
 
-def dry_run_correlation_rule(ch_query, rule_dict, time_range="30d"):
+def preview_correlation_rule(ch_query, rule_dict, time_range="30d"):
     res = run_retrospection(ch_query, lambda *_a, **_kw: None, [rule_dict], time_range=time_range, save=False)
     cnt = int(res.get("incidents_found") or 0)
     noise = "HIGH (Likely noisy — tighten filters)" if cnt > 25 else ("MEDIUM (Moderate volume)" if cnt > 5 else "LOW (High signal precision)")
-    return {**res, "dry_run": True, "noise_rating": noise}
+    return {**res, "preview": True, "noise_rating": noise}
 
 
 # ------------------------------------------------------------------ #5 Sensor Heartbeat & Silence Watchdog
@@ -1044,18 +1042,20 @@ def check_sensor_heartbeats(ch_query, ch_insert, silence_threshold_minutes=30):
 
 # ------------------------------------------------------------------ #6 Live Containment Connectors & Telegram HITL
 DEFAULT_CONNECTORS = [
-    {"id": "fortigate-api", "name": "FortiGate Firewall REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Block malicious IP via FortiOS REST API"},
-    {"id": "paloalto-api", "name": "Palo Alto NGFW XML/REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Dynamic Address Group containment"},
-    {"id": "mikrotik-rest", "name": "MikroTik RouterOS v7 REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Add IP to /ip/firewall/address-list"},
-    {"id": "endpoint-active-response", "name": "Rastro Endpoint Active Response", "type": "isolate_host", "base_url": "https://127.0.0.1:55000", "api_key": "", "enabled": True, "mode": "dry_run", "notes": "Host containment via endpoint management API"},
-    {"id": "generic-webhook", "name": "Generic SOAR / ITSM Webhook", "type": "webhook", "base_url": "", "api_key": "", "enabled": True, "mode": "dry_run", "notes": "Forward approved actions to Jira / TheHive / webhook"},
+    {"id": "fortigate-api", "name": "FortiGate Firewall REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "live", "notes": "Block malicious IP via FortiOS REST API"},
+    {"id": "paloalto-api", "name": "Palo Alto NGFW XML/REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "live", "notes": "Dynamic Address Group containment"},
+    {"id": "mikrotik-rest", "name": "MikroTik RouterOS v7 REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "live", "notes": "Add IP to /ip/firewall/address-list"},
+    {"id": "endpoint-active-response", "name": "Rastro Endpoint Active Response", "type": "isolate_host", "base_url": "https://127.0.0.1:55000", "api_key": "", "enabled": True, "mode": "live", "notes": "Host containment via endpoint management API"},
+    {"id": "generic-webhook", "name": "Generic SOAR / ITSM Webhook", "type": "webhook", "base_url": "", "api_key": "", "enabled": False, "mode": "live", "notes": "Forward approved actions to Jira / TheHive / webhook"},
 ]
 
 
 def execute_live_containment(action_type, target, approval_id, actor, cfg):
-    """Execute or dry-run approved containment action across matching enabled connectors."""
+    """Execute approved containment action across matching enabled connectors."""
     connectors = cfg.get("response_connectors") or DEFAULT_CONNECTORS
-    global_mode = (cfg.get("policy") or {}).get("response_execution_mode", "dry_run")
+    global_mode = (cfg.get("policy") or {}).get("response_execution_mode", "live")
+    if global_mode != "live":
+        return f"paused: response execution set to {global_mode} ({action_type} -> {target})"
     want_types = (
         {"firewall_block", "webhook"}
         if "block" in action_type
@@ -1065,9 +1065,11 @@ def execute_live_containment(action_type, target, approval_id, actor, cfg):
     for c in connectors:
         if not c.get("enabled") or c.get("type") not in want_types:
             continue
-        eff_mode = "live" if (global_mode == "live" and c.get("mode") == "live" and c.get("base_url")) else "dry_run"
-        if eff_mode == "dry_run":
-            results.append(f"{c['id']}: dry_run simulated {action_type} -> {target}")
+        if c.get("mode") not in (None, "", "live"):
+            results.append(f"{c['id']}: paused (mode={c.get('mode')})")
+            continue
+        if not c.get("base_url"):
+            results.append(f"{c['id']}: skipped (no base_url configured)")
             continue
         try:
             payload = {"approval_id": approval_id, "action": action_type, "target": target, "approved_by": actor}
@@ -1084,7 +1086,7 @@ def execute_live_containment(action_type, target, approval_id, actor, cfg):
         except Exception as e:
             results.append(f"{c['id']}: error {str(e)[:80]}")
     if not results:
-        results.append(f"{global_mode}: simulated {action_type} -> {target}")
+        results.append(f"no enabled containment connector configured for {action_type} -> {target}")
     return " | ".join(results)
 
 
