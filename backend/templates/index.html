@@ -7,25 +7,31 @@
   <link rel="icon" href="/rastro-assets/favicon.ico" />
   <style>
     :root {
-      --bg: #0B0E14;
-      --sidebar: #0F131C;
-      --topbar: #0D1119;
-      --surface: #141924;
-      --surface-2: #1A2130;
-      --surface-hover: #1E2738;
-      --input-bg: #090C12;
-      --border: #232C3E;
-      --border-strong: #303D56;
-      --text: #EEF2F8;
+      --bg: #090B10;
+      --sidebar: #0D1017;
+      --topbar: rgba(13, 16, 23, 0.90);
+      --surface: #121620;
+      --surface-2: #181E2B;
+      --panel: #121620;
+      --panel-2: #181E2B;
+      --surface-hover: #1E2536;
+      --input-bg: #0B0E14;
+      --border: #1F2636;
+      --border-strong: #2E384E;
+      --text: #F1F5F9;
       --text-sec: #B6C2D9;
-      --muted: #7B8AA8;
+      --muted: #7D8BA6;
       --rastro-navy: #0F766E;
       --rastro-navy-hi: #14B8A6;
       --rastro-sky: #99F6E4;
       --rastro-ice: #2DD4BF;
-      --rastro-red: #F59E0B;
+      --rastro-red: #EF4444;
+      --crit: #EF4444;
       --amber: #F59E0B;
+      --warn: #F59E0B;
       --green: #10B981;
+      --ok: #10B981;
+      --info: #38BDF8;
     }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
@@ -37,8 +43,9 @@
       color: var(--text);
       font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
-      line-height: 1.45;
+      line-height: 1.48;
       font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
     }
     ::-webkit-scrollbar { width: 7px; height: 7px; }
     ::-webkit-scrollbar-track { background: var(--bg); }
@@ -47,7 +54,7 @@
 
     /* Sidebar */
     aside {
-      width: 238px;
+      width: 242px;
       flex-shrink: 0;
       background: var(--sidebar);
       border-right: 1px solid var(--border);
@@ -64,29 +71,29 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      background: linear-gradient(180deg, rgba(15, 118, 110,0.14), transparent);
+      background: var(--sidebar);
     }
-    .brand img { height: 34px; display: block; }
+    .brand img { height: 32px; display: block; border-radius: 6px; }
     .brand-tag {
       font-size: 9.5px;
       font-weight: 700;
       letter-spacing: 0.9px;
       text-transform: uppercase;
-      color: var(--rastro-sky);
+      color: var(--text-sec);
       display: flex;
       align-items: center;
       gap: 5px;
       margin-top: 2px;
     }
-    .brand-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rastro-red); display: inline-block; }
+    .brand-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
 
     nav { padding: 10px 10px 14px; flex: 1; overflow-y: auto; }
     .nav-sec {
       font-size: 10px;
       text-transform: uppercase;
-      letter-spacing: 0.85px;
+      letter-spacing: 0.9px;
       color: #637391;
-      padding: 12px 10px 5px;
+      padding: 14px 10px 6px;
       font-weight: 700;
     }
     .nav-item {
@@ -94,9 +101,9 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
+      padding: 7.5px 10px;
       margin-bottom: 2px;
-      border-radius: 7px;
+      border-radius: 6px;
       color: var(--text-sec);
       cursor: pointer;
       font-size: 12.5px;
@@ -109,10 +116,10 @@
     .nav-item:hover { background: var(--surface-hover); color: #fff; }
     .nav-item:hover .nav-ico { color: var(--rastro-sky); }
     .nav-item.active {
-      background: linear-gradient(90deg, rgba(15, 118, 110, 0.38), rgba(15, 118, 110, 0.10));
-      border-color: rgba(153, 246, 228, 0.25);
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.08);
       color: #fff;
-      box-shadow: inset 3px 0 0 var(--rastro-red);
+      box-shadow: inset 2px 0 0 var(--rastro-navy-hi);
       font-weight: 600;
     }
     .nav-item.active .nav-ico { color: var(--rastro-ice); }
@@ -124,7 +131,7 @@
       flex-direction: column;
       gap: 7px;
       font-size: 12px;
-      background: #0C1018;
+      background: #0B0E14;
     }
 
     /* Pills & Badges */
@@ -133,18 +140,18 @@
       font-weight: 600;
       padding: 2px 7px;
       border-radius: 999px;
-      background: rgba(15, 118, 110, 0.28);
+      background: rgba(15, 118, 110, 0.24);
       color: var(--rastro-sky);
-      border: 1px solid rgba(153, 246, 228, 0.28);
+      border: 1px solid rgba(45, 212, 191, 0.26);
       white-space: nowrap;
       display: inline-flex;
       align-items: center;
       gap: 4px;
     }
-    .pill.ok { background: rgba(16, 185, 129, 0.15); color: #6EE7B7; border-color: rgba(16, 185, 129, 0.35); }
-    .pill.warn { background: rgba(245, 158, 11, 0.16); color: #FCD34D; border-color: rgba(245, 158, 11, 0.38); }
-    .pill.crit { background: rgba(245, 158, 11, 0.22); color: #FCA5A5; border-color: rgba(245, 158, 11, 0.50); }
-    .pill.sky { background: rgba(45, 212, 191, 0.14); color: #7DD3FC; border-color: rgba(45, 212, 191, 0.35); }
+    .pill.ok { background: rgba(16, 185, 129, 0.14); color: #6EE7B7; border-color: rgba(16, 185, 129, 0.36); }
+    .pill.warn { background: rgba(245, 158, 11, 0.15); color: #FCD34D; border-color: rgba(245, 158, 11, 0.38); }
+    .pill.crit { background: rgba(239, 68, 68, 0.16); color: #FCA5A5; border-color: rgba(239, 68, 68, 0.42); }
+    .pill.info, .pill.sky { background: rgba(56, 189, 248, 0.14); color: #7DD3FC; border-color: rgba(56, 189, 248, 0.36); }
 
     /* Workspace & Topbar */
     .workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -152,8 +159,10 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 22px;
+      padding: 9px 22px;
       background: var(--topbar);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       gap: 12px;
       flex-wrap: wrap;
@@ -162,10 +171,43 @@
       z-index: 15;
     }
     .topbar-left { display: flex; align-items: center; gap: 10px; }
-    .topbar-crumb { font-weight: 700; font-size: 14.5px; letter-spacing: -0.1px; color: #fff; }
-    .status-strip { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+    .topbar-crumb { font-weight: 600; font-size: 14px; letter-spacing: -0.15px; color: #F8FAFC; }
+    .status-strip { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .telemetry-strip {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text-sec);
+      flex-wrap: wrap;
+    }
+    .t-metric { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .t-metric::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); display: inline-block; }
+    .t-metric.ok { color: #A7F3D0; }
+    .t-metric.ok::before { background: var(--ok); }
+    .t-metric.warn { color: #FDE68A; }
+    .t-metric.warn::before { background: var(--warn); }
+    .t-metric.crit { color: #FCA5A5; }
+    .t-metric.crit::before { background: var(--crit); }
+    .t-metric.sky, .t-metric.info { color: #BAE6FD; }
+    .t-metric.sky::before, .t-metric.info::before { background: var(--info); }
+    .t-sep { color: var(--border-strong); user-select: none; }
+    .kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+    }
 
-    main { padding: 18px 22px 56px; max-width: 1560px; width: 100%; }
+    main { padding: 20px 24px 64px; max-width: 1580px; width: 100%; }
     .view { display: none; }
     .view.active { display: block; animation: fadeIn 0.14s ease-out; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
@@ -175,40 +217,58 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 16px;
+      padding: 18px;
       margin-bottom: 16px;
     }
+    .subcard {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin: 0;
+    }
+    .subcard h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; color: #F8FAFC; }
     .card-hdr {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
-    .card-hdr h3 { margin: 0; font-size: 14px; font-weight: 600; color: #F8FAFC; }
-    .card-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .card-hdr h3 { margin: 0; font-size: 14px; font-weight: 600; color: #F8FAFC; letter-spacing: -0.1px; }
+    .card-sub { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.45; }
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 12px;
       margin-bottom: 16px;
     }
     .kpi {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-top: 2px solid var(--rastro-navy);
+      border-left: 3px solid var(--border-strong);
       border-radius: 8px;
-      padding: 12px 14px;
+      padding: 12px 15px;
+      transition: border-color 0.14s;
     }
-    .kpi.crit { border-top-color: var(--rastro-red); }
-    .kpi.sky { border-top-color: var(--rastro-ice); }
-    .kpi.warn { border-top-color: var(--amber); }
-    .kpi.ok { border-top-color: var(--green); }
-    .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.45px; color: var(--muted); font-weight: 600; }
-    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 5px; color: #fff; }
+    .kpi:hover { border-color: var(--border-strong); }
+    .kpi.crit { border-left-color: var(--crit); }
+    .kpi.sky { border-left-color: var(--info); }
+    .kpi.warn { border-left-color: var(--amber); }
+    .kpi.ok { border-left-color: var(--green); }
+    .kpi .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 5px; color: #F8FAFC; letter-spacing: -0.3px; }
     .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    /* Inline Progress Bars (CIS / Risk) */
+    .bar-wrap { display: inline-flex; align-items: center; gap: 7px; min-width: 105px; }
+    .bar-track { width: 58px; height: 6px; border-radius: 999px; background: var(--input-bg); border: 1px solid var(--border); overflow: hidden; flex-shrink: 0; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .bar-fill.ok { background: var(--ok); }
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.crit { background: var(--crit); }
 
     .grid-2 {
       display: grid;
@@ -218,7 +278,7 @@
     }
     @media (max-width: 1120px) { .grid-2 { grid-template-columns: 1fr; } }
 
-    /* Sub-Tabs (Falcon Pill Bar) */
+    /* Sub-Tabs */
     .subtabs {
       display: flex;
       gap: 6px;
@@ -229,9 +289,9 @@
     }
     .subtab {
       cursor: pointer;
-      padding: 7px 13px;
+      padding: 6px 12px;
       border-radius: 6px;
-      font-size: 12.5px;
+      font-size: 12.2px;
       font-weight: 600;
       color: var(--muted);
       background: transparent;
@@ -242,7 +302,7 @@
     .subtab.active {
       color: #fff;
       background: var(--rastro-navy);
-      border-color: rgba(153, 246, 228, 0.35);
+      border-color: rgba(45, 212, 191, 0.35);
     }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
@@ -263,12 +323,15 @@
       gap: 6px;
       transition: background 0.14s, border-color 0.14s;
     }
-    .btn:hover { background: var(--surface-hover); border-color: var(--rastro-sky); color: #fff; }
+    .btn:hover { background: var(--surface-hover); border-color: var(--rastro-ice); color: #fff; }
     .btn.primary { background: var(--rastro-navy); border-color: var(--rastro-navy-hi); color: #fff; font-weight: 600; }
     .btn.primary:hover { background: var(--rastro-navy-hi); }
-    .btn.danger { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.65); color: #FCA5A5; font-weight: 600; }
-    .btn.danger:hover { background: rgba(245, 158, 11, 0.32); color: #fff; }
-    .btn.good { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.55); color: #6EE7B7; font-weight: 600; }
+    .btn.warn { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.55); color: #FCD34D; font-weight: 600; }
+    .btn.warn:hover { background: rgba(245, 158, 11, 0.28); color: #fff; }
+    .btn.danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.55); color: #FCA5A5; font-weight: 600; }
+    .btn.danger:hover { background: rgba(239, 68, 68, 0.30); color: #fff; }
+    .btn.good { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.50); color: #6EE7B7; font-weight: 600; }
+    .btn.good:hover { background: rgba(16, 185, 129, 0.28); color: #fff; }
     .btn.sm { padding: 4px 9px; font-size: 11.5px; }
 
     input[type="text"], input[type="password"], input[type="number"], select, textarea {
@@ -298,24 +361,97 @@
       cursor: pointer;
       transition: all 0.12s;
     }
-    .chip:hover { color: #fff; border-color: var(--rastro-sky); background: rgba(15, 118, 110, 0.35); }
+    .chip:hover { color: #fff; border-color: var(--rastro-ice); background: rgba(15, 118, 110, 0.30); }
 
     /* Tables */
-    .tbl-wrap { overflow-x: auto; }
+    .tbl-wrap { overflow-x: auto; max-height: 620px; overflow-y: auto; border: 1px solid var(--border); border-radius: 7px; }
     table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th {
       color: var(--muted);
       font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      background: rgba(15, 19, 28, 0.55);
+      background: rgba(15, 19, 28, 0.94);
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      backdrop-filter: blur(6px);
     }
     tbody tr { transition: background 0.12s; }
-    tbody tr:hover td { background: rgba(45, 212, 191, 0.05); }
+    tbody tr:hover td { background: rgba(45, 212, 191, 0.045); }
+    tbody tr:last-child td { border-bottom: none; }
     tbody tr.clickable { cursor: pointer; }
-    tbody tr.selected-row td { background: rgba(15, 118, 110, 0.24); border-bottom-color: rgba(153, 246, 228, 0.35); }
+    tbody tr.selected-row td { background: rgba(15, 118, 110, 0.22); border-bottom-color: rgba(45, 212, 191, 0.35); }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.8px; }
+    .muted { color: var(--muted); }
+
+    /* Non-blocking Toast Stack */
+    #toast-stack {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 400px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--ok);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 12.2px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      animation: fadeIn 0.16s ease-out;
+    }
+    .toast.warn { border-left-color: var(--warn); }
+    .toast.crit { border-left-color: var(--crit); }
+
+    /* Command Palette (Ctrl/Cmd+K) */
+    #cmdk-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(5, 7, 11, 0.72);
+      backdrop-filter: blur(4px);
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 10vh;
+    }
+    #cmdk-backdrop.open { display: flex; }
+    .cmdk-box {
+      width: 560px;
+      max-width: calc(100vw - 28px);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+    }
+    .cmdk-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+    .cmdk-head input { flex: 1; background: transparent; border: none; font-size: 13.5px; color: #fff; padding: 2px 0; }
+    .cmdk-list { max-height: 360px; overflow-y: auto; padding: 6px; }
+    .cmdk-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      color: var(--text-sec);
+      font-size: 12.5px;
+    }
+    .cmdk-item:hover, .cmdk-item.sel { background: var(--surface-hover); color: #fff; }
+    .cmdk-item small { color: var(--muted); font-size: 11px; }
 
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.8px; }
     .lvl { font-weight: 700; padding: 2px 7px; border-radius: 4px; font-size: 10.5px; display: inline-block; letter-spacing: 0.3px; }
@@ -654,7 +790,7 @@
 
       <div class="nav-sec">Platform &amp; Docs</div>
       <div class="nav-item" data-view="automation" onclick="go('automation', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg>Sensor Watchdog</span>
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg>SOAR, Drift &amp; Cloud</span>
       </div>
       <div class="nav-item" data-view="governance" onclick="go('governance', this)">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3l8 5H4z"/></svg>Governance &amp; MSSP</span>
@@ -669,7 +805,7 @@
     </nav>
     <div class="side-foot">
       <div class="mono" style="color:var(--muted)">Operator: <b style="color:#fff">{{ user }}</b></div>
-      <a class="btn sm" href="/app/dashboards#/view/eh-dashboard-detections">Visual Analytics Console</a>
+      <a class="btn sm" href="/rastro-docs/" target="_blank">Open Docs Portal</a>
       <button class="btn sm danger" onclick="signOut()">Sign Out</button>
     </div>
   </aside>
@@ -681,15 +817,21 @@
         <div class="topbar-crumb" id="view-title">Command Center — Overview</div>
       </div>
       <div class="status-strip">
+        <button class="btn sm" onclick="openCmdK()" title="Command Palette"><span>Quick Jump</span><kbd class="kbd">⌘K</kbd></button>
+        <div class="telemetry-strip">
+          <span class="t-metric ok" id="st-ch">ClickHouse: ...</span>
+          <span class="t-sep">|</span>
+          <span class="t-metric" id="st-ing" style="display:none">Ingestor: ...</span>
+          <span class="t-metric" id="st-ai">AI: ...</span>
+          <span class="t-sep">|</span>
+          <span class="t-metric" id="st-budget">FinOps: ...</span>
+          <span class="t-sep">|</span>
+          <span class="t-metric sky" id="st-role">Role: ...</span>
+          <span class="t-sep">|</span>
+          <span class="t-metric" id="st-phase">Phase: ...</span>
+        </div>
         <select id="active-tenant" onchange="onTenantChange()" style="padding:4px 8px; font-size:11.5px; width:auto" title="Active MSSP Tenant"><option value="rastro-hq">Rastro HQ (Default)</option></select>
-        <span class="pill" id="st-role">Role: ...</span>
-        <span class="pill ok" id="st-ch">ClickHouse: ...</span>
-        <span class="pill" id="st-ing" style="display:none">Ingestor: ...</span>
-        <span class="pill" id="st-phase">Phase: ...</span>
-        <span class="pill" id="st-ai">AI: ...</span>
-        <span class="pill" id="st-budget">Budget: ...</span>
         <button class="btn sm" id="st-safestop" onclick="toggleSafeStop()">Safe-Stop: OFF</button>
-        <button class="btn sm" onclick="go('docs', document.querySelector('[data-view=docs]'))">Docs</button>
       </div>
     </div>
 
@@ -1298,12 +1440,12 @@
               <button class="btn sm" onclick="loadExposure(true)">Refresh</button>
             </div>
           </div>
-          <div class="kpis" style="grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; margin-bottom:14px">
-            <div class="kpi"><div class="kpi-l">Avg Exposure Risk</div><div class="kpi-v" id="exp-k-risk">-</div><div class="kpi-s">0–100 composite</div></div>
-            <div class="kpi"><div class="kpi-l">Avg CIS Hardening</div><div class="kpi-v" id="exp-k-post">-</div><div class="kpi-s" id="exp-k-pfail">0 failed checks</div></div>
-            <div class="kpi"><div class="kpi-l">CISA KEV Exploited</div><div class="kpi-v" id="exp-k-kev" style="color:var(--crit)">0</div><div class="kpi-s" id="exp-k-kevfeed">Feed: not synced</div></div>
-            <div class="kpi"><div class="kpi-l">Critical / High</div><div class="kpi-v" id="exp-k-ch">0</div><div class="kpi-s" id="exp-k-open">0 open findings</div></div>
-            <div class="kpi"><div class="kpi-l">Monitored Assets</div><div class="kpi-v" id="exp-k-assets">0</div><div class="kpi-s" id="exp-k-ports">0 open ports</div></div>
+          <div class="kpi-grid" style="grid-template-columns:repeat(5, minmax(0,1fr));">
+            <div class="kpi warn"><div class="lbl">Avg Exposure Risk</div><div class="val" id="exp-k-risk">-</div><div class="sub">0–100 composite</div></div>
+            <div class="kpi ok"><div class="lbl">Avg CIS Hardening</div><div class="val" id="exp-k-post">-</div><div class="sub" id="exp-k-pfail">0 failed checks</div></div>
+            <div class="kpi crit"><div class="lbl">CISA KEV Exploited</div><div class="val" id="exp-k-kev" style="color:#FCA5A5">0</div><div class="sub" id="exp-k-kevfeed">Feed: not synced</div></div>
+            <div class="kpi crit"><div class="lbl">Critical / High</div><div class="val" id="exp-k-ch">0</div><div class="sub" id="exp-k-open">0 open findings</div></div>
+            <div class="kpi sky"><div class="lbl">Monitored Assets</div><div class="val" id="exp-k-assets">0</div><div class="sub" id="exp-k-ports">0 open ports</div></div>
           </div>
           <div id="exp-action-banner" class="mono" style="display:none; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); margin-bottom:12px; font-size:12px"></div>
           <div class="subtabs">
@@ -1329,6 +1471,10 @@
               <div class="field" style="min-width:120px"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
               <div class="field" style="min-width:220px; flex:1"><label>Filter CVE / Package / Host</label><input id="exp-f-q" type="text" placeholder="CVE-2024-, openssl, ssh, rastrosoc..." oninput="loadExposureFindings()" /></div>
               <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-bottom:6px"><input id="exp-f-kev" type="checkbox" onchange="loadExposureFindings()" /> CISA KEV Only</label>
+              <span id="exp-asset-filter-pill" style="display:none; align-items:center; gap:6px; padding-bottom:4px">
+                <span class="pill info" id="exp-asset-filter-lbl"></span>
+                <button class="btn sm" onclick="_expSelectedAsset='';loadExposureFindings()">Clear Filter</button>
+              </span>
             </div>
             <div class="tbl-wrap">
               <table>
@@ -1349,7 +1495,7 @@
 
           <div id="exp-probe-tab" class="tab-pane">
             <div class="grid-2" style="gap:14px">
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Defensive Agentless Network / TLS / HTTP Probe</h4>
                 <div class="card-sub" style="margin-bottom:10px">TCP connect port discovery, SSH/service banner check, X.509 certificate inspection &amp; HTTP security header audit. Restricted to RFC1918/loopback scope (max /24, 64 hosts).</div>
                 <div class="field"><label>Target IP or CIDR</label><input id="exp-probe-target" type="text" value="10.100.31.111" placeholder="10.100.31.111 or 10.100.31.0/24" /></div>
@@ -1357,7 +1503,7 @@
                 <button class="btn primary sm" onclick="runNetworkProbeScan()">Run Defensive Probe</button>
                 <pre id="exp-probe-out" class="mono" style="display:none; margin-top:10px; max-height:220px; overflow:auto"></pre>
               </div>
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Import External Scanner Report (Nuclei / Trivy / SARIF)</h4>
                 <div class="card-sub" style="margin-bottom:10px">Paste output JSON/JSONL atau upload file dari Nuclei, Trivy, atau GitHub SARIF; otomatis di-enrich dengan CISA KEV &amp; EPSS.</div>
                 <div class="grid-2" style="gap:8px">
@@ -1391,7 +1537,7 @@
             </div>
             <div style="display:flex; gap:8px">
               <button class="btn primary" onclick="loadNDR()">Refresh</button>
-              <a class="btn" href="/app/dashboards#/view/eh-dashboard-detections">Open Visual Dashboard</a>
+              <button class="btn" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Attack Graph</button>
             </div>
           </div>
           <div class="tbl-wrap">
@@ -1710,7 +1856,7 @@
                 <tbody id="hb-body"></tbody>
               </table>
             </div>
-            <div class="card" style="margin:0; background:var(--panel-2)">
+            <div class="subcard">
               <div class="card-hdr">
                 <div><h4>Rust Sensor v1.3.0 Manifest &amp; Remote Self-Update</h4><div class="card-sub">Single binary Rust dengan SHA-256 manifest verification, Native FIM &amp; Persistence Watcher.</div></div>
                 <div style="display:flex; gap:8px">
@@ -1724,7 +1870,7 @@
 
           <div id="auto-soar-tab" class="tab-pane">
             <div class="grid-2" style="gap:12px; margin-bottom:14px">
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Configured SOAR Playbooks</h4>
                 <div class="tbl-wrap">
                   <table>
@@ -1733,7 +1879,7 @@
                   </table>
                 </div>
               </div>
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Create / Edit Playbook (YAML) &amp; Ticketing</h4>
                 <div class="field"><label>Playbook YAML Definition</label><textarea id="soar-pb-yaml" rows="4" class="mono" placeholder="id: PB-CUSTOM&#10;name: Custom High Alert Response&#10;trigger_sources: [kubernetes, serverless]&#10;min_level: 10&#10;actions: [open_case, notify_channels, create_ticket]"></textarea></div>
                 <button class="btn primary sm" onclick="savePlaybookYaml()" style="margin-bottom:12px">Save Playbook YAML</button>
@@ -1777,7 +1923,7 @@
 
           <div id="auto-cloud-tab" class="tab-pane">
             <div class="grid-2" style="gap:12px">
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Kubernetes, Serverless &amp; Webhook Ingestion</h4>
                 <div class="card-sub" style="margin-bottom:8px">Gunakan header <code>X-Rastro-Ingest-Token</code> atau <code>Authorization: Bearer &lt;token&gt;</code> untuk mengirim telemetry dari Kubernetes API Server, AWS Lambda, GCP Functions, Cloudflare Workers, atau AWS CloudTrail.</div>
                 <div class="field"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
@@ -1792,7 +1938,7 @@
                   <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
                 </div>
               </div>
-              <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="subcard">
                 <h4>Read-Only Cloud Identity Pollers &amp; K8s DaemonSet</h4>
                 <div class="grid-2" style="gap:8px">
                   <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
@@ -2547,7 +2693,7 @@
         const crit = Number(b.critical || 0), high = Number(b.high || 0), med = Number(b.medium || 0), low = Number(b.low || 0);
         const tot = Number(b.total ?? (crit + high + med + low));
         let curY = pad.t + plotH;
-        const segs = [{ v: low, c: '#64748B' }, { v: med, c: '#2DD4BF' }, { v: high, c: '#F59E0B' }, { v: crit, c: '#F59E0B' }];
+        const segs = [{ v: low, c: '#64748B' }, { v: med, c: '#2DD4BF' }, { v: high, c: '#F59E0B' }, { v: crit, c: '#EF4444' }];
         if (tot === 0) {
           parts.push(`<rect x="${x.toFixed(1)}" y="${(curY - 2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" rx="1" fill="#1E2738"/>`);
         } else {
@@ -2638,20 +2784,21 @@
 
     async function loadHealth() {
       const d = await fetch('/rastro-api/health').then(r=>r.json());
-      document.getElementById('st-ch').textContent = d.clickhouse ? `ClickHouse: ${d.alerts_count}` : 'ClickHouse: offline';
+      document.getElementById('st-ch').textContent = d.clickhouse ? `CH: ${d.alerts_count}` : 'CH: offline';
+      document.getElementById('st-ch').className = 't-metric ' + (d.clickhouse ? 'ok' : 'crit');
       const ingEl = document.getElementById('st-ing');
       if (ingEl && d.ingestor_metrics && d.ingestor_metrics.engine) {
         ingEl.style.display = 'inline-flex';
-        ingEl.className = 'pill ok';
-        ingEl.textContent = `Ingestor: Rust (${d.ingestor_metrics.rss_mb||0}MB)`;
+        ingEl.className = 't-metric ok';
+        ingEl.textContent = `Rust Ingestor (${d.ingestor_metrics.rss_mb||0}MB)`;
       }
       document.getElementById('st-phase').textContent = d.phase_mode;
       const ai = document.getElementById('st-ai');
       ai.textContent = d.ai_enabled ? `AI: ${d.ai_model}` : 'AI: Pilot/Local';
-      ai.className = 'pill ' + (d.ai_enabled ? 'ok' : 'warn');
+      ai.className = 't-metric ' + (d.ai_enabled ? 'ok' : 'warn');
       document.getElementById('nav-apr-cnt').textContent = d.pending_approvals || 0;
       if (document.getElementById('nav-case-cnt')) document.getElementById('nav-case-cnt').textContent = d.open_cases || 0;
-      if (d.rbac && document.getElementById('st-role')) document.getElementById('st-role').textContent = `Role: ${d.rbac.role}`;
+      if (d.rbac && document.getElementById('st-role')) document.getElementById('st-role').textContent = d.rbac.role;
       if (d.tenants && document.getElementById('active-tenant')) {
         const sel = document.getElementById('active-tenant');
         const cur = sel.value;
@@ -2661,11 +2808,16 @@
       const b = d.budget || {};
       const bp = document.getElementById('st-budget');
       bp.textContent = `FinOps: $${(b.today_cost_usd||0).toFixed(4)} (${b.budget_pct||0}%)`;
-      bp.className = 'pill ' + (b.breaker_active ? 'crit' : (b.warn_active ? 'warn' : 'ok'));
+      bp.className = 't-metric ' + (b.breaker_active ? 'crit' : (b.warn_active ? 'warn' : 'ok'));
       currentSafeStop = !!d.safe_stop;
       const ss = document.getElementById('st-safestop');
       ss.textContent = currentSafeStop ? 'Safe-Stop: ON' : 'Safe-Stop: OFF';
       ss.className = currentSafeStop ? 'btn sm danger' : 'btn sm';
+      fetch('/rastro-api/exposure/summary').then(r=>r.ok?r.json():null).then(es => {
+        if (es && document.getElementById('nav-exp-cnt')) {
+          document.getElementById('nav-exp-cnt').textContent = (es.critical_open || 0) + (es.high_open || 0);
+        }
+      }).catch(()=>{});
     }
 
     async function toggleSafeStop() {
@@ -3799,7 +3951,77 @@
       await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/notes`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({note}) }); loadCases();
     }
 
+    function showToast(msg, kind='ok', ms=3800) {
+      const box = document.getElementById('toast-stack');
+      if (!box) return;
+      const el = document.createElement('div');
+      el.className = 'toast ' + kind;
+      el.textContent = String(msg || '');
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.2s'; setTimeout(() => el.remove(), 220); }, ms);
+    }
+
+    const CMDK_ITEMS = [
+      { label: 'Command Center — Overview', hint: 'Dashboard KPIs & fleet', run: () => go('overview') },
+      { label: 'ClickHouse Fast Search', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
+      { label: 'Attack Graph & Correlations', hint: 'Falcon tree & RBA entities', run: () => go('correlations') },
+      { label: 'EDR Fleet & Kernel Telemetry', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
+      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, Probe', run: () => go('exposure') },
+      { label: 'NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
+      { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
+      { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
+      { label: 'Incident Cases & HTML Reports', hint: 'MTTA/MTTR SLA', run: () => go('cases') },
+      { label: 'HITL Approvals Gate', hint: 'Approve containment & remediation', run: () => go('approvals') },
+      { label: 'AI Advisor & SKILL.md Studio', hint: 'Custom agents & SOP playbooks', run: () => go('advisor') },
+      { label: 'Seam Registry (Pull Context)', hint: 'Zero-copy telemetry seams', run: () => go('seams') },
+      { label: 'SOAR, Drift & Cloud/K8s', hint: 'Playbooks, ticketing, K8s & serverless', run: () => go('automation') },
+      { label: 'Governance, Compliance & Users', hint: 'RBAC, 2FA, FinOps & Audit Ledger', run: () => go('governance') },
+      { label: 'Settings & Connectors', hint: 'Models, webhooks & integrations', run: () => go('settings') },
+      { label: 'Documentation Portal (In-App)', hint: 'Interactive guides & Mermaid architecture', run: () => go('docs') },
+      { label: 'Action: Trigger Rust Agent Exposure Scan', hint: 'Run live CVE + CIS + SBOM scan', run: () => { go('exposure'); triggerAgentExposureScan(''); } },
+      { label: 'Action: Check Exposure Drifts Now', hint: 'Detect port/KEV/CIS/TLS regressions', run: () => { go('automation'); switchTab('auto','auto-drift-tab',null); checkDriftsNow(); } },
+      { label: 'Action: Sync CISA KEV Feed', hint: 'Refresh Known Exploited CVEs', run: () => { go('exposure'); syncKevFeed(); } },
+      { label: 'Action: Open Full Docs Portal (/rastro-docs/)', hint: 'New tab', run: () => window.open('/rastro-docs/', '_blank') },
+    ];
+    let _cmdkFiltered = CMDK_ITEMS.slice(), _cmdkIdx = 0;
+    function openCmdK() {
+      const bd = document.getElementById('cmdk-backdrop');
+      if (!bd) return;
+      bd.classList.add('open');
+      const inp = document.getElementById('cmdk-input');
+      inp.value = '';
+      filterCmdK('');
+      setTimeout(() => inp.focus(), 20);
+    }
+    function closeCmdK() { document.getElementById('cmdk-backdrop')?.classList.remove('open'); }
+    function filterCmdK(q) {
+      const ql = String(q || '').toLowerCase().trim();
+      _cmdkFiltered = ql ? CMDK_ITEMS.filter(x => x.label.toLowerCase().includes(ql) || x.hint.toLowerCase().includes(ql)) : CMDK_ITEMS.slice();
+      _cmdkIdx = 0;
+      renderCmdK();
+    }
+    function renderCmdK() {
+      const box = document.getElementById('cmdk-list');
+      if (!box) return;
+      box.innerHTML = _cmdkFiltered.map((it, i) => `<div class="cmdk-item ${i===_cmdkIdx?'sel':''}" onclick="execCmdK(${i})"><span>${esc(it.label)}</span><small>${esc(it.hint)}</small></div>`).join('') || '<div class="cmdk-item"><span>No matching view or action</span></div>';
+    }
+    function execCmdK(idx) {
+      const it = _cmdkFiltered[idx];
+      closeCmdK();
+      if (it && typeof it.run === 'function') it.run();
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdK(); return; }
+      const bd = document.getElementById('cmdk-backdrop');
+      if (!bd || !bd.classList.contains('open')) return;
+      if (e.key === 'Escape') { closeCmdK(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); _cmdkIdx = Math.min(_cmdkFiltered.length - 1, _cmdkIdx + 1); renderCmdK(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _cmdkIdx = Math.max(0, _cmdkIdx - 1); renderCmdK(); }
+      else if (e.key === 'Enter') { e.preventDefault(); execCmdK(_cmdkIdx); }
+    });
+
     function showAutoBanner(msg, isErr=false) {
+      showToast(msg, isErr ? 'crit' : 'ok');
       const el = document.getElementById('auto-banner');
       if (!el) return;
       el.style.display = 'block';
@@ -3876,8 +4098,8 @@
       document.getElementById('tk-tok').value = tcfg.api_token || '';
       document.getElementById('tk-en').checked = !!tcfg.enabled;
     }
-    async function runHeartbeatNow() { await fetch('/rastro-api/automation/run-heartbeat', {method:'POST'}); loadAutomation(); }
-    async function runRetroNow() { const d = await fetch('/rastro-api/automation/run-retrospect-now', {method:'POST'}).then(r=>r.json()); alert(`Auto-retrospect scanned ${d.scanned_events} events -> ${d.incidents_found} stories.`); loadAutomation(); }
+    async function runHeartbeatNow() { await fetch('/rastro-api/automation/run-heartbeat', {method:'POST'}); showToast('Sensor heartbeats checked.'); loadAutomation(); }
+    async function runRetroNow() { const d = await fetch('/rastro-api/automation/run-retrospect-now', {method:'POST'}).then(r=>r.json()); showToast(`Auto-retrospect scanned ${d.scanned_events} events -> ${d.incidents_found} stories.`); loadAutomation(); }
     async function checkDriftsNow() {
       const d = await fetch('/rastro-api/exposure/drifts/check', {method:'POST'}).then(r=>r.json());
       showAutoBanner(`Drift check checked ${d.assets_checked||0} assets -> ${d.drifts_detected||0} drifts (${d.checked_at_wib||''}).`);
@@ -4366,13 +4588,13 @@
         automation: { auto_retrospect_enabled: document.getElementById('s-aut-ret')?.checked ?? true, telegram_interactive_hitl: document.getElementById('s-aut-tghitl')?.checked ?? true, retrospect_interval_minutes: Number(document.getElementById('s-aut-retm')?.value || 15), silence_threshold_minutes: Number(document.getElementById('s-aut-silm')?.value || 30) }
       };
       const r = await fetch('/rastro-api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
-      if (r.ok) { alert('RastroSOC settings saved.'); loadHealth(); }
+      if (r.ok) { showToast('RastroSOC settings saved.'); loadHealth(); }
     }
     async function saveConnector(cid, i) {
       const r = await fetch('/rastro-api/connectors', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: cid, base_url: document.getElementById(`cn-url-${i}`).value.trim(), api_key: document.getElementById(`cn-key-${i}`).value.trim(), enabled: document.getElementById(`cn-en-${i}`).checked, mode: document.getElementById(`cn-md-${i}`).value }) });
-      if (r.ok) { alert('Connector saved.'); loadSettings(); }
+      if (r.ok) { showToast('Connector saved.'); loadSettings(); }
     }
-    async function testConnector(cid) { const d = await fetch(`/rastro-api/connectors/${encodeURIComponent(cid)}/test`, {method:'POST'}).then(r=>r.json()); alert(`${cid}: ${d.result || d.error}`); }
+    async function testConnector(cid) { const d = await fetch(`/rastro-api/connectors/${encodeURIComponent(cid)}/test`, {method:'POST'}).then(r=>r.json()); showToast(`${cid}: ${d.result || d.error}`, d.error ? 'crit' : 'ok'); }
     async function rotateMcp() { const d = await fetch('/rastro-api/settings/rotate-mcp-token', {method:'POST'}).then(r=>r.json()); if (d.mcp_api_token) document.getElementById('s-mcp-tok').value = d.mcp_api_token; }
     async function testAI() {
       const out = document.getElementById('s-test-ai'); out.style.display = 'block'; out.textContent = 'Testing...';
@@ -4388,6 +4610,7 @@
 
     let _expSelectedAsset = '';
     function showExpBanner(msg, isErr=false) {
+      showToast(msg, isErr ? 'crit' : 'ok');
       const el = document.getElementById('exp-action-banner');
       if (!el) return;
       el.style.display = 'block';
@@ -4422,6 +4645,7 @@
       atb.innerHTML = assets.length ? assets.map(a => {
         const portsHtml = (a.open_ports || []).slice(0, 6).map(p => `<span class="pill ${p.exposed_all ? 'warn' : ''}">${esc(p.port)}/${esc(p.process || p.proto)}</span>`).join(' ');
         const riskCls = a.exposure_score >= 70 ? 'crit' : (a.exposure_score >= 40 ? 'warn' : 'ok');
+        const postCls = a.posture_score >= 80 ? 'ok' : (a.posture_score >= 50 ? 'warn' : 'crit');
         const srcBadge = a.source === 'rust_agent' ? '<span class="pill ok">Unified Sensor</span>' : (a.source === 'network_probe' ? '<span class="pill info">Net Probe</span>' : `<span class="pill">${esc(a.source)}</span>`);
         const scanBtn = a.sensor_id ? `<button class="btn sm" onclick="triggerAgentExposureScan('${esc(a.sensor_id)}')">Scan</button> <button class="btn sm" onclick="openSensorFromAnywhere('${esc(a.sensor_id)}')">EDR/RTR</button>` : '';
         return `<tr>
@@ -4429,8 +4653,8 @@
           <td>${srcBadge}</td>
           <td>${esc(a.os_name)}<div class="muted" style="font-size:11px">${a.packages_count || 0} pkgs</div></td>
           <td>${portsHtml || '<span class="muted">-</span>'}</td>
-          <td><span class="pill ${a.posture_score >= 80 ? 'ok' : (a.posture_score >= 50 ? 'warn' : 'crit')}">${a.posture_score}%</span> <span class="muted" style="font-size:11px">(${a.posture_pass}/${(a.posture_pass||0)+(a.posture_fail||0)})</span></td>
-          <td><span class="pill ${riskCls}">${a.exposure_score}/100</span></td>
+          <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${postCls}" style="width:${Math.min(100,a.posture_score||0)}%"></div></div><span class="mono">${a.posture_score}%</span></div><div class="muted" style="font-size:10.5px">${a.posture_pass}/${(a.posture_pass||0)+(a.posture_fail||0)} checks</div></td>
+          <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${riskCls}" style="width:${Math.min(100,a.exposure_score||0)}%"></div></div><span class="pill ${riskCls}">${a.exposure_score}/100</span></div></td>
           <td><span class="pill crit">KEV:${a.kev_count||0}</span> C:${a.cve_critical||0} H:${a.cve_high||0}</td>
           <td class="mono" style="font-size:11px">${esc(a.scanned_at_wib || '-')}</td>
           <td><button class="btn sm primary" onclick="_expSelectedAsset='${esc(a.asset_id)}';switchTab('exp','exp-findings-tab',null);loadExposureFindings()">Inspect</button> ${scanBtn}</td>
@@ -4454,6 +4678,12 @@
     }
 
     async function loadExposureFindings() {
+      const fPill = document.getElementById('exp-asset-filter-pill');
+      const fLbl = document.getElementById('exp-asset-filter-lbl');
+      if (fPill && fLbl) {
+        if (_expSelectedAsset) { fPill.style.display = 'inline-flex'; fLbl.textContent = 'Asset: ' + _expSelectedAsset; }
+        else fPill.style.display = 'none';
+      }
       const params = new URLSearchParams();
       const cat = document.getElementById('exp-f-cat')?.value || '';
       const sev = document.getElementById('exp-f-sev')?.value || '';
@@ -4568,5 +4798,16 @@
     if (h && document.querySelector(`[data-view="${h}"]`)) go(h, document.querySelector(`[data-view="${h}"]`));
     else loadOverview();
   </script>
+  <div id="toast-stack"></div>
+  <div id="cmdk-backdrop" onclick="if(event.target===this)closeCmdK()">
+    <div class="cmdk-box">
+      <div class="cmdk-head">
+        <span class="pill ok">Quick Jump</span>
+        <input id="cmdk-input" type="text" placeholder="Type view name or action (e.g. exposure, soar, k8s, kev)..." oninput="filterCmdK(this.value)" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div class="cmdk-list" id="cmdk-list"></div>
+    </div>
+  </div>
 </body>
 </html>

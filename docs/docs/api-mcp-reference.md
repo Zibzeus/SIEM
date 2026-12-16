@@ -1,6 +1,6 @@
-# Referensi REST API, 19 MCP Tools & Arsitektur Docs
+# Referensi REST API, 24 MCP Tools & Arsitektur Docs
 
-RastroSOC menyediakan **REST API terautentikasi** untuk otomasi internal maupun SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/rastro-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menanyakan konteks keamanan secara aman.
+RastroSOC menyediakan **REST API terautentikasi** untuk otomasi internal, Cloud/K8s ingestion, Exposure Management, dan SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/rastro-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menginspeksi seluruh telemetri secara aman.
 
 ---
 
@@ -11,15 +11,15 @@ sequenceDiagram
   autonumber
   participant CLI as Desktop AI Client (Claude / Gemini / Codex)
   participant MCP as /rastro-mcp (Bearer Auth Guard)
-  participant CH as ClickHouse OLAP & Behavioral IOA
-  participant SM as Seam Registry (NDR/EDR/TI)
+  participant CH as ClickHouse OLAP (19 ZSTD Tables)
+  participant EXP as Exposure & SOAR Engine
   participant AUD as SHA-256 Audit Ledger
 
   CLI->>MCP: POST initialize / tools/list
-  MCP-->>CLI: Daftar 19 Read-Only Tools & SKILL.md Resources
-  CLI->>MCP: POST tools/call (search_alerts / pull_seam_context / scan_behavioral_ioas)
-  MCP->>CH: Query terparameter (WIB formatted)
-  MCP->>SM: Tarik konteks seam on-demand
+  MCP-->>CLI: Daftar 24 Read-Only Tools & SKILL.md Resources
+  CLI->>MCP: POST tools/call (search_alerts / get_exposure_summary / list_soar_playbooks)
+  MCP->>CH: Query terparameter FINAL (WIB formatted)
+  MCP->>EXP: Tarik summary CVEs, Drifts & Playbooks
   MCP->>AUD: Log mcp_tool_call (ALLOW_TIER0_READ)
   MCP-->>CLI: Hasil JSON terstruktur
 ```
@@ -30,26 +30,24 @@ sequenceDiagram
 
 | Endpoint | Method | Fungsi |
 | :--- | :---: | :--- |
-| `/rastro-api/health` | `GET` | Status ClickHouse, model AI, phase mode, FinOps budget & pending approvals |
-| `/rastro-api/search` | `GET` | Simple Search DSL + 24/N bucket WIB timeline |
-| `/rastro-api/edr/agents` | `GET` | Daftar sensor EDR terdaftar beserta status keepalive WIB |
-| `/rastro-api/edr/agents/<id>/telemetry` | `GET` | Riwayat perintah, kernel syscall & Falcon Process Tree per sensor |
-| `/rastro-api/edr/process-tree` | `GET` | Grafik serangan & pohon proses interaktif 5-tahap |
-| `/rastro-api/edr/processes` | `GET` | Pencarian command-line & kernel syscall lintas armada sensor |
-| `/rastro-api/rtr/sessions` | `GET/POST` | Daftar atau buka sesi interaktif RTR ke sensor |
-| `/rastro-api/rtr/exec` | `POST` | Eksekusi perintah RTR dengan RBAC, Safe-Stop & guardrail |
-| `/rastro-api/rtr/history` & `/rtr/scripts` | `GET/POST` | Riwayat perintah RTR (WIB) & pengelolaan Cloud Scripts |
-| `/rastro-api/rtr/callback` | `POST` | Webhook internal hasil eksekusi dari responder endpoint |
-| `/rastro-api/ioa/rules` & `/ioa/scan` | `GET/POST` | Manajemen & pemindaian 13+ Behavioral IOA |
-| `/rastro-api/correlations/retrospect` & `/incidents` | `GET/POST` | Retrospection scan & daftar cerita serangan terhubung |
-| `/rastro-api/cases` & `/reports/executive.html` | `GET/POST` | Manajemen Case SLA & ekspor laporan HTML/PDF berlogo Rastro |
-| `/rastro-api/approvals` & `/approvals/<id>/decide` | `GET/POST` | Antrean & persetujuan Human-in-the-Loop (HITL) |
-| `/rastro-api/tenants/<id>/governance` & `/compliance` | `GET/POST` | Kustomisasi framework & matriks kepatuhan per perusahaan |
-| `/rastro-api/audit/verify` | `GET` | Verifikasi matematis integritas SHA-256 Audit Ledger |
+| `/rastro-api/health` | `GET` | Status ClickHouse, rasio kompresi storage, Rust Ingestor RSS, budget & approvals |
+| `/rastro-api/search` | `GET` | Simple Search DSL + bucket WIB timeline |
+| `/rastro-api/edr/agents` & `/telemetry` | `GET` | Inventori armada EDR + Rust sensor (`rust_agent_online`) & telemetry kernel |
+| `/rastro-api/agent/exposure` & `/events` | `POST` | Telemetry Exposure/SBOM/CIS dan event FIM/Persistence dari `rastro-agent` |
+| `/rastro-api/agent/self-update` | `POST` | Push update binary terverifikasi SHA-256 ke Rust sensors online |
+| `/rastro-api/exposure/summary` & `/assets` & `/findings` | `GET` | KPI, daftar aset & temuan CVE/CIS/OpenPort terprioritas KEV+EPSS |
+| `/rastro-api/exposure/scan/agent` & `/scan/network` | `POST` | Scan on-demand via Rust RTR atau Defensive Network/TLS/HTTP Probe (RFC1918) |
+| `/rastro-api/exposure/drifts` & `/drifts/check` | `GET/POST` | Daftar dan evaluasi Exposure Drift (`EXP-DRIFT`) |
+| `/rastro-api/exposure/import` & `/remediate` | `POST` | Import Nuclei/Trivy/SARIF & antrekan perbaikan ke HITL Approval Queue |
+| `/rastro-api/ingest/k8s-audit` & `/serverless` & `/cloud-identity` | `POST` | Webhook ingest Kubernetes Audit, Serverless, dan Entra/Workspace/CloudTrail |
+| `/rastro-api/playbooks` & `/<id>/run` & `/runs` | `GET/POST` | Manajemen YAML SOAR playbooks, dry-run/eksekusi & riwayat |
+| `/rastro-api/ticketing/config` & `/cloud/config` | `GET/POST` | Konfigurasi Jira/ServiceNow/TheHive & Cloud Identity pollers |
+| `/rastro-api/rtr/sessions` & `/rtr/exec` | `GET/POST` | Sesi interaktif & eksekusi perintah Real Time Response |
+| `/rastro-api/cases` & `/approvals` & `/audit/verify` | `GET/POST` | Manajemen Case SLA, HITL Approvals & verifikasi SHA-256 Audit Ledger |
 
 ---
 
-## Daftar Lengkap 19 MCP Tools (`/rastro-mcp`)
+## Daftar Lengkap 24 MCP Tools (`/rastro-mcp`)
 
 | # | Nama Tool | Deskripsi |
 | :-: | :--- | :--- |
@@ -72,6 +70,11 @@ sequenceDiagram
 | 17 | `scan_behavioral_ioas` | Pemindaian tanda perilaku IOA pada telemetri |
 | 18 | `list_custom_agents` | Daftar Custom AI Agents & playbook terikat |
 | 19 | `get_tenant_governance` | Profil Policy Gate & kepatuhan khusus tenant |
+| 20 | `get_exposure_summary` | KPI Exposure Management (aset, KEV terbuka, skor hardening & risiko) |
+| 21 | `list_exposure_findings` | Daftar temuan CVE, CIS posture, open port & TLS terprioritas |
+| 22 | `list_exposure_drifts` | Riwayat perubahan permukaan serangan (`new_exposed_port`, `new_kev_cve`, `cis_regression`) |
+| 23 | `list_soar_playbooks` | Daftar YAML SOAR playbooks aktif dan riwayat eksekusi terakhir |
+| 24 | `list_cloud_k8s_alerts` | Daftar alert Kubernetes Audit, Serverless, dan Cloud Identity terbaru |
 
 === "Contoh Konfigurasi MCP Client"
     ```json

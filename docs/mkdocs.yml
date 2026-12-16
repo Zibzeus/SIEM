@@ -1,5 +1,5 @@
 site_name: RastroSOC — Docs
-site_description: Dokumentasi visual berbasis diagram untuk RastroSOC (ClickHouse SIEM, Kernel EDR, RTR Console, Behavioral IOA, MITRE ATT&CK & AI Agents).
+site_description: Dokumentasi visual berbasis diagram untuk RastroSOC (ClickHouse SIEM ZSTD, Rust Ingestor & Sensor v1.3.0, Exposure Mgmt, SOAR Playbooks, K8s/Serverless, RTR & AI).
 site_url: https://10.100.31.111/rastro-docs/
 
 theme:
@@ -74,12 +74,15 @@ nav:
   - Detection & Endpoints:
       - Fast Search & Timeline WIB: search-timeline.md
       - EDR Fleet, Kernel & IOA: edr-ioa.md
+      - Exposure & Vuln Management: exposure-management.md
       - Real Time Response (RTR): rtr-console.md
       - Falcon Graph, Correlations & Sigma: correlations-graph.md
       - IOC Sweep, MITRE & Pull Seams: ioc-mitre-seams.md
-  - Operations & AI:
+  - Operations & Cloud:
+      - SOAR Playbooks, Ticketing & FIM: soar-playbooks.md
+      - Kubernetes, Serverless & Cloud Identity: cloud-k8s-serverless.md
       - Incident Cases, SLA & Reports: cases-reports.md
       - AI Advisor, Skills & Custom Agents: ai-agents-skills.md
   - Governance & API:
       - Governance, MSSP & Watchdog: governance-mssp.md
-      - REST API, 19 MCP Tools & Docs: api-mcp-reference.md
+      - REST API, 24 MCP Tools & Docs: api-mcp-reference.md

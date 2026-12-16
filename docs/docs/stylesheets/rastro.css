@@ -6,38 +6,38 @@
 }
 
 [data-md-color-scheme="slate"] {
-  --md-default-bg-color: #0B0E14;
-  --md-default-fg-color: #EEF2F8;
+  --md-default-bg-color: #090B10;
+  --md-default-fg-color: #F1F5F9;
   --md-default-fg-color--light: #B6C2D9;
-  --md-default-fg-color--lighter: #7B8AA8;
-  --md-code-bg-color: #0F141E;
+  --md-default-fg-color--lighter: #7D8BA6;
+  --md-code-bg-color: #0D1017;
   --md-code-fg-color: #E2E8F0;
-  --md-typeset-a-color: #99F6E4;
-  --md-footer-bg-color: #090C12;
-  --md-footer-bg-color--dark: #06090F;
+  --md-typeset-a-color: #2DD4BF;
+  --md-footer-bg-color: #07090D;
+  --md-footer-bg-color--dark: #050609;
 }
 
-/* Header & Navigation Bar matching Rastro Falcon Console */
+/* Header & Navigation Bar matching Rastro Console */
 .md-header {
-  background: #0F131C;
-  border-bottom: 1px solid #232C3E;
+  background: #0D1017;
+  border-bottom: 1px solid #1F2636;
 }
 
 .md-tabs {
-  background: #0D1119;
-  border-bottom: 1px solid #232C3E;
+  background: #0B0E14;
+  border-bottom: 1px solid #1F2636;
 }
 
 .md-tabs__link--active,
 .md-tabs__link:hover {
-  color: #99F6E4;
+  color: #2DD4BF;
 }
 
-/* Hero Showcase Banner */
+/* Clean Tactical Hero Banner (Zero Neon Wash) */
 .rastro-hero {
-  background: linear-gradient(135deg, rgba(15, 118, 110, 0.28) 0%, rgba(20, 25, 36, 0.96) 58%, rgba(245, 158, 11, 0.14) 100%);
-  border: 1px solid #2A364B;
-  border-left: 4px solid #F59E0B;
+  background: #121620;
+  border: 1px solid #1F2636;
+  border-left: 4px solid #0F766E;
   border-radius: 10px;
   padding: 22px 24px;
   margin-bottom: 1.4rem;
@@ -74,9 +74,9 @@
 }
 
 .v-pill.crit {
-  background: rgba(245, 158, 11, 0.22);
+  background: rgba(239, 68, 68, 0.16);
   color: #FCA5A5;
-  border-color: rgba(245, 158, 11, 0.5);
+  border-color: rgba(239, 68, 68, 0.45);
 }
 
 /* CrowdStrike Falcon Obsidian Dot-Grid Canvas for Mermaid Diagrams */
