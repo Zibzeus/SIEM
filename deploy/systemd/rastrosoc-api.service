@@ -8,7 +8,7 @@ User=root
 Group=wazuh
 WorkingDirectory=/opt/rastrosoc
 EnvironmentFile=-/etc/rastrosoc/rastro.env
-ExecStart=/usr/bin/gunicorn --worker-class gthread --workers 3 --threads 16 --bind 127.0.0.1:8090 --timeout 120 app:app
+ExecStart=/usr/bin/gunicorn --preload --worker-class gthread --workers 2 --threads 24 --bind 127.0.0.1:8090 --timeout 120 app:app
 Restart=always
 RestartSec=3
 

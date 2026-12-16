@@ -9,6 +9,7 @@ import re
 import secrets
 import shlex
 import socket
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import requests
+from requests.adapters import HTTPAdapter
 from flask import Flask, Response, jsonify, redirect, render_template, request
 from agent_studio import (
     DEFAULT_AGENTS,
@@ -356,13 +358,53 @@ def utc_now_ms():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
+_CH_LOCAL = threading.local()
+_FAST_CACHE = {}
+_FAST_CACHE_LOCK = threading.Lock()
+
+
+def _get_ch_session():
+    sess = getattr(_CH_LOCAL, "session", None)
+    if sess is None:
+        sess = requests.Session()
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+        sess.mount("http://", adapter)
+        sess.mount("https://", adapter)
+        _CH_LOCAL.session = sess
+    return sess
+
+
+def _cache_get(key, ttl_sec):
+    now = time.time()
+    with _FAST_CACHE_LOCK:
+        entry = _FAST_CACHE.get(key)
+        if entry and (now - entry[0]) < ttl_sec:
+            return entry[1]
+    return None
+
+
+def _cache_set(key, val):
+    with _FAST_CACHE_LOCK:
+        _FAST_CACHE[key] = (time.time(), val)
+    return val
+
+
+def _cache_invalidate(prefix=""):
+    with _FAST_CACHE_LOCK:
+        if not prefix:
+            _FAST_CACHE.clear()
+        else:
+            for k in [k for k in _FAST_CACHE if k.startswith(prefix)]:
+                _FAST_CACHE.pop(k, None)
+
+
 def ch_query(sql, params=None, fmt="JSON"):
     q = f"{sql} FORMAT {fmt}" if fmt else sql
     req_params = {"query": q}
     if params:
         for k, v in params.items():
             req_params[f"param_{k}"] = str(v)
-    r = requests.post(CH_URL, params=req_params, timeout=15)
+    r = _get_ch_session().post(CH_URL, params=req_params, timeout=15)
     if r.status_code != 200:
         raise RuntimeError(f"ClickHouse error {r.status_code}: {r.text[:300]}")
     if fmt == "JSON":
@@ -374,7 +416,7 @@ def ch_insert(table, rows):
     if not rows:
         return
     payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
-    r = requests.post(
+    r = _get_ch_session().post(
         CH_URL,
         params={"query": f"INSERT INTO {table} FORMAT JSONEachRow"},
         data=payload.encode("utf-8"),
@@ -1408,26 +1450,59 @@ def index():
 
 @app.route("/rastro-api/health")
 def health():
+    cached_counts = _cache_get("health:counts", 3.0)
     ch_ok = False
-    alerts_count = 0
-    pending_approvals = 0
-    try:
-        alerts_count = int((ch_query("SELECT count() AS c FROM rastrosoc.alerts").get("data") or [{}])[0].get("c", 0))
-        pending_approvals = int((ch_query("SELECT count() AS c FROM rastrosoc.approval_queue FINAL WHERE status = 'PENDING' AND expires_at > now('UTC')").get("data") or [{}])[0].get("c", 0))
-        open_cases = int((ch_query("SELECT count() AS c FROM rastrosoc.cases FINAL WHERE status IN ('OPEN','INVESTIGATING','CONTAINED')").get("data") or [{}])[0].get("c", 0))
-        ch_ok = True
-    except Exception:
+    if cached_counts is not None:
+        alerts_count, pending_approvals, open_cases, ch_ok = cached_counts
+    else:
+        alerts_count = 0
+        pending_approvals = 0
         open_cases = 0
+        try:
+            alerts_count = int((ch_query("SELECT count() AS c FROM rastrosoc.alerts").get("data") or [{}])[0].get("c", 0))
+            pending_approvals = int((ch_query("SELECT count() AS c FROM rastrosoc.approval_queue FINAL WHERE status = 'PENDING' AND expires_at > now('UTC')").get("data") or [{}])[0].get("c", 0))
+            open_cases = int((ch_query("SELECT count() AS c FROM rastrosoc.cases FINAL WHERE status IN ('OPEN','INVESTIGATING','CONTAINED')").get("data") or [{}])[0].get("c", 0))
+            ch_ok = True
+            _cache_set("health:counts", (alerts_count, pending_approvals, open_cases, True))
+        except Exception:
+            open_cases = 0
+
+    storage_comp = _cache_get("health:storage_comp", 30.0)
+    if storage_comp is None and ch_ok:
+        try:
+            sr = (ch_query(
+                "SELECT sum(data_uncompressed_bytes) AS raw_b, sum(data_compressed_bytes) AS disk_b "
+                "FROM system.parts WHERE database = 'rastrosoc' AND table = 'alerts' AND active = 1"
+            ).get("data") or [{}])[0]
+            raw_b = float(sr.get("raw_b") or 0.0)
+            disk_b = float(sr.get("disk_b") or 0.0)
+            storage_comp = {
+                "raw_mb": round(raw_b / (1024 * 1024), 2),
+                "disk_mb": round(disk_b / (1024 * 1024), 2),
+                "ratio": round(raw_b / max(disk_b, 1.0), 2) if raw_b else 0.0,
+            }
+            _cache_set("health:storage_comp", storage_comp)
+        except Exception:
+            storage_comp = {}
+
     cfg = load_config()
-    budget = check_budget_status(cfg) if ch_ok else {}
+    budget = _cache_get("health:budget", 4.0)
+    if budget is None:
+        budget = check_budget_status(cfg) if ch_ok else {}
+        _cache_set("health:budget", budget)
+
     cur_user = verify_user_request()
-    ing_metrics = {}
-    try:
-        mr = requests.get(INGESTOR_METRICS_URL, timeout=0.4)
-        if mr.status_code == 200:
-            ing_metrics = mr.json()
-    except Exception:
-        pass
+    ing_metrics = _cache_get("health:ing_metrics", 3.0)
+    if ing_metrics is None:
+        ing_metrics = {}
+        try:
+            mr = _get_ch_session().get(INGESTOR_METRICS_URL, timeout=0.4)
+            if mr.status_code == 200:
+                ing_metrics = mr.json()
+        except Exception:
+            pass
+        _cache_set("health:ing_metrics", ing_metrics)
+
     return jsonify({
         "ok": True,
         "clickhouse": ch_ok,
@@ -1435,6 +1510,7 @@ def health():
         "alerts_count": alerts_count,
         "pending_approvals": pending_approvals,
         "open_cases": open_cases,
+        "storage_compression": storage_comp or {},
         "ai_enabled": bool((cfg.get("ai") or {}).get("enabled")),
         "ai_model": (cfg.get("ai") or {}).get("model", ""),
         "phase_mode": (cfg.get("policy") or {}).get("phase_mode", "phase2_pilot"),
@@ -1892,6 +1968,7 @@ def toggle_safe_stop():
     reason = str(body.get("reason") or "Manual toggle from Governance UI")
     cfg["policy"]["safe_stop"] = val
     save_config(cfg)
+    _cache_invalidate("health:")
     append_audit("safe_stop_toggle", request.rastro_user, "human", f"safe_stop={val}", target="global", policy_decision="SAFE_STOP_ON" if val else "SAFE_STOP_OFF", details={"reason": reason})
     return jsonify({"ok": True, "safe_stop": val})
 
@@ -2073,7 +2150,13 @@ def internal_alert_hook():
 @require_auth(is_api=True)
 def mitre_matrix_endpoint():
     time_range = request.args.get("range", "30d")
-    return jsonify(build_mitre_matrix(ch_query, time_range=time_range))
+    ckey = f"mitre:{time_range}"
+    cached = _cache_get(ckey, 6.0)
+    if cached is not None:
+        return jsonify(cached)
+    res = build_mitre_matrix(ch_query, time_range=time_range)
+    _cache_set(ckey, res)
+    return jsonify(res)
 
 
 @app.route("/rastro-api/seams", methods=["GET", "POST"])
@@ -3144,13 +3227,20 @@ def user_detail_endpoint(username):
 @app.route("/rastro-api/edr/agents")
 @require_auth(is_api=True)
 def edr_agents_endpoint():
+    if request.args.get("nocache") != "1":
+        cached = _cache_get("agents:list", 4.0)
+        if cached is not None:
+            return jsonify(cached)
     cfg = load_config()
-    return jsonify(list_edr_agents(cfg))
+    res = list_edr_agents(cfg)
+    _cache_set("agents:list", res)
+    return jsonify(res)
 
 
 @app.route("/rastro-api/edr/check-versions", methods=["POST"])
 @require_auth(is_api=True)
 def edr_check_versions_endpoint():
+    _cache_invalidate("agents:")
     cfg = load_config()
     body = request.get_json(silent=True) or {}
     probe_rtr = bool(body.get("probe_rtr", True))
@@ -3405,6 +3495,7 @@ def rtr_sync_core_endpoint():
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     res = sync_rtr_core_to_shared(cfg)
+    _cache_invalidate("agents:")
     append_audit("rtr_sync", request.rastro_user, "rastro_rtr", "sync_core_shared", target="shared/default", policy_decision="ALLOW", details=res)
     return jsonify(res)
 
@@ -3476,6 +3567,7 @@ def rust_agent_register():
     if body.get("capabilities"):
         rec["capabilities"] = body["capabilities"]
     _update_rust_agents_file(aid, rec)
+    _cache_invalidate("agents:")
     return jsonify({"ok": True, "agent_id": aid, "sensor_id": rec["sensor_id"]})
 
 
