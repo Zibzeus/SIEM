@@ -621,6 +621,10 @@
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>EDR Fleet &amp; Kernel</span>
         <span class="pill ok" id="nav-edr-cnt">0</span>
       </div>
+      <div class="nav-item" data-view="exposure" onclick="go('exposure', this)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg>Exposure &amp; Vuln Mgmt</span>
+        <span class="pill warn" id="nav-exp-cnt">0</span>
+      </div>
       <div class="nav-item" data-view="ndr" onclick="go('ndr', this)">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>NDR Detections</span>
       </div>
@@ -1275,6 +1279,104 @@
               <div class="field"><label>Map to Sensor ID (optional, mis. 001 untuk juju-wsvr22)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
             </div>
             <div class="field"><label>1-Line Native Rust Agent Command</label><textarea id="rust-inst-cmd" rows="3" class="mono" readonly></textarea></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== EXPOSURE & VULNERABILITY MANAGEMENT ==================== -->
+      <section id="v-exposure" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Unified Exposure &amp; Vulnerability Management (Unified Rust Sensor + Defensive Probe)</h3>
+              <div class="card-sub">OSV.dev + CISA KEV + EPSS prioritization, CIS host hardening posture, open-port exposure, defensive network/TLS probe &amp; Nuclei/Trivy/SARIF import.</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn primary sm" onclick="triggerAgentExposureScan('')">Trigger Rust Agent Scan</button>
+              <button class="btn sm" onclick="syncKevFeed()">Sync CISA KEV</button>
+              <button class="btn sm" onclick="switchTab('exp','exp-probe-tab',null)">Run Network/TLS Probe</button>
+              <button class="btn sm" onclick="loadExposure(true)">Refresh</button>
+            </div>
+          </div>
+          <div class="kpis" style="grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; margin-bottom:14px">
+            <div class="kpi"><div class="kpi-l">Avg Exposure Risk</div><div class="kpi-v" id="exp-k-risk">-</div><div class="kpi-s">0–100 composite</div></div>
+            <div class="kpi"><div class="kpi-l">Avg CIS Hardening</div><div class="kpi-v" id="exp-k-post">-</div><div class="kpi-s" id="exp-k-pfail">0 failed checks</div></div>
+            <div class="kpi"><div class="kpi-l">CISA KEV Exploited</div><div class="kpi-v" id="exp-k-kev" style="color:var(--crit)">0</div><div class="kpi-s" id="exp-k-kevfeed">Feed: not synced</div></div>
+            <div class="kpi"><div class="kpi-l">Critical / High</div><div class="kpi-v" id="exp-k-ch">0</div><div class="kpi-s" id="exp-k-open">0 open findings</div></div>
+            <div class="kpi"><div class="kpi-l">Monitored Assets</div><div class="kpi-v" id="exp-k-assets">0</div><div class="kpi-s" id="exp-k-ports">0 open ports</div></div>
+          </div>
+          <div id="exp-action-banner" class="mono" style="display:none; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); margin-bottom:12px; font-size:12px"></div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="exp-assets-tab" onclick="switchTab('exp','exp-assets-tab',this)">Assets &amp; Attack Surface</button>
+            <button class="subtab" data-tab="exp-findings-tab" onclick="switchTab('exp','exp-findings-tab',this)">Prioritized CVEs &amp; Findings</button>
+            <button class="subtab" data-tab="exp-posture-tab" onclick="switchTab('exp','exp-posture-tab',this)">CIS Posture &amp; Hardening</button>
+            <button class="subtab" data-tab="exp-probe-tab" onclick="switchTab('exp','exp-probe-tab',this)">Network/TLS Probe &amp; Import</button>
+          </div>
+
+          <div id="exp-assets-tab" class="tab-pane active">
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Asset / IP</th><th>Source</th><th>OS &amp; Platform</th><th>Open Ports</th><th>CIS Hardening</th><th>Risk Score</th><th>KEV / Crit / High</th><th>Scanned (WIB)</th><th>Actions</th></tr></thead>
+                <tbody id="exp-assets-tb"><tr><td colspan="9" class="muted">Loading exposure assets...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-findings-tab" class="tab-pane">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:end">
+              <div class="field" style="min-width:130px"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
+              <div class="field" style="min-width:120px"><label>Severity</label><select id="exp-f-sev" onchange="loadExposureFindings()"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+              <div class="field" style="min-width:120px"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
+              <div class="field" style="min-width:220px; flex:1"><label>Filter CVE / Package / Host</label><input id="exp-f-q" type="text" placeholder="CVE-2024-, openssl, ssh, rastrosoc..." oninput="loadExposureFindings()" /></div>
+              <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-bottom:6px"><input id="exp-f-kev" type="checkbox" onchange="loadExposureFindings()" /> CISA KEV Only</label>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Priority</th><th>Asset</th><th>CVE / Check</th><th>Title &amp; Package</th><th>Threat Intel</th><th>Evidence</th><th>Actions</th></tr></thead>
+                <tbody id="exp-findings-tb"><tr><td colspan="7" class="muted">Loading prioritized findings...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-posture-tab" class="tab-pane">
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Host</th><th>Check ID</th><th>Status</th><th>Severity</th><th>Evidence &amp; Benchmark Detail</th><th>Remediation</th><th>Actions</th></tr></thead>
+                <tbody id="exp-posture-tb"><tr><td colspan="7" class="muted">Loading CIS posture checks...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-probe-tab" class="tab-pane">
+            <div class="grid-2" style="gap:14px">
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Defensive Agentless Network / TLS / HTTP Probe</h4>
+                <div class="card-sub" style="margin-bottom:10px">TCP connect port discovery, SSH/service banner check, X.509 certificate inspection &amp; HTTP security header audit. Restricted to RFC1918/loopback scope (max /24, 64 hosts).</div>
+                <div class="field"><label>Target IP or CIDR</label><input id="exp-probe-target" type="text" value="10.100.31.111" placeholder="10.100.31.111 or 10.100.31.0/24" /></div>
+                <div class="field"><label>Custom Ports (optional, comma-separated)</label><input id="exp-probe-ports" type="text" placeholder="Leave blank for 27 curated enterprise ports (22, 80, 443, 445, 3389, 8123...)" /></div>
+                <button class="btn primary sm" onclick="runNetworkProbeScan()">Run Defensive Probe</button>
+                <pre id="exp-probe-out" class="mono" style="display:none; margin-top:10px; max-height:220px; overflow:auto"></pre>
+              </div>
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Import External Scanner Report (Nuclei / Trivy / SARIF)</h4>
+                <div class="card-sub" style="margin-bottom:10px">Paste output JSON/JSONL atau upload file dari Nuclei, Trivy, atau GitHub SARIF; otomatis di-enrich dengan CISA KEV &amp; EPSS.</div>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Format</label><select id="exp-imp-fmt"><option value="auto">Auto Detect</option><option value="nuclei_jsonl">Nuclei JSONL</option><option value="trivy_json">Trivy JSON</option><option value="sarif">SARIF 2.1.0</option></select></div>
+                  <div class="field"><label>Or Upload File</label><input type="file" id="exp-imp-file" accept=".json,.jsonl,.sarif,.txt" onchange="loadExposureImportFile(this)" /></div>
+                </div>
+                <div class="field"><label>Scanner Output Payload</label><textarea id="exp-imp-raw" rows="4" class="mono" placeholder='{"template-id":"CVE-2024-xxxx","host":"https://10.100.31.111","info":{"name":"...","severity":"high"}}'></textarea></div>
+                <button class="btn good sm" onclick="importExposureReport()">Import &amp; Enrich Report</button>
+              </div>
+            </div>
+            <div style="margin-top:14px">
+              <h4>Recent Exposure Scans</h4>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Type</th><th>Target</th><th>Actor</th><th>Assets</th><th>Findings</th><th>Crit/High</th><th>Duration</th></tr></thead>
+                  <tbody id="exp-scans-tb"><tr><td colspan="8" class="muted">Loading scans...</td></tr></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2151,7 +2253,7 @@
     }
 
     function switchTab(group, tabId, btn) {
-      const secId = { corr: 'v-correlations', edr: 'v-edr', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings' }[group];
+      const secId = { corr: 'v-correlations', edr: 'v-edr', exp: 'v-exposure', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings' }[group];
       const sec = document.getElementById(secId);
       if (!sec) return;
       sec.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
@@ -2380,6 +2482,7 @@
         search: 'Command Center — ClickHouse Fast Search',
         correlations: 'Command Center — Falcon Threat Graph & Correlations',
         edr: 'Detection & Endpoints — EDR Fleet & Kernel Telemetry',
+        exposure: 'Detection & Endpoints — Unified Exposure & Vulnerability Management',
         ndr: 'Detection & Endpoints — ExtraHop NDR Detections',
         mitre: 'Detection & Endpoints — MITRE ATT&CK Coverage',
         iocs: 'Detection & Endpoints — Threat Intel Watchlist & Sweep',
@@ -2397,6 +2500,7 @@
       if (view === 'search') runSearch();
       if (view === 'ndr') loadNDR();
       if (view === 'edr') loadEdr();
+      if (view === 'exposure') loadExposure();
       if (view === 'correlations') loadCorrelations();
       if (view === 'iocs') loadIocs();
       if (view === 'mitre') loadMitre();
@@ -4057,6 +4161,183 @@
       out.textContent = JSON.stringify(await r.json(), null, 2);
     }
     async function signOut() { await fetch('/rastro-api/auth/logout', { method:'POST' }).catch(()=>{}); window.location.href = '/rastro/login'; }
+
+    let _expSelectedAsset = '';
+    function showExpBanner(msg, isErr=false) {
+      const el = document.getElementById('exp-action-banner');
+      if (!el) return;
+      el.style.display = 'block';
+      el.style.borderColor = isErr ? 'var(--crit)' : 'var(--ok)';
+      el.textContent = msg;
+    }
+    function expSevPill(sev) {
+      const s = String(sev || 'medium').toLowerCase();
+      const cls = s === 'critical' ? 'crit' : (s === 'high' ? 'warn' : (s === 'medium' ? 'info' : 'ok'));
+      return `<span class="pill ${cls}">${esc(s.toUpperCase())}</span>`;
+    }
+    async function loadExposure(nocache=false) {
+      const qs = nocache ? '?nocache=1' : '';
+      const [sum, assetsRes, scansRes] = await Promise.all([
+        fetch('/rastro-api/exposure/summary' + qs).then(r=>r.json()),
+        fetch('/rastro-api/exposure/assets').then(r=>r.json()),
+        fetch('/rastro-api/exposure/scans').then(r=>r.json()),
+      ]);
+      document.getElementById('exp-k-risk').textContent = `${sum.avg_exposure_score ?? 0}/100`;
+      document.getElementById('exp-k-post').textContent = `${sum.avg_posture_score ?? 100}%`;
+      document.getElementById('exp-k-pfail').textContent = `${sum.posture_open || 0} open posture fails`;
+      document.getElementById('exp-k-kev').textContent = sum.kev_open || 0;
+      document.getElementById('exp-k-kevfeed').textContent = `CISA KEV: ${sum.kev_feed_count || 0} (${sum.kev_synced_wib || 'never'})`;
+      document.getElementById('exp-k-ch').textContent = (sum.critical_open || 0) + (sum.high_open || 0);
+      document.getElementById('exp-k-open').textContent = `${sum.findings_open || 0} total open findings`;
+      document.getElementById('exp-k-assets').textContent = sum.assets_total || 0;
+      document.getElementById('exp-k-ports').textContent = `${sum.total_open_ports || 0} exposed ports`;
+      if (document.getElementById('nav-exp-cnt')) document.getElementById('nav-exp-cnt').textContent = (sum.critical_open || 0) + (sum.high_open || 0);
+
+      const assets = assetsRes.assets || [];
+      const atb = document.getElementById('exp-assets-tb');
+      atb.innerHTML = assets.length ? assets.map(a => {
+        const portsHtml = (a.open_ports || []).slice(0, 6).map(p => `<span class="pill ${p.exposed_all ? 'warn' : ''}">${esc(p.port)}/${esc(p.process || p.proto)}</span>`).join(' ');
+        const riskCls = a.exposure_score >= 70 ? 'crit' : (a.exposure_score >= 40 ? 'warn' : 'ok');
+        const srcBadge = a.source === 'rust_agent' ? '<span class="pill ok">Unified Sensor</span>' : (a.source === 'network_probe' ? '<span class="pill info">Net Probe</span>' : `<span class="pill">${esc(a.source)}</span>`);
+        const scanBtn = a.sensor_id ? `<button class="btn sm" onclick="triggerAgentExposureScan('${esc(a.sensor_id)}')">Scan</button> <button class="btn sm" onclick="openSensorFromAnywhere('${esc(a.sensor_id)}')">EDR/RTR</button>` : '';
+        return `<tr>
+          <td><strong>${esc(a.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(a.ip)}</div></td>
+          <td>${srcBadge}</td>
+          <td>${esc(a.os_name)}<div class="muted" style="font-size:11px">${a.packages_count || 0} pkgs</div></td>
+          <td>${portsHtml || '<span class="muted">-</span>'}</td>
+          <td><span class="pill ${a.posture_score >= 80 ? 'ok' : (a.posture_score >= 50 ? 'warn' : 'crit')}">${a.posture_score}%</span> <span class="muted" style="font-size:11px">(${a.posture_pass}/${(a.posture_pass||0)+(a.posture_fail||0)})</span></td>
+          <td><span class="pill ${riskCls}">${a.exposure_score}/100</span></td>
+          <td><span class="pill crit">KEV:${a.kev_count||0}</span> C:${a.cve_critical||0} H:${a.cve_high||0}</td>
+          <td class="mono" style="font-size:11px">${esc(a.scanned_at_wib || '-')}</td>
+          <td><button class="btn sm primary" onclick="_expSelectedAsset='${esc(a.asset_id)}';switchTab('exp','exp-findings-tab',null);loadExposureFindings()">Inspect</button> ${scanBtn}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="9" class="muted">No exposure assets scanned yet. Click Trigger Rust Agent Scan or Run Network/TLS Probe.</td></tr>';
+
+      const scans = scansRes.scans || [];
+      const stb = document.getElementById('exp-scans-tb');
+      stb.innerHTML = scans.length ? scans.map(s => `<tr>
+        <td class="mono" style="font-size:11px">${esc(s.started_at_wib)}</td>
+        <td><span class="pill">${esc(s.scan_type)}</span></td>
+        <td class="mono">${esc(s.target)}</td>
+        <td>${esc(s.triggered_by)}</td>
+        <td>${s.assets_scanned}</td>
+        <td>${s.findings_total}</td>
+        <td>${s.critical_high}</td>
+        <td class="mono">${s.duration_ms} ms</td>
+      </tr>`).join('') : '<tr><td colspan="8" class="muted">No exposure scans recorded yet.</td></tr>';
+
+      await Promise.all([loadExposureFindings(), loadExposurePosture()]);
+    }
+
+    async function loadExposureFindings() {
+      const params = new URLSearchParams();
+      const cat = document.getElementById('exp-f-cat')?.value || '';
+      const sev = document.getElementById('exp-f-sev')?.value || '';
+      const stat = document.getElementById('exp-f-stat')?.value || 'open';
+      const q = document.getElementById('exp-f-q')?.value.trim() || '';
+      const kev = document.getElementById('exp-f-kev')?.checked ? '1' : '';
+      if (_expSelectedAsset) params.set('asset_id', _expSelectedAsset);
+      if (cat) params.set('category', cat);
+      if (sev) params.set('severity', sev);
+      if (stat) params.set('status', stat);
+      if (q) params.set('q', q);
+      if (kev) params.set('kev_only', '1');
+      const d = await fetch('/rastro-api/exposure/findings?' + params.toString()).then(r=>r.json());
+      const rows = d.findings || [];
+      const tb = document.getElementById('exp-findings-tb');
+      tb.innerHTML = rows.length ? rows.map(f => {
+        const tiBadges = `${expSevPill(f.severity)} ${f.is_kev ? '<span class="pill crit">KEV</span>' : ''} ${f.epss_score > 0 ? `<span class="pill info">EPSS ${(f.epss_score*100).toFixed(1)}%</span>` : ''} ${f.runtime_exposed ? '<span class="pill warn">EXPOSED</span>' : ''}`;
+        const fixBtn = f.remediation_cmd && f.sensor_id ? `<button class="btn sm warn" onclick="queueExposureRemediation('${esc(f.asset_id)}','${esc(f.finding_id)}','${esc(f.sensor_id)}','${esc(f.ip)}',${JSON.stringify(f.remediation_cmd)},${JSON.stringify(f.title)})">HITL Fix</button>` : '';
+        return `<tr>
+          <td><strong class="mono">${f.priority_score}</strong>/100</td>
+          <td><strong>${esc(f.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(f.ip)}</div></td>
+          <td class="mono">${esc(f.cve_id)}<div class="muted" style="font-size:11px">${esc(f.category)}</div></td>
+          <td>${esc(f.title)}<div class="muted mono" style="font-size:11px">${esc(f.package_name)} ${esc(f.installed_version)} ${f.fixed_version ? '-> ' + esc(f.fixed_version) : ''}</div></td>
+          <td>${tiBadges}</td>
+          <td class="mono" style="font-size:11px; max-width:260px; white-space:normal">${esc(f.evidence)}</td>
+          <td style="white-space:nowrap">${fixBtn} <button class="btn sm ok" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','remediated')">Remediated</button> <button class="btn sm" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','accepted_risk')">Accept</button></td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="7" class="muted">No matching exposure findings.</td></tr>';
+    }
+
+    async function loadExposurePosture() {
+      const d = await fetch('/rastro-api/exposure/findings?category=posture&status=all&limit=100').then(r=>r.json());
+      const rows = d.findings || [];
+      const tb = document.getElementById('exp-posture-tb');
+      tb.innerHTML = rows.length ? rows.map(f => {
+        const isPass = f.status === 'remediated';
+        const fixBtn = !isPass && f.remediation_cmd && f.sensor_id ? `<button class="btn sm warn" onclick="queueExposureRemediation('${esc(f.asset_id)}','${esc(f.finding_id)}','${esc(f.sensor_id)}','${esc(f.ip)}',${JSON.stringify(f.remediation_cmd)},${JSON.stringify(f.title)})">Queue HITL Fix</button>` : '';
+        return `<tr>
+          <td><strong>${esc(f.hostname)}</strong></td>
+          <td class="mono">${esc(f.cve_id)}</td>
+          <td><span class="pill ${isPass ? 'ok' : 'crit'}">${isPass ? 'PASS' : 'FAIL'}</span></td>
+          <td>${expSevPill(f.severity)}</td>
+          <td>${esc(f.title)}<div class="muted mono" style="font-size:11px">${esc(f.evidence)}</div></td>
+          <td class="mono" style="font-size:11px; max-width:260px; white-space:normal">${esc(f.remediation_cmd || '-')}</td>
+          <td>${fixBtn}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="7" class="muted">No CIS posture findings recorded yet.</td></tr>';
+    }
+
+    async function triggerAgentExposureScan(sensorId='') {
+      showExpBanner('Triggering live Rust agent exposure inventory & CIS scan...');
+      const r = await fetch('/rastro-api/exposure/scan/agent', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({sensor_id: sensorId}) });
+      const d = await r.json();
+      if (!r.ok) { showExpBanner('Agent scan failed: ' + (d.error || r.status), true); return; }
+      showExpBanner(`Agent scan completed (${d.scanned} sensor): ${JSON.stringify((d.results||[])[0]?.summary || d)}`);
+      loadExposure(true);
+    }
+
+    async function syncKevFeed() {
+      showExpBanner('Syncing CISA Known Exploited Vulnerabilities (KEV) feed...');
+      const r = await fetch('/rastro-api/exposure/feeds/sync', { method:'POST' });
+      const d = await r.json();
+      if (!r.ok) { showExpBanner('KEV sync failed: ' + (d.error || r.status), true); return; }
+      showExpBanner(`CISA KEV synced: ${d.count} CVEs at ${d.synced_at_wib}`);
+      loadExposure(true);
+    }
+
+    async function runNetworkProbeScan() {
+      const target = document.getElementById('exp-probe-target').value.trim();
+      const ports = document.getElementById('exp-probe-ports').value.trim();
+      const out = document.getElementById('exp-probe-out');
+      out.style.display = 'block';
+      out.textContent = 'Running defensive TCP/TLS/HTTP probe...';
+      const r = await fetch('/rastro-api/exposure/scan/network', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target, ports}) });
+      const d = await r.json();
+      out.textContent = JSON.stringify(d, null, 2);
+      if (r.ok) loadExposure(true);
+    }
+
+    function loadExposureImportFile(input) {
+      const file = input?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById('exp-imp-raw').value = String(reader.result || ''); };
+      reader.readAsText(file);
+    }
+
+    async function importExposureReport() {
+      const payload = document.getElementById('exp-imp-raw').value.trim();
+      const format = document.getElementById('exp-imp-fmt').value;
+      const r = await fetch('/rastro-api/exposure/import', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({payload, format}) });
+      const d = await r.json();
+      if (!r.ok) { showExpBanner('Import failed: ' + (d.error || r.status), true); return; }
+      showExpBanner(`Imported ${d.findings_imported} findings (${d.format}), ${d.kev_matched} matched CISA KEV.`);
+      loadExposure(true);
+    }
+
+    async function setExposureFindingStatus(assetId, findingId, status) {
+      const r = await fetch('/rastro-api/exposure/findings/status', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({asset_id: assetId, finding_id: findingId, status}) });
+      if (r.ok) { showExpBanner(`Finding ${findingId} marked as ${status}.`); loadExposure(true); }
+    }
+
+    async function queueExposureRemediation(assetId, findingId, sensorId, ip, command, title) {
+      const r = await fetch('/rastro-api/exposure/remediate', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({asset_id: assetId, finding_id: findingId, sensor_id: sensorId, ip, command, title}) });
+      const d = await r.json();
+      if (r.ok) { showExpBanner(`Queued HITL approval ${d.approval_id} for #${sensorId} — review in HITL Approvals tab.`); loadHealth(); }
+      else showExpBanner('Failed to queue remediation: ' + (d.error || r.status), true);
+    }
 
     loadHealth();
     const h = (location.hash || '').replace('#', '');

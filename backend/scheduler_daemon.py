@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, "/opt/rastrosoc")
 
 import app as backend
+import exposure_engine
 from correlation_engine import DEFAULT_CORRELATION_RULES, run_retrospection
 from soc_platform import check_sensor_heartbeats
 
@@ -28,6 +29,7 @@ def load_state():
         "last_retrospect_ts": 0,
         "last_silence_alert_ts": 0,
         "last_digest_date_wib": "",
+        "last_kev_sync_ts": 0,
         "last_heartbeat_summary": {},
         "last_retrospect_summary": {},
     }
@@ -117,6 +119,21 @@ def tick_once():
                 )
         except Exception as e:
             print(f"[scheduler] digest error: {e}", flush=True)
+
+    # 4. Daily CISA KEV Exposure Feed Sync (24h)
+    if now - float(st.get("last_kev_sync_ts") or 0) >= 86400:
+        try:
+            kres = exposure_engine.sync_cisa_kev(timeout=20)
+            st["last_kev_sync_ts"] = now
+            st["last_kev_sync_summary"] = kres
+            changed = True
+            backend.append_audit(
+                "exposure_feeds", "rastro-scheduler", "exposure_engine",
+                "daily_kev_sync", target="cisa_kev", policy_decision="ALLOW",
+                details=kres,
+            )
+        except Exception as e:
+            print(f"[scheduler] kev sync error: {e}", flush=True)
 
     if changed:
         save_state(st)

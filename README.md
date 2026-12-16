@@ -1,6 +1,6 @@
 # RastroSOC — Personal Open-Source Agentic SOC & SIEM
 
-**RastroSOC** is a personal open-source **Agentic SOC** platform built around **ClickHouse SIEM**, **kernel-level EDR**, **behavioral IOA**, **Real Time Response (RTR)**, **19 MCP AI tools**, **Human-in-the-Loop (HITL) governance**, and **MITRE ATT&CK correlation**.
+**RastroSOC** is a personal open-source **Agentic SOC** platform built around **ClickHouse SIEM**, **Unified Rust Sensor (`rastro-agent` v1.1.0)**, **Exposure & Vulnerability Management**, **kernel-level EDR**, **behavioral IOA**, **Real Time Response (RTR)**, **21 MCP AI tools**, **Human-in-the-Loop (HITL) governance**, and **MITRE ATT&CK correlation**.
 
 All timestamps across dashboards, histograms, correlation stories, exported reports, and AI context default cleanly to **WIB (`Asia/Jakarta`, UTC+7)**.
 
@@ -45,8 +45,11 @@ flowchart TB
   - On-demand contextual pull across **NDR, EDR, Identity, CDR, NGFW, and Threat Intel (VT / AbuseIPDB / OTX)**.
 - **Incident Case Management, SLA & Branded HTML/Print-PDF Reports:**
   - Full case lifecycle (`OPEN` → `INVESTIGATING` → `CONTAINED` → `RESOLVED`), automatic **MTTA / MTTR SLA**, and standalone printable HTML reports with embedded logo and SVG graphs.
-- **SKILL.md Studio, Custom AI Agent Studio & 19-Tool MCP Server:**
-  - Create/upload `SKILL.md` SOP playbooks, build custom AI SOC Agents bound to specific skills & read-only tools, and expose **19 read-only MCP tools** via `/rastro-mcp` for Claude Desktop, Gemini CLI, or Codex.
+- **Unified Exposure & Vulnerability Management (Agent + Defensive Network Probe):**
+  - **1-Sensor Agent Collection (`rastro-agent` v1.1.0, Linux & Windows):** Software/OS package & hotfix inventory (`dpkg`/`rpm`/Registry Uninstall+KB), listening open ports, and CIS Host Hardening checks matched against **OSV.dev + CISA KEV + FIRST EPSS**.
+  - **Defensive Agentless Network/TLS/HTTP Probe & Importer:** RFC1918-scoped port/banner discovery, X.509/TLS inspection, HTTP security header audit, and Nuclei JSONL / Trivy JSON / SARIF importer with HITL RTR remediation queuing.
+- **SKILL.md Studio, Custom AI Agent Studio & 21-Tool MCP Server:**
+  - Create/upload `SKILL.md` SOP playbooks, build custom AI SOC Agents bound to specific skills & read-only tools, and expose **21 read-only MCP tools** via `/rastro-mcp` for Claude Desktop, Gemini CLI, or Codex.
 - **Per-Company MSSP Governance, HITL, FinOps & Immutable Audit:**
   - Independent Policy & Compliance profiles per company/tenant (**ISO 27001:2022**, **NIST CSF 2.0**, **UU PDP 27/2022 & BSSN**, **OJK POJK 11/2022**, **PCI-DSS 4.0**, **SOC 2 Type II**, **HIPAA**) with 1-click industry presets & custom controls.
   - Tier-2 **Human-in-the-Loop (HITL)** approval gate, live firewall/EDR connectors (`FortiGate`, `Palo Alto`, `MikroTik`, `Webhook`), Telegram inline approvals, AI FinOps token circuit breaker, and **SHA-256 hash-chained audit ledger**.

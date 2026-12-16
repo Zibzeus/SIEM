@@ -328,3 +328,83 @@ ENGINE = MergeTree
 ORDER BY (ts, cmd_id)
 TTL toDateTime(ts) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.exposure_assets
+(
+    `asset_id` String,
+    `sensor_id` String,
+    `hostname` String,
+    `ip` String,
+    `os_name` String,
+    `platform` LowCardinality(String),
+    `arch` LowCardinality(String),
+    `source` LowCardinality(String),
+    `packages_count` UInt32,
+    `open_ports_count` UInt16,
+    `cve_critical` UInt16,
+    `cve_high` UInt16,
+    `cve_medium` UInt16,
+    `cve_low` UInt16,
+    `kev_count` UInt16,
+    `posture_pass` UInt16,
+    `posture_fail` UInt16,
+    `posture_score` UInt8,
+    `exposure_score` UInt8,
+    `inventory_hash` String,
+    `open_ports_json` String CODEC(ZSTD(3)),
+    `packages_sample_json` String CODEC(ZSTD(6)),
+    `scanned_at` DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(scanned_at)
+ORDER BY (asset_id)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.exposure_findings
+(
+    `finding_id` String,
+    `asset_id` String,
+    `sensor_id` String,
+    `hostname` String,
+    `ip` String,
+    `category` LowCardinality(String),
+    `cve_id` String,
+    `title` String CODEC(ZSTD(3)),
+    `package_name` String,
+    `installed_version` String,
+    `fixed_version` String,
+    `severity` LowCardinality(String),
+    `cvss_score` Float32,
+    `epss_score` Float32,
+    `is_kev` UInt8,
+    `runtime_exposed` UInt8,
+    `priority_score` UInt8,
+    `port` UInt16,
+    `protocol` LowCardinality(String),
+    `evidence` String CODEC(ZSTD(6)),
+    `remediation_cmd` String CODEC(ZSTD(3)),
+    `status` LowCardinality(String),
+    `first_seen` DateTime64(3, 'UTC'),
+    `last_seen` DateTime64(3, 'UTC')
+)
+ENGINE = ReplacingMergeTree(last_seen)
+ORDER BY (asset_id, finding_id)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.exposure_scans
+(
+    `scan_id` String,
+    `scan_type` LowCardinality(String),
+    `target` String,
+    `triggered_by` String,
+    `status` LowCardinality(String),
+    `assets_scanned` UInt32,
+    `findings_total` UInt32,
+    `critical_high` UInt32,
+    `duration_ms` UInt32,
+    `summary_json` String CODEC(ZSTD(3)),
+    `started_at` DateTime64(3, 'UTC')
+)
+ENGINE = MergeTree
+ORDER BY (started_at, scan_id)
+TTL toDateTime(started_at) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;

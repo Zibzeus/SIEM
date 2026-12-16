@@ -16,6 +16,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 #[derive(Debug)]
 struct NoCertVerifier;
 
@@ -70,6 +73,7 @@ struct PollJob {
     session_id: Option<String>,
     command: String,
     cwd: Option<String>,
+    #[allow(dead_code)]
     agent_id: Option<String>,
 }
 
@@ -126,26 +130,55 @@ fn detect_primary_ip() -> String {
     "127.0.0.1".to_string()
 }
 
-fn detect_os_pretty() -> String {
+fn detect_os_meta() -> (String, String, String, String) {
     #[cfg(target_os = "linux")]
     {
+        let mut pretty = "Linux".to_string();
+        let mut os_id = "linux".to_string();
+        let mut os_ver = String::new();
         if let Ok(raw) = fs::read_to_string("/etc/os-release") {
             for line in raw.lines() {
                 if let Some(rest) = line.strip_prefix("PRETTY_NAME=") {
-                    return rest.trim_matches('"').to_string();
+                    pretty = rest.trim_matches('"').to_string();
+                } else if let Some(rest) = line.strip_prefix("ID=") {
+                    os_id = rest.trim_matches('"').to_lowercase();
+                } else if let Some(rest) = line.strip_prefix("VERSION_ID=") {
+                    os_ver = rest.trim_matches('"').to_string();
                 }
             }
         }
-        return "Linux".to_string();
+        let kernel = Command::new("uname")
+            .arg("-r")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        return (pretty, os_id, os_ver, kernel);
     }
     #[cfg(target_os = "windows")]
     {
-        return "Microsoft Windows".to_string();
+        let ps = "$os=Get-CimInstance Win32_OperatingSystem; @{c=$os.Caption;v=$os.Version;b=$os.BuildNumber} | ConvertTo-Json -Compress";
+        if let Ok(out) = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            .output()
+        {
+            if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+                let cap = v.get("c").and_then(|x| x.as_str()).unwrap_or("Microsoft Windows").trim().to_string();
+                let ver = v.get("v").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let bld = v.get("b").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                return (cap, "windows".to_string(), ver, bld);
+            }
+        }
+        return ("Microsoft Windows".to_string(), "windows".to_string(), String::new(), String::new());
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
-        return env::consts::OS.to_string();
+        return (env::consts::OS.to_string(), env::consts::OS.to_string(), String::new(), String::new());
     }
+}
+
+fn detect_os_pretty() -> String {
+    detect_os_meta().0
 }
 
 fn read_rss_mb() -> f64 {
@@ -159,6 +192,447 @@ fn read_rss_mb() -> f64 {
         }
     }
     0.0
+}
+
+fn collect_packages() -> Vec<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut pkgs = Vec::new();
+        if let Ok(out) = Command::new("dpkg-query")
+            .args(["-W", "-f=${Package}\t${Version}\n"])
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    if pkgs.len() >= 1500 {
+                        break;
+                    }
+                    if let Some((name, ver)) = line.split_once('\t') {
+                        let n = name.trim();
+                        let v = ver.trim();
+                        if !n.is_empty() && !v.is_empty() {
+                            pkgs.push(json!({"name": n, "version": v}));
+                        }
+                    }
+                }
+                if !pkgs.is_empty() {
+                    return pkgs;
+                }
+            }
+        }
+        if let Ok(out) = Command::new("rpm")
+            .args(["-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\n"])
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    if pkgs.len() >= 1500 {
+                        break;
+                    }
+                    if let Some((name, ver)) = line.split_once('\t') {
+                        let n = name.trim();
+                        let v = ver.trim();
+                        if !n.is_empty() && !v.is_empty() {
+                            pkgs.push(json!({"name": n, "version": v}));
+                        }
+                    }
+                }
+            }
+        }
+        return pkgs;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let ps = "$items = @(); foreach ($p in @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')) { $items += Get-ItemProperty $p -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Select-Object @{n='name';e={$_.DisplayName}}, @{n='version';e={if($_.DisplayVersion){$_.DisplayVersion}else{'unknown'}}} }; $items += Get-HotFix -ErrorAction SilentlyContinue | Select-Object @{n='name';e={$_.HotFixID}}, @{n='version';e={'installed'}}; $items | Select-Object -First 1000 | ConvertTo-Json -Compress";
+        if let Ok(out) = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            .output()
+        {
+            if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(arr) = v.as_array() {
+                    return arr.clone();
+                } else if v.is_object() {
+                    return vec![v];
+                }
+            }
+        }
+        return Vec::new();
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Vec::new()
+    }
+}
+
+fn collect_open_ports() -> Vec<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut ports = Vec::new();
+        if let Ok(out) = Command::new("ss").args(["-tulnpH"]).output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    let cols: Vec<&str> = line.split_whitespace().collect();
+                    if cols.len() < 5 {
+                        continue;
+                    }
+                    let proto = cols[0].to_lowercase();
+                    let state = cols[1].to_uppercase();
+                    if proto.starts_with("tcp") && state != "LISTEN" {
+                        continue;
+                    }
+                    let local = cols[4];
+                    let (bind_raw, port_raw) = match local.rsplit_once(':') {
+                        Some(pair) => pair,
+                        None => continue,
+                    };
+                    let port: u16 = match port_raw.parse() {
+                        Ok(p) if p > 0 => p,
+                        _ => continue,
+                    };
+                    let bind_addr = bind_raw.trim_matches(|c| c == '[' || c == ']').to_string();
+                    let exposed_all = matches!(bind_addr.as_str(), "0.0.0.0" | "*" | "::" | "");
+                    let mut proc_name = String::new();
+                    let mut pid: u32 = 0;
+                    if cols.len() >= 7 {
+                        let rest = cols[6..].join(" ");
+                        if let Some(q1) = rest.find('"') {
+                            if let Some(q2) = rest[q1 + 1..].find('"') {
+                                proc_name = rest[q1 + 1..q1 + 1 + q2].to_string();
+                            }
+                        }
+                        if let Some(pidx) = rest.find("pid=") {
+                            let after = &rest[pidx + 4..];
+                            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                            pid = digits.parse().unwrap_or(0);
+                        }
+                    }
+                    ports.push(json!({
+                        "proto": if proto.starts_with("udp") { "udp" } else { "tcp" },
+                        "bind_addr": bind_addr,
+                        "port": port,
+                        "process": proc_name,
+                        "pid": pid,
+                        "exposed_all": exposed_all,
+                    }));
+                }
+            }
+        }
+        return ports;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let ps = "$pm=@{}; Get-Process | ForEach-Object { $pm[$_.Id]=$_.ProcessName }; Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -First 200 @{n='proto';e={'tcp'}}, @{n='bind_addr';e={$_.LocalAddress}}, @{n='port';e={[int]$_.LocalPort}}, @{n='pid';e={[int]$_.OwningProcess}}, @{n='process';e={$pm[$_.OwningProcess]}}, @{n='exposed_all';e={$_.LocalAddress -in @('0.0.0.0','::','*')}} | ConvertTo-Json -Compress";
+        if let Ok(out) = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            .output()
+        {
+            if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(arr) = v.as_array() {
+                    return arr.clone();
+                } else if v.is_object() {
+                    return vec![v];
+                }
+            }
+        }
+        return Vec::new();
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_ssh_effective_param(param: &str) -> Option<String> {
+    if let Ok(out) = Command::new("sshd").arg("-T").output() {
+        if out.status.success() {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            let needle = format!("{} ", param.to_lowercase());
+            for line in txt.lines() {
+                let l = line.trim().to_lowercase();
+                if let Some(val) = l.strip_prefix(&needle) {
+                    return Some(val.trim().to_string());
+                }
+            }
+        }
+    }
+    if let Ok(cfg) = fs::read_to_string("/etc/ssh/sshd_config") {
+        let needle = param.to_lowercase();
+        for line in cfg.lines() {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            let mut parts = t.split_whitespace();
+            if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+                if k.to_lowercase() == needle {
+                    return Some(v.to_lowercase());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn collect_posture_checks() -> Vec<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut checks = Vec::new();
+
+        // 1. SSH PermitRootLogin
+        let root_login = read_ssh_effective_param("permitrootlogin").unwrap_or_else(|| "unknown".to_string());
+        let root_pass = matches!(root_login.as_str(), "no" | "prohibit-password" | "forced-commands-only");
+        checks.push(json!({
+            "check_id": "CIS-LNX-SSH-ROOT",
+            "title": "SSH Root Login Restricted (PermitRootLogin)",
+            "severity": "high",
+            "passed": root_pass,
+            "evidence": format!("PermitRootLogin = {}", root_login),
+            "remediation": "sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config && systemctl reload ssh"
+        }));
+
+        // 2. SSH PasswordAuthentication
+        let pass_auth = read_ssh_effective_param("passwordauthentication").unwrap_or_else(|| "yes".to_string());
+        let pass_ok = pass_auth == "no";
+        checks.push(json!({
+            "check_id": "CIS-LNX-SSH-PASS",
+            "title": "SSH Password Authentication Disabled (Key-Only)",
+            "severity": "medium",
+            "passed": pass_ok,
+            "evidence": format!("PasswordAuthentication = {}", pass_auth),
+            "remediation": "sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config && systemctl reload ssh"
+        }));
+
+        // 3. Host Firewall active
+        let ufw_active = Command::new("ufw")
+            .arg("status")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("status: active"))
+            .unwrap_or(false);
+        let ipt_active = if !ufw_active {
+            Command::new("iptables")
+                .args(["-S"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.starts_with("-A ")).count() > 0)
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        let fw_pass = ufw_active || ipt_active;
+        checks.push(json!({
+            "check_id": "CIS-LNX-FW",
+            "title": "Linux Host Firewall Active (ufw/iptables)",
+            "severity": "high",
+            "passed": fw_pass,
+            "evidence": if ufw_active { "ufw status: active" } else if ipt_active { "iptables rules present" } else { "No active ufw/iptables rules detected" },
+            "remediation": "ufw allow 22/tcp && ufw allow 443/tcp && ufw --force enable"
+        }));
+
+        // 4. auditd active
+        let auditd_ok = Command::new("systemctl")
+            .args(["is-active", "auditd"])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "active")
+            .unwrap_or(false);
+        checks.push(json!({
+            "check_id": "CIS-LNX-AUDITD",
+            "title": "Kernel Audit Daemon (auditd) Running",
+            "severity": "medium",
+            "passed": auditd_ok,
+            "evidence": if auditd_ok { "systemctl is-active auditd = active" } else { "auditd is not active" },
+            "remediation": "systemctl enable --now auditd"
+        }));
+
+        // 5. sudo NOPASSWD ALL check
+        let mut nopass_hits = Vec::new();
+        if let Ok(s) = fs::read_to_string("/etc/sudoers") {
+            if s.lines().any(|l| !l.trim_start().starts_with('#') && l.contains("NOPASSWD:") && l.contains("ALL")) {
+                nopass_hits.push("/etc/sudoers".to_string());
+            }
+        }
+        if let Ok(ents) = fs::read_dir("/etc/sudoers.d") {
+            for ent in ents.flatten() {
+                if let Ok(s) = fs::read_to_string(ent.path()) {
+                    if s.lines().any(|l| !l.trim_start().starts_with('#') && l.contains("NOPASSWD:") && l.contains("ALL")) {
+                        nopass_hits.push(ent.path().display().to_string());
+                    }
+                }
+            }
+        }
+        let sudo_pass = nopass_hits.is_empty();
+        checks.push(json!({
+            "check_id": "CIS-LNX-SUDO-NOPASS",
+            "title": "No Unrestricted NOPASSWD: ALL Sudoers Rules",
+            "severity": "high",
+            "passed": sudo_pass,
+            "evidence": if sudo_pass { "No NOPASSWD ALL entries found".to_string() } else { format!("Found NOPASSWD:ALL in {}", nopass_hits.join(", ")) },
+            "remediation": "Review /etc/sudoers.d/ and scope NOPASSWD rules to specific binaries"
+        }));
+
+        // 6. /etc/shadow permissions
+        let (shadow_pass, shadow_ev) = match fs::metadata("/etc/shadow") {
+            Ok(m) => {
+                let mode = m.permissions().mode() & 0o777;
+                (mode <= 0o640 && (mode & 0o007) == 0, format!("/etc/shadow mode = {:o}", mode))
+            }
+            Err(e) => (false, format!("stat failed: {}", e)),
+        };
+        checks.push(json!({
+            "check_id": "CIS-LNX-SHADOW-PERM",
+            "title": "Restricted Permissions on /etc/shadow (<= 0640)",
+            "severity": "medium",
+            "passed": shadow_pass,
+            "evidence": shadow_ev,
+            "remediation": "chmod 0640 /etc/shadow && chown root:shadow /etc/shadow"
+        }));
+
+        // 7. Kernel ASLR
+        let aslr_val = fs::read_to_string("/proc/sys/kernel/randomize_va_space")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        checks.push(json!({
+            "check_id": "CIS-LNX-ASLR",
+            "title": "Kernel Address Space Layout Randomization (ASLR = 2)",
+            "severity": "low",
+            "passed": aslr_val == "2",
+            "evidence": format!("kernel.randomize_va_space = {}", if aslr_val.is_empty() { "unknown" } else { &aslr_val }),
+            "remediation": "sysctl -w kernel.randomize_va_space=2"
+        }));
+
+        // 8. Core dumps restricted for SUID
+        let dump_val = fs::read_to_string("/proc/sys/fs/suid_dumpable")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        checks.push(json!({
+            "check_id": "CIS-LNX-CORE-DUMP",
+            "title": "SUID Core Dumps Restricted (fs.suid_dumpable = 0)",
+            "severity": "low",
+            "passed": dump_val == "0",
+            "evidence": format!("fs.suid_dumpable = {}", if dump_val.is_empty() { "unknown" } else { &dump_val }),
+            "remediation": "sysctl -w fs.suid_dumpable=0"
+        }));
+
+        return checks;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let ps = r#"
+$res = @()
+try {
+  $fw = Get-NetFirewallProfile -ErrorAction SilentlyContinue
+  $ok = ($fw | Where-Object { -not $_.Enabled }).Count -eq 0 -and $fw.Count -gt 0
+  $res += @{check_id='CIS-WIN-FW'; title='Windows Defender Firewall Enabled (All Profiles)'; severity='high'; passed=[bool]$ok; evidence=(($fw | ForEach-Object {"$($_.Name)=$($_.Enabled)"}) -join ', '); remediation='Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True'}
+} catch {}
+try {
+  $smb = Get-SmbServerConfiguration -ErrorAction SilentlyContinue
+  $ok = $null -ne $smb -and (-not $smb.EnableSMB1Protocol)
+  $res += @{check_id='CIS-WIN-SMBV1'; title='SMBv1 Protocol Disabled'; severity='critical'; passed=[bool]$ok; evidence="EnableSMB1Protocol=$($smb.EnableSMB1Protocol)"; remediation='Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force'}
+} catch {}
+try {
+  $mp = Get-MpComputerStatus -ErrorAction SilentlyContinue
+  $ok = $null -ne $mp -and [bool]$mp.RealTimeProtectionEnabled
+  $res += @{check_id='CIS-WIN-DEFENDER'; title='Microsoft Defender Real-Time Protection Enabled'; severity='high'; passed=[bool]$ok; evidence="RealTimeProtectionEnabled=$($mp.RealTimeProtectionEnabled)"; remediation='Set-MpPreference -DisableRealtimeMonitoring $false'}
+} catch {}
+try {
+  $nla = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -ErrorAction SilentlyContinue).UserAuthentication
+  $res += @{check_id='CIS-WIN-RDP-NLA'; title='RDP Network Level Authentication (NLA) Required'; severity='high'; passed=($nla -eq 1); evidence="UserAuthentication=$nla"; remediation="Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1"}
+} catch {}
+try {
+  $uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+  $res += @{check_id='CIS-WIN-UAC'; title='Windows User Account Control (UAC) Enabled'; severity='medium'; passed=($uac -eq 1); evidence="EnableLUA=$uac"; remediation="Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -Value 1"}
+} catch {}
+try {
+  $g = Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -like '*-501' } | Select-Object -First 1
+  $ok = $null -eq $g -or (-not $g.Enabled)
+  $res += @{check_id='CIS-WIN-GUEST'; title='Built-in Guest Account Disabled'; severity='medium'; passed=[bool]$ok; evidence="GuestEnabled=$($g.Enabled)"; remediation="Disable-LocalUser -Name '$($g.Name)'"}
+} catch {}
+$res | ConvertTo-Json -Compress
+"#;
+        if let Ok(out) = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            .output()
+        {
+            if let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) {
+                if let Some(arr) = v.as_array() {
+                    return arr.clone();
+                } else if v.is_object() {
+                    return vec![v];
+                }
+            }
+        }
+        return Vec::new();
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        Vec::new()
+    }
+}
+
+fn build_exposure_payload(agent_id: &str, sensor_id: &str, hostname: &str, host_ip: &str) -> (String, Value) {
+    let (os_pretty, os_id, os_version, kernel) = detect_os_meta();
+    let packages = collect_packages();
+    let open_ports = collect_open_ports();
+    let posture_checks = collect_posture_checks();
+
+    let canonical = json!({
+        "os": os_pretty,
+        "os_id": os_id,
+        "os_version": os_version,
+        "kernel": kernel,
+        "packages": packages,
+        "open_ports": open_ports,
+        "posture_checks": posture_checks,
+    });
+    let mut hasher = Sha256::new();
+    hasher.update(canonical.to_string().as_bytes());
+    let inv_hash = hex::encode(hasher.finalize());
+
+    let payload = json!({
+        "agent_id": agent_id,
+        "sensor_id": sensor_id,
+        "hostname": hostname,
+        "ip": host_ip,
+        "os": os_pretty,
+        "os_id": os_id,
+        "os_version": os_version,
+        "kernel": kernel,
+        "platform": env::consts::OS,
+        "arch": env::consts::ARCH,
+        "version": env!("CARGO_PKG_VERSION"),
+        "inventory_hash": inv_hash,
+        "packages": packages,
+        "open_ports": open_ports,
+        "posture_checks": posture_checks,
+        "scanned_wib": wib_now(),
+    });
+    (inv_hash, payload)
+}
+
+fn send_exposure_report(http: &ureq::Agent, server: &str, token: &str, payload: &Value) -> Result<Value, String> {
+    match http
+        .post(&format!("{}/rastro-api/agent/exposure", server))
+        .set("X-Rastro-Agent-Token", token)
+        .send_json(payload.clone())
+    {
+        Ok(resp) => {
+            let status = resp.status();
+            let val = resp.into_json::<Value>().unwrap_or_else(|_| json!({"status": status}));
+            Ok(val)
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let txt = resp.into_string().unwrap_or_default();
+            Err(format!("HTTP {}: {}", code, txt))
+        }
+        Err(e) => Err(format!("Transport error: {}", e)),
+    }
 }
 
 fn build_http_agent(insecure: bool) -> ureq::Agent {
@@ -226,7 +700,15 @@ fn split_verb(raw: &str) -> (String, String) {
     }
 }
 
-fn execute_native_rtr(job: &PollJob, cwd_map: &mut HashMap<String, PathBuf>, agent_id: &str, sensor_id: &str) -> JobResult {
+fn execute_native_rtr(
+    job: &PollJob,
+    cwd_map: &mut HashMap<String, PathBuf>,
+    agent_id: &str,
+    sensor_id: &str,
+    http: &ureq::Agent,
+    server: &str,
+    token: &str,
+) -> JobResult {
     let t0 = Instant::now();
     let sess_id = job.session_id.clone().unwrap_or_else(|| "default".to_string());
     let default_dir = job
@@ -252,9 +734,24 @@ fn execute_native_rtr(job: &PollJob, cwd_map: &mut HashMap<String, PathBuf>, age
                 "os": env::consts::OS,
                 "arch": env::consts::ARCH,
                 "rss_mb": read_rss_mb(),
+                "capabilities": ["rtr-native", "exposure-inventory", "cis-posture", "open-ports"],
                 "ts_wib": wib_now(),
             })
             .to_string();
+        }
+        "exposure_scan" => {
+            let hostname = detect_hostname();
+            let host_ip = detect_primary_ip();
+            let (_hash, payload) = build_exposure_payload(agent_id, sensor_id, &hostname, &host_ip);
+            match send_exposure_report(http, server, token, &payload) {
+                Ok(val) => {
+                    stdout = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
+                }
+                Err(e) => {
+                    code = 1;
+                    stderr = format!("Exposure scan upload failed: {}", e);
+                }
+            }
         }
         "pwd" => {
             stdout = cwd.display().to_string();
@@ -485,6 +982,11 @@ fn main() {
     let mut token = env::var("RASTRO_AGENT_TOKEN").unwrap_or_default();
     let mut sensor_id = env::var("RASTRO_SENSOR_ID").unwrap_or_default();
     let mut insecure = env::var("RASTRO_INSECURE").map(|v| v == "1" || v == "true").unwrap_or(true);
+    let exposure_interval_sec: u64 = env::var("RASTRO_EXPOSURE_INTERVAL_SEC")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&v| v >= 300)
+        .unwrap_or(21600);
 
     let mut i = 1;
     while i < args.len() {
@@ -528,7 +1030,10 @@ fn main() {
     let mut cwd_map: HashMap<String, PathBuf> = HashMap::new();
     let mut backoff = 1u64;
 
-    eprintln!("[rastro-agent] RastroSOC Rust Native Agent v{} starting | server={} | agent_id={} | sensor_id={}", env!("CARGO_PKG_VERSION"), server, agent_id, sensor_id);
+    eprintln!(
+        "[rastro-agent] RastroSOC Rust Unified Sensor v{} starting | server={} | agent_id={} | sensor_id={}",
+        env!("CARGO_PKG_VERSION"), server, agent_id, sensor_id
+    );
 
     // Initial register
     loop {
@@ -542,7 +1047,7 @@ fn main() {
             "arch": env::consts::ARCH,
             "version": env!("CARGO_PKG_VERSION"),
             "rss_mb": read_rss_mb(),
-            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat"]
+            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports"]
         });
         match http
             .post(&format!("{}/rastro-api/agent/register", server))
@@ -567,6 +1072,19 @@ fn main() {
         backoff = (backoff * 2).min(15);
     }
 
+    // Initial exposure collection on startup (non-blocking retry on next interval if API fails)
+    let mut last_inv_hash = String::new();
+    let (init_hash, init_payload) = build_exposure_payload(&agent_id, &sensor_id, &hostname, &host_ip);
+    match send_exposure_report(&http, &server, &token, &init_payload) {
+        Ok(v) => {
+            last_inv_hash = init_hash;
+            eprintln!("[rastro-agent] initial exposure inventory uploaded: {}", v);
+        }
+        Err(e) => eprintln!("[rastro-agent] initial exposure upload skipped/error: {}", e),
+    }
+    let mut last_exposure = Instant::now();
+    let mut last_exposure_upload = Instant::now();
+
     // Main poll loop
     let mut last_reg = Instant::now();
     loop {
@@ -584,8 +1102,24 @@ fn main() {
                     "arch": env::consts::ARCH,
                     "version": env!("CARGO_PKG_VERSION"),
                     "rss_mb": read_rss_mb(),
+                    "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports"],
                 }));
             last_reg = Instant::now();
+        }
+
+        if last_exposure.elapsed() >= Duration::from_secs(exposure_interval_sec) {
+            let cur_ip = detect_primary_ip();
+            let (new_hash, exp_payload) = build_exposure_payload(&agent_id, &sensor_id, &hostname, &cur_ip);
+            if new_hash != last_inv_hash || last_exposure_upload.elapsed() >= Duration::from_secs(86400) {
+                match send_exposure_report(&http, &server, &token, &exp_payload) {
+                    Ok(_) => {
+                        last_inv_hash = new_hash;
+                        last_exposure_upload = Instant::now();
+                    }
+                    Err(e) => eprintln!("[rastro-agent] periodic exposure error: {}", e),
+                }
+            }
+            last_exposure = Instant::now();
         }
 
         let poll_url = format!("{}/rastro-api/agent/poll?agent_id={}&timeout=18", server, agent_id);
@@ -594,7 +1128,7 @@ fn main() {
                 backoff = 1;
                 if resp.status() == 200 {
                     if let Ok(job) = resp.into_json::<PollJob>() {
-                        let res = execute_native_rtr(&job, &mut cwd_map, &agent_id, &sensor_id);
+                        let res = execute_native_rtr(&job, &mut cwd_map, &agent_id, &sensor_id, &http, &server, &token);
                         let _ = http
                             .post(&format!("{}/rastro-api/agent/result", server))
                             .set("X-Rastro-Agent-Token", &token)

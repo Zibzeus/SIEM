@@ -41,7 +41,9 @@ from edr_ioa import (
     list_edr_agents,
     scan_behavioral_ioas,
     search_process_telemetry,
+    _load_rust_agents_map,
 )
+import exposure_engine
 import rastro_auth
 from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
 from reports_engine import (
@@ -52,6 +54,7 @@ from reports_engine import (
 )
 from rtr_engine import (
     DEFAULT_RTR_SCRIPTS,
+    _enqueue_and_wait_rust_agent,
     build_rtr_deploy_snippet,
     close_rtr_session,
     create_rtr_session,
@@ -1849,7 +1852,21 @@ def decide_approval(aid):
         if pg_dec.startswith("BLOCKED"):
             return jsonify({"error": f"Blocked by Policy Gate: {pg_reason}"}), 403
         p_decision = "HUMAN_APPROVED"
-        exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.rastro_user, cfg)
+        if cur["action_type"] == "exposure_remediation":
+            try:
+                p_obj = json.loads(cur.get("proposed_params") or "{}")
+            except Exception:
+                p_obj = {}
+            rem_cmd = str(p_obj.get("command") or "").strip()
+            mode = pcfg.get("response_execution_mode", "dry_run")
+            if mode == "live" and rem_cmd and cur["target"]:
+                sess = create_rtr_session(cfg, ch_insert, cur["target"], request.rastro_user)
+                rtr_res = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, sess["session_id"], cur["target"], f"run {rem_cmd}", request.rastro_user, resolve_user_rbac(request.rastro_user, cfg))
+                exec_result = f"RTR execution exit={rtr_res.get('exit_code')}: {(rtr_res.get('stdout') or rtr_res.get('stderr') or '')[:220]}"
+            else:
+                exec_result = f"[{mode}] Approved exposure remediation for {cur['target']}: {rem_cmd[:180]}"
+        else:
+            exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.rastro_user, cfg)
         wh_url = (pcfg.get("response_webhook_url") or "").strip()
         mode = pcfg.get("response_execution_mode", "dry_run")
         if mode == "live" and wh_url:
@@ -3714,6 +3731,241 @@ def ioa_scan_endpoint():
     return jsonify(res)
 
 
+# ------------------------------------------------------------------ Unified Exposure Management (Agent + Network Probe + Importer)
+@app.route("/rastro-api/agent/exposure", methods=["POST"])
+def rust_agent_exposure_endpoint():
+    if not _verify_rust_agent_req():
+        return jsonify({"error": "Forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    if not body.get("agent_id") and not body.get("sensor_id"):
+        return jsonify({"error": "agent_id or sensor_id required"}), 400
+    res = exposure_engine.ingest_agent_exposure(body, ch_query, ch_insert)
+    _cache_invalidate("exposure:")
+    return jsonify(res)
+
+
+@app.route("/rastro-api/exposure/summary")
+@require_auth(is_api=True)
+def exposure_summary_endpoint():
+    nocache = request.args.get("nocache") == "1"
+    if not nocache:
+        cached = _cache_get("exposure:summary", ttl=6.0)
+        if cached is not None:
+            return jsonify(cached)
+    res = exposure_engine.get_exposure_summary(ch_query)
+    _cache_set("exposure:summary", res)
+    return jsonify(res)
+
+
+@app.route("/rastro-api/exposure/assets")
+@require_auth(is_api=True)
+def exposure_assets_endpoint():
+    lim = int(request.args.get("limit", 100))
+    return jsonify({"assets": exposure_engine.list_exposure_assets(ch_query, limit=lim)})
+
+
+@app.route("/rastro-api/exposure/findings")
+@require_auth(is_api=True)
+def exposure_findings_endpoint():
+    return jsonify({
+        "findings": exposure_engine.list_exposure_findings(
+            ch_query,
+            asset_id=request.args.get("asset_id", "").strip(),
+            category=request.args.get("category", "").strip(),
+            severity=request.args.get("severity", "").strip(),
+            kev_only=request.args.get("kev_only", "").lower() in ("1", "true", "yes"),
+            status=request.args.get("status", "open").strip(),
+            q=request.args.get("q", "").strip(),
+            limit=int(request.args.get("limit", 200)),
+        )
+    })
+
+
+@app.route("/rastro-api/exposure/findings/status", methods=["POST"])
+@app.route("/rastro-api/exposure/findings/<path:finding_id>/status", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_finding_status_endpoint(finding_id=""):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    fid = finding_id or str(body.get("finding_id") or "").strip()
+    aid = str(body.get("asset_id") or "").strip()
+    new_st = str(body.get("status") or "").strip().lower()
+    if not aid or not fid:
+        return jsonify({"error": "asset_id and finding_id are required"}), 400
+    try:
+        res = exposure_engine.update_finding_status(ch_query, ch_insert, aid, fid, new_st)
+        _cache_invalidate("exposure:")
+        append_audit("exposure_finding", request.rastro_user, "human", f"status:{new_st}", target=f"{aid}/{fid}", policy_decision="ALLOW")
+        return jsonify(res)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/exposure/scan/agent", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_scan_agent_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    req_aid = str(body.get("agent_id") or "").strip()
+    req_sid = str(body.get("sensor_id") or "").strip()
+    agents_map = _load_rust_agents_map()
+    now_ts = time.time()
+    targets = []
+    for aid, info in agents_map.items():
+        if now_ts - float(info.get("last_seen_ts") or 0) > 120:
+            continue
+        if req_aid and aid != req_aid:
+            continue
+        if req_sid and str(info.get("sensor_id") or "") != req_sid:
+            continue
+        targets.append((aid, info))
+
+    if not targets:
+        return jsonify({"ok": False, "error": "No online Rust agent matched the target"}), 404
+
+    results = []
+    for aid, info in targets:
+        res = _enqueue_and_wait_rust_agent(aid, "exposure-on-demand", "exposure_scan", "/tmp", timeout_sec=22.0)
+        parsed = {}
+        ok = bool(res and int(res.get("exit_code", 1)) == 0)
+        if res and res.get("stdout"):
+            try:
+                parsed = json.loads(res["stdout"])
+            except Exception:
+                parsed = {"raw": res.get("stdout", "")[:300]}
+        results.append({
+            "agent_id": aid,
+            "sensor_id": info.get("sensor_id", aid),
+            "hostname": info.get("hostname", aid),
+            "ok": ok,
+            "duration_ms": (res or {}).get("duration_ms", 0),
+            "summary": parsed,
+            "stderr": (res or {}).get("stderr", "") if not ok else "",
+        })
+    _cache_invalidate("exposure:")
+    append_audit("exposure_scan", request.rastro_user, "human", "agent_scan", target=",".join(a for a, _ in targets), policy_decision="ALLOW_TIER0_READ")
+    return jsonify({"ok": any(r["ok"] for r in results), "scanned": len(results), "results": results})
+
+
+@app.route("/rastro-api/exposure/scan/network", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_scan_network_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    target = str(body.get("target") or "").strip()
+    raw_ports = body.get("ports")
+    ports = None
+    if isinstance(raw_ports, str) and raw_ports.strip():
+        ports = [int(p.strip()) for p in raw_ports.split(",") if p.strip().isdigit()]
+    elif isinstance(raw_ports, list):
+        ports = [int(p) for p in raw_ports if str(p).isdigit()]
+    try:
+        res = exposure_engine.run_network_exposure_probe(target, ports=ports, actor=request.rastro_user, cfg=cfg, ch_query=ch_query, ch_insert=ch_insert)
+        _cache_invalidate("exposure:")
+        append_audit("exposure_probe", request.rastro_user, "exposure_engine", "network_probe", target=target, policy_decision="ALLOW_TIER0_READ", details={"assets": res["assets_discovered"], "findings": res["findings_total"]})
+        return jsonify(res)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/exposure/feeds/sync", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_feeds_sync_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    try:
+        res = exposure_engine.sync_cisa_kev()
+        _cache_invalidate("exposure:")
+        append_audit("exposure_feeds", request.rastro_user, "exposure_engine", "sync_cisa_kev", target="cisa_kev", policy_decision="ALLOW", details={"count": res["count"]})
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 502
+
+
+@app.route("/rastro-api/exposure/import", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_import_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    raw_payload = body.get("payload") or body.get("content") or ""
+    if isinstance(raw_payload, (dict, list)):
+        raw_payload = json.dumps(raw_payload)
+    fmt = str(body.get("format") or "auto").strip()
+    try:
+        res = exposure_engine.import_scanner_report(raw_payload, fmt=fmt, actor=request.rastro_user, ch_query=ch_query, ch_insert=ch_insert)
+        _cache_invalidate("exposure:")
+        append_audit("exposure_import", request.rastro_user, "exposure_engine", f"import_{res['format']}", target=fmt, policy_decision="ALLOW", details=res)
+        return jsonify(res)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/exposure/scans")
+@require_auth(is_api=True)
+def exposure_scans_endpoint():
+    lim = int(request.args.get("limit", 40))
+    return jsonify({"scans": exposure_engine.list_exposure_scans(ch_query, limit=lim)})
+
+
+@app.route("/rastro-api/exposure/remediate", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_remediate_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    asset_id = str(body.get("asset_id") or "").strip()
+    finding_id = str(body.get("finding_id") or "").strip()
+    sensor_id = str(body.get("sensor_id") or "").strip()
+    rem_cmd = str(body.get("command") or "").strip()
+    title = str(body.get("title") or finding_id or "Exposure Remediation").strip()
+    host_ip = str(body.get("ip") or "").strip()
+    if not sensor_id and asset_id.startswith("sensor:"):
+        sensor_id = asset_id.split("sensor:", 1)[1]
+    if not rem_cmd:
+        return jsonify({"error": "Remediation command is required"}), 400
+    target = sensor_id or host_ip or asset_id
+    now_dt = datetime.now(timezone.utc)
+    exp_dt = now_dt + timedelta(hours=4)
+    app_id = "apr-" + uuid.uuid4().hex[:10]
+    approval = {
+        "id": app_id,
+        "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "alert_id": finding_id or asset_id,
+        "detection_id": asset_id,
+        "title": f"[Exposure Remediation] {title[:120]}",
+        "src_ip": host_ip or target,
+        "dst_ip": "10.100.31.111",
+        "action_tier": 1,
+        "action_type": "exposure_remediation",
+        "target": target,
+        "proposed_params": json.dumps({"asset_id": asset_id, "finding_id": finding_id, "command": rem_cmd}),
+        "ai_verdict": "True Positive",
+        "ai_confidence": 95,
+        "ai_summary": f"Queued from Exposure Management for {target}. Proposed RTR remediation: {rem_cmd}",
+        "cited_evidence": f"asset={asset_id} finding={finding_id}",
+        "status": "PENDING",
+        "decided_by": "",
+        "decided_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "decision_note": "",
+        "human_verdict": "",
+        "execution_result": "",
+    }
+    ch_insert("rastrosoc.approval_queue", [approval])
+    append_audit("exposure_remediate", request.rastro_user, "human", "queue_hitl_remediation", target=target, policy_decision="ALLOW_WITH_APPROVAL", details={"approval_id": app_id, "finding_id": finding_id})
+    return jsonify({"ok": True, "approval_id": app_id, "status": "PENDING", "target": target})
+
+
 # ------------------------------------------------------------------ Rastro MCP Server (Read-Only JSON-RPC 2.0)
 MCP_TOOLS = [
     {"name": "search_alerts", "description": "Search RastroSOC ClickHouse alerts using Simple Search syntax (e.g. 'telegram', 'source:10.100.31.101', 'source:ndr sev:high', 'ip:10.100.22.35').", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 20}}}},
@@ -3735,6 +3987,8 @@ MCP_TOOLS = [
     {"name": "scan_behavioral_ioas", "description": "Evaluate CrowdStrike-style Behavioral IOA rules across endpoint commands and network detections.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
     {"name": "list_custom_agents", "description": "List configured custom Rastro AI SOC Agents and their bound SKILL.md playbooks and tools.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_tenant_governance", "description": "Get customized Policy Gate and Governance compliance profile for a specific tenant/company.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "rastro-hq"}}}},
+    {"name": "get_exposure_summary", "description": "Get unified Exposure Management KPIs (monitored assets, CISA KEV count, CIS hardening score, critical/high CVEs).", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_exposure_findings", "description": "List prioritized CVEs, CIS posture failures, exposed ports, and TLS/HTTP exposure findings sorted by risk priority.", "inputSchema": {"type": "object", "properties": {"asset_id": {"type": "string", "default": ""}, "category": {"type": "string", "default": ""}, "severity": {"type": "string", "default": ""}, "kev_only": {"type": "boolean", "default": False}, "limit": {"type": "integer", "default": 40}}}},
 ]
 
 
@@ -3809,6 +4063,10 @@ def mcp_endpoint():
                 out = {"agents": cfg.get("agents") or DEFAULT_AGENTS}
             elif tname == "get_tenant_governance":
                 out = resolve_tenant_governance(args.get("tenant_id", "rastro-hq"), cfg)
+            elif tname == "get_exposure_summary":
+                out = exposure_engine.get_exposure_summary(ch_query)
+            elif tname == "list_exposure_findings":
+                out = {"findings": exposure_engine.list_exposure_findings(ch_query, asset_id=args.get("asset_id", ""), category=args.get("category", ""), severity=args.get("severity", ""), kev_only=bool(args.get("kev_only", False)), limit=min(100, int(args.get("limit", 40))))}
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 
