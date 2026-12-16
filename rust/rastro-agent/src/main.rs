@@ -894,6 +894,236 @@ fn build_exposure_payload(agent_id: &str, sensor_id: &str, hostname: &str, host_
     (inv_hash, payload)
 }
 
+fn sha256_file_hex(p: &Path) -> Option<String> {
+    let f = File::open(p).ok()?;
+    let mut reader = BufReader::new(f);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(_) => return None,
+        }
+    }
+    Some(hex::encode(hasher.finalize()))
+}
+
+fn collect_fim_snapshot() -> HashMap<String, String> {
+    let mut snap = HashMap::new();
+    #[cfg(not(windows))]
+    {
+        let mut files = vec![
+            "/etc/passwd".to_string(),
+            "/etc/shadow".to_string(),
+            "/etc/sudoers".to_string(),
+            "/etc/ssh/sshd_config".to_string(),
+            "/etc/crontab".to_string(),
+            "/etc/hosts".to_string(),
+        ];
+        if let Ok(extra) = env::var("RASTRO_FIM_PATHS") {
+            for p in extra.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()) {
+                files.push(p);
+            }
+        }
+        for fp in files {
+            if snap.len() >= 120 {
+                break;
+            }
+            if let Some(h) = sha256_file_hex(Path::new(&fp)) {
+                snap.insert(fp, h);
+            }
+        }
+        for dir_p in ["/etc/sudoers.d", "/etc/cron.d", "/etc/systemd/system"] {
+            if let Ok(rd) = fs::read_dir(dir_p) {
+                for ent in rd.flatten() {
+                    if snap.len() >= 120 {
+                        break;
+                    }
+                    let p = ent.path();
+                    if p.is_file() {
+                        if let Ok(m) = ent.metadata() {
+                            let mtime = m
+                                .modified()
+                                .ok()
+                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                .map(|d| d.as_secs())
+                                .unwrap_or(0);
+                            snap.insert(p.display().to_string(), format!("{}:{}", m.len(), mtime));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let ps = r#"
+$m = @{}
+$hosts = 'C:\Windows\System32\drivers\etc\hosts'
+if (Test-Path $hosts) { $m[$hosts] = (Get-FileHash $hosts -Algorithm SHA256).Hash }
+foreach ($rk in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run')) {
+  if (Test-Path $rk) {
+    $props = Get-ItemProperty $rk -ErrorAction SilentlyContinue
+    $props.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object {
+      $m["$rk\\$($_.Name)"] = "$($_.Value)"
+    }
+  }
+}
+Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' } | Select-Object -First 40 | ForEach-Object {
+  $m["Task:$($_.TaskPath)$($_.TaskName)"] = "$($_.State)"
+}
+$m | ConvertTo-Json -Compress
+"#;
+        if let Ok(out) = Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            .output()
+        {
+            if let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(&out.stdout) {
+                for (k, v) in obj {
+                    if snap.len() >= 120 {
+                        break;
+                    }
+                    snap.insert(k, v.as_str().unwrap_or(&v.to_string()).to_string());
+                }
+            }
+        }
+    }
+    snap
+}
+
+fn diff_fim_snapshots(prev: &HashMap<String, String>, cur: &HashMap<String, String>) -> Vec<Value> {
+    let mut events = Vec::new();
+    let now_s = wib_now();
+    for (k, v) in cur {
+        let low = k.to_lowercase();
+        let sev = if low.contains("shadow") || low.contains("sudoers") || low.contains("sshd_config") || low.contains("\\run") || low.contains("task:") {
+            "high"
+        } else {
+            "medium"
+        };
+        match prev.get(k) {
+            None => events.push(json!({
+                "event_type": "created",
+                "path": k,
+                "prev_hash": "",
+                "new_hash": v,
+                "severity": sev,
+                "ts_wib": now_s,
+            })),
+            Some(old) if old != v => events.push(json!({
+                "event_type": "modified",
+                "path": k,
+                "prev_hash": old,
+                "new_hash": v,
+                "severity": sev,
+                "ts_wib": now_s,
+            })),
+            _ => {}
+        }
+    }
+    for (k, old) in prev {
+        if !cur.contains_key(k) {
+            events.push(json!({
+                "event_type": "deleted",
+                "path": k,
+                "prev_hash": old,
+                "new_hash": "",
+                "severity": "medium",
+                "ts_wib": now_s,
+            }));
+        }
+    }
+    events
+}
+
+fn send_agent_events(
+    http: &ureq::Agent,
+    server: &str,
+    token: &str,
+    agent_id: &str,
+    sensor_id: &str,
+    hostname: &str,
+    ip: &str,
+    events: Vec<Value>,
+) {
+    if events.is_empty() {
+        return;
+    }
+    let _ = http
+        .post(&format!("{}/rastro-api/agent/events", server))
+        .set("X-Rastro-Agent-Token", token)
+        .send_json(json!({
+            "agent_id": agent_id,
+            "sensor_id": sensor_id,
+            "hostname": hostname,
+            "ip": ip,
+            "events": events,
+        }));
+}
+
+fn perform_self_update(http: &ureq::Agent, server: &str, force: bool) -> Result<(String, bool), String> {
+    let manifest_url = format!("{}/rastro-assets/rastro-agent-manifest.json", server);
+    let mresp = http.get(&manifest_url).call().map_err(|e| format!("Manifest fetch failed: {}", e))?;
+    let mval: Value = mresp.into_json().map_err(|e| format!("Manifest parse failed: {}", e))?;
+    let target_ver = mval.get("version").and_then(|x| x.as_str()).unwrap_or("").trim();
+    if target_ver.is_empty() {
+        return Err("Manifest missing version".to_string());
+    }
+    if target_ver == env!("CARGO_PKG_VERSION") && !force {
+        return Ok((format!("Already on latest version v{}", env!("CARGO_PKG_VERSION")), false));
+    }
+
+    #[cfg(windows)]
+    let (dl_path, hash_key) = ("rastro-agent-windows-amd64.exe", "windows_amd64_sha256");
+    #[cfg(not(windows))]
+    let (dl_path, hash_key) = ("rastro-agent-linux-amd64", "linux_amd64_sha256");
+
+    let expected_sha = mval.get(hash_key).and_then(|x| x.as_str()).unwrap_or("").trim().to_lowercase();
+    if expected_sha.len() != 64 {
+        return Err(format!("Manifest missing valid {}", hash_key));
+    }
+
+    let bin_url = format!("{}/rastro-assets/{}", server, dl_path);
+    let bresp = http.get(&bin_url).call().map_err(|e| format!("Binary download failed: {}", e))?;
+    let mut bytes: Vec<u8> = Vec::with_capacity(3 * 1024 * 1024);
+    bresp.into_reader().take(25 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| format!("Read binary failed: {}", e))?;
+
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let actual_sha = hex::encode(hasher.finalize());
+    if actual_sha != expected_sha {
+        return Err(format!("SHA-256 mismatch: expected {}, got {}", expected_sha, actual_sha));
+    }
+
+    let cur_exe = env::current_exe().map_err(|e| format!("current_exe failed: {}", e))?;
+    let mut new_path = cur_exe.clone();
+    let new_name = format!("{}.new", cur_exe.file_name().and_then(|x| x.to_str()).unwrap_or("rastro-agent"));
+    new_path.set_file_name(new_name);
+    fs::write(&new_path, &bytes).map_err(|e| format!("Write failed ({}): {}", new_path.display(), e))?;
+
+    #[cfg(unix)]
+    {
+        fs::set_permissions(&new_path, fs::Permissions::from_mode(0o750)).map_err(|e| format!("chmod failed: {}", e))?;
+        fs::rename(&new_path, &cur_exe).map_err(|e| format!("rename failed: {}", e))?;
+    }
+    #[cfg(windows)]
+    {
+        let ps_cmd = format!(
+            "Start-Sleep -Seconds 1; Move-Item -Force '{}' '{}'; try {{ Start-Service RastroAgent -ErrorAction Stop }} catch {{ Start-Process -FilePath '{}' -WindowStyle Hidden }}",
+            new_path.display(),
+            cur_exe.display(),
+            cur_exe.display()
+        );
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
+            .spawn()
+            .map_err(|e| format!("Spawn swapper failed: {}", e))?;
+    }
+
+    Ok((format!("Updated v{} -> v{} (SHA-256 verified); restarting agent", env!("CARGO_PKG_VERSION"), target_ver), true))
+}
+
 fn send_exposure_report(http: &ureq::Agent, server: &str, token: &str, payload: &Value) -> Result<Value, String> {
     match http
         .post(&format!("{}/rastro-api/agent/exposure", server))
@@ -981,12 +1211,14 @@ fn split_verb(raw: &str) -> (String, String) {
 fn execute_native_rtr(
     job: &PollJob,
     cwd_map: &mut HashMap<String, PathBuf>,
+    fim_baseline: &mut HashMap<String, String>,
     agent_id: &str,
     sensor_id: &str,
     http: &ureq::Agent,
     server: &str,
     token: &str,
-) -> JobResult {
+) -> (JobResult, bool) {
+    let mut should_restart = false;
     let t0 = Instant::now();
     let sess_id = job.session_id.clone().unwrap_or_else(|| "default".to_string());
     let default_dir = job
@@ -1012,10 +1244,35 @@ fn execute_native_rtr(
                 "os": env::consts::OS,
                 "arch": env::consts::ARCH,
                 "rss_mb": read_rss_mb(),
-                "capabilities": ["rtr-native", "exposure-inventory", "cis-posture", "open-ports", "app-sbom"],
+                "capabilities": ["rtr-native", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "self-update", "fim-watcher", "persistence-watch"],
                 "ts_wib": wib_now(),
             })
             .to_string();
+        }
+        "fim_scan" => {
+            let cur_fim = collect_fim_snapshot();
+            let evs = diff_fim_snapshots(fim_baseline, &cur_fim);
+            let cnt = evs.len();
+            if cnt > 0 {
+                let h = detect_hostname();
+                let ip = detect_primary_ip();
+                send_agent_events(http, server, token, agent_id, sensor_id, &h, &ip, evs.clone());
+            }
+            *fim_baseline = cur_fim;
+            stdout = json!({"ok": true, "tracked_entries": fim_baseline.len(), "changes_detected": cnt, "events": evs}).to_string();
+        }
+        "self_update" => {
+            let force = arg.trim().eq_ignore_ascii_case("force");
+            match perform_self_update(http, server, force) {
+                Ok((msg, restart_flag)) => {
+                    stdout = json!({"ok": true, "message": msg, "restarting": restart_flag}).to_string();
+                    should_restart = restart_flag;
+                }
+                Err(e) => {
+                    code = 1;
+                    stderr = e;
+                }
+            }
         }
         "exposure_scan" => {
             let hostname = detect_hostname();
@@ -1240,18 +1497,21 @@ fn execute_native_rtr(
         }
     }
 
-    JobResult {
-        job_id: job.job_id.clone(),
-        session_id: sess_id,
-        agent_id: agent_id.to_string(),
-        sensor_id: sensor_id.to_string(),
-        stdout,
-        stderr,
-        exit_code: code,
-        cwd: cwd.display().to_string(),
-        duration_ms: t0.elapsed().as_millis() as u64,
-        transport: "rust-native-rtr".to_string(),
-    }
+    (
+        JobResult {
+            job_id: job.job_id.clone(),
+            session_id: sess_id,
+            agent_id: agent_id.to_string(),
+            sensor_id: sensor_id.to_string(),
+            stdout,
+            stderr,
+            exit_code: code,
+            cwd: cwd.display().to_string(),
+            duration_ms: t0.elapsed().as_millis() as u64,
+            transport: "rust-native-rtr".to_string(),
+        },
+        should_restart,
+    )
 }
 
 fn main() {
@@ -1325,7 +1585,7 @@ fn main() {
             "arch": env::consts::ARCH,
             "version": env!("CARGO_PKG_VERSION"),
             "rss_mb": read_rss_mb(),
-            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom"]
+            "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "self-update", "fim-watcher", "persistence-watch"]
         });
         match http
             .post(&format!("{}/rastro-api/agent/register", server))
@@ -1363,6 +1623,15 @@ fn main() {
     let mut last_exposure = Instant::now();
     let mut last_exposure_upload = Instant::now();
 
+    // Baseline FIM & persistence snapshot (no boot noise)
+    let mut fim_baseline = collect_fim_snapshot();
+    let fim_interval_sec: u64 = env::var("RASTRO_FIM_INTERVAL_SEC")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&v| v >= 15)
+        .unwrap_or(60);
+    let mut last_fim = Instant::now();
+
     // Main poll loop
     let mut last_reg = Instant::now();
     loop {
@@ -1380,9 +1649,19 @@ fn main() {
                     "arch": env::consts::ARCH,
                     "version": env!("CARGO_PKG_VERSION"),
                     "rss_mb": read_rss_mb(),
-                    "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom"],
+                    "capabilities": ["rtr-native", "shell", "hash", "ps", "netstat", "exposure-inventory", "cis-posture", "open-ports", "app-sbom", "self-update", "fim-watcher", "persistence-watch"],
                 }));
             last_reg = Instant::now();
+        }
+
+        if last_fim.elapsed() >= Duration::from_secs(fim_interval_sec) {
+            let cur_fim = collect_fim_snapshot();
+            let evs = diff_fim_snapshots(&fim_baseline, &cur_fim);
+            if !evs.is_empty() {
+                send_agent_events(&http, &server, &token, &agent_id, &sensor_id, &hostname, &detect_primary_ip(), evs);
+            }
+            fim_baseline = cur_fim;
+            last_fim = Instant::now();
         }
 
         if last_exposure.elapsed() >= Duration::from_secs(exposure_interval_sec) {
@@ -1406,11 +1685,15 @@ fn main() {
                 backoff = 1;
                 if resp.status() == 200 {
                     if let Ok(job) = resp.into_json::<PollJob>() {
-                        let res = execute_native_rtr(&job, &mut cwd_map, &agent_id, &sensor_id, &http, &server, &token);
+                        let (res, should_restart) = execute_native_rtr(&job, &mut cwd_map, &mut fim_baseline, &agent_id, &sensor_id, &http, &server, &token);
                         let _ = http
                             .post(&format!("{}/rastro-api/agent/result", server))
                             .set("X-Rastro-Agent-Token", &token)
                             .send_json(&res);
+                        if should_restart {
+                            thread::sleep(Duration::from_millis(300));
+                            std::process::exit(0);
+                        }
                     }
                 }
             }

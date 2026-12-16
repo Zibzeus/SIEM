@@ -26,6 +26,7 @@ FEEDS_DIR = "/var/lib/rastrosoc/exposure_feeds"
 KEV_CACHE_PATH = os.path.join(FEEDS_DIR, "kev_cache.json")
 EPSS_CACHE_PATH = os.path.join(FEEDS_DIR, "epss_cache.json")
 OSV_CACHE_PATH = os.path.join(FEEDS_DIR, "osv_vuln_cache.json")
+DRIFT_BASELINE_PATH = os.path.join(FEEDS_DIR, "drift_baseline.json")
 
 CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
@@ -821,7 +822,7 @@ def _existing_finding_meta(ch_query, asset_id):
 
 
 # ------------------------------------------------------------------ 1. Agent Ingestion
-def ingest_agent_exposure(payload, ch_query, ch_insert):
+def ingest_agent_exposure(payload, ch_query, ch_insert, cfg=None, notify_fn=None):
     t0 = time.time()
     sensor_id = str(payload.get("sensor_id") or payload.get("agent_id") or "unknown").strip()
     asset_id = f"sensor:{sensor_id}"
@@ -1066,6 +1067,11 @@ def ingest_agent_exposure(payload, ch_query, ch_insert):
         "started_at": now_utc,
     }])
 
+    drifts = detect_exposure_drifts(
+        asset_id, hostname, ip, open_ports, findings, posture_checks,
+        ch_insert, cfg=cfg, notify_fn=notify_fn,
+    )
+
     return {
         "ok": True,
         "asset_id": asset_id,
@@ -1077,6 +1083,7 @@ def ingest_agent_exposure(payload, ch_query, ch_insert):
         "posture_score": scores["posture_score"],
         "exposure_score": scores["exposure_score"],
         "kev_count": scores["kev_count"],
+        "drifts_detected": len(drifts),
         "duration_ms": dur_ms,
     }
 
@@ -1267,7 +1274,7 @@ def _inspect_http_headers(ip, port):
     return issues, banners
 
 
-def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None, ch_query=None, ch_insert=None):
+def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None, ch_query=None, ch_insert=None, notify_fn=None):
     t0 = time.time()
     hosts = _expand_probe_targets(target_spec, cfg)
     scan_ports = sorted({int(p) for p in (ports or DEFAULT_PROBE_PORTS) if 1 <= int(p) <= 65535})[:128]
@@ -1422,6 +1429,11 @@ def run_network_exposure_probe(target_spec, ports=None, actor="admin", cfg=None,
             "packages_sample_json": "[]",
             "scanned_at": now_utc,
         })
+        if ch_insert:
+            detect_exposure_drifts(
+                asset_id, hostname, ip, open_ports, host_findings, [],
+                ch_insert, cfg=cfg, notify_fn=notify_fn,
+            )
 
     if ch_insert:
         if all_findings:
@@ -1766,3 +1778,185 @@ def update_finding_status(ch_query, ch_insert, asset_id, finding_id, new_status)
     row["last_seen"] = _utc_ms_now()
     ch_insert("rastrosoc.exposure_findings", [row])
     return {"ok": True, "asset_id": asset_id, "finding_id": finding_id, "status": new_status}
+
+
+# ------------------------------------------------------------------ 5. Exposure Drift Alerting
+def detect_exposure_drifts(asset_id, hostname, ip, open_ports, findings, posture_checks, ch_insert, cfg=None, notify_fn=None):
+    all_base = _read_json_file(DRIFT_BASELINE_PATH, {})
+    cur_exposed_ports = sorted({int(p.get("port") or 0) for p in (open_ports or []) if p.get("exposed_all") and int(p.get("port") or 0) > 0})
+    cur_kevs = sorted({str(f.get("cve_id") or "") for f in (findings or []) if int(f.get("is_kev") or 0) == 1 and f.get("status", "open") == "open"})
+    cur_post_pass = sorted({str(c.get("check_id") or "") for c in (posture_checks or []) if c.get("passed")})
+    cur_post_fail = {str(c.get("check_id") or ""): c for c in (posture_checks or []) if not c.get("passed")}
+    if not posture_checks:
+        for f in (findings or []):
+            if f.get("category") == "posture":
+                cid = str(f.get("cve_id") or "")
+                if f.get("status") == "remediated":
+                    cur_post_pass.append(cid)
+                elif f.get("status") == "open":
+                    cur_post_fail[cid] = {"check_id": cid, "title": f.get("title", cid)}
+        cur_post_pass = sorted(set(cur_post_pass))
+    cur_tls = sorted({str(f.get("finding_id") or "") for f in (findings or []) if str(f.get("finding_id") or "").startswith(("tls:expired:", "tls:expiring:")) and f.get("status", "open") == "open"})
+
+    prev = all_base.get(asset_id)
+    now_utc = _utc_ms_now()
+    drifts = []
+
+    if isinstance(prev, dict):
+        prev_ports = set(prev.get("exposed_ports") or [])
+        prev_kevs = set(prev.get("kevs") or [])
+        prev_pass = set(prev.get("posture_pass") or [])
+        prev_tls = set(prev.get("tls_alerts") or [])
+
+        for p in cur_exposed_ports:
+            if p not in prev_ports:
+                drifts.append({
+                    "drift_type": "new_exposed_port",
+                    "severity": "high",
+                    "title": f"Exposure Drift: New port {p}/tcp exposed on {hostname} ({ip})",
+                    "details": {"port": p, "asset_id": asset_id},
+                })
+        for kc in cur_kevs:
+            if kc and kc not in prev_kevs:
+                drifts.append({
+                    "drift_type": "new_kev_cve",
+                    "severity": "critical",
+                    "title": f"Exposure Drift: New CISA KEV {kc} detected on {hostname} ({ip})",
+                    "details": {"cve_id": kc, "asset_id": asset_id},
+                })
+        for cid, chk in cur_post_fail.items():
+            if cid in prev_pass:
+                drifts.append({
+                    "drift_type": "cis_regression",
+                    "severity": "high",
+                    "title": f"CIS Regression: {cid} flipped PASS -> FAIL on {hostname} ({ip})",
+                    "details": {"check_id": cid, "title": chk.get("title", cid)},
+                })
+        for tfid in cur_tls:
+            if tfid not in prev_tls:
+                drifts.append({
+                    "drift_type": "tls_expiring",
+                    "severity": "high",
+                    "title": f"TLS Drift: Certificate expiry/weakness detected ({tfid}) on {hostname} ({ip})",
+                    "details": {"finding_id": tfid},
+                })
+
+    all_base[asset_id] = {
+        "hostname": hostname,
+        "ip": ip,
+        "exposed_ports": cur_exposed_ports,
+        "kevs": cur_kevs,
+        "posture_pass": cur_post_pass,
+        "tls_alerts": cur_tls,
+        "updated_at": now_utc,
+    }
+    try:
+        _write_json_file(DRIFT_BASELINE_PATH, all_base)
+    except Exception:
+        pass
+
+    if not drifts or not ch_insert:
+        return []
+
+    notif_enabled = bool((cfg or {}).get("notifications", {}).get("enabled") and notify_fn)
+    drift_rows = []
+    alert_rows = []
+    for d in drifts:
+        did = "drift_" + uuid.uuid4().hex[:12]
+        sev = d["severity"]
+        lvl = 12 if sev == "critical" else 10
+        drift_rows.append({
+            "drift_id": did,
+            "ts": now_utc,
+            "asset_id": asset_id,
+            "hostname": hostname,
+            "ip": ip,
+            "drift_type": d["drift_type"],
+            "severity": sev,
+            "title": d["title"],
+            "details_json": json.dumps(d["details"]),
+            "notified": 1 if notif_enabled else 0,
+        })
+        alert_rows.append({
+            "ts": now_utc,
+            "alert_id": did,
+            "rule_id": "EXP-DRIFT",
+            "rule_level": lvl,
+            "rule_description": d["title"],
+            "rule_groups": ["exposure_drift", d["drift_type"]],
+            "mitre_ids": ["T1190"],
+            "agent_id": asset_id,
+            "agent_name": hostname,
+            "decoder_name": "exposure_drift",
+            "location": asset_id,
+            "source": "exposure_drift",
+            "src_ip": ip,
+            "dst_ip": "10.100.31.111",
+            "src_mac": "",
+            "dst_mac": "",
+            "det_id": did,
+            "det_title": d["title"],
+            "det_category": d["drift_type"],
+            "det_risk_score": 90 if sev == "critical" else 75,
+            "det_cef_severity": 9 if sev == "critical" else 7,
+            "det_url": "https://10.100.31.111/rastro/#exposure",
+            "det_description": json.dumps(d["details"]),
+            "full_log": d["title"],
+            "raw_json": json.dumps(d),
+            "source_ip": ip,
+            "proc_name": "",
+            "proc_cmd": "",
+            "proc_parent": "",
+            "proc_user": "",
+            "proc_pid": "",
+            "ioa_id": "",
+            "ioa_name": "",
+            "kernel_syscall": "",
+            "kernel_ppid": "",
+            "kernel_uid": "",
+            "kernel_cwd": "",
+            "kernel_exe": "",
+        })
+        if notif_enabled:
+            try:
+                notify_fn(
+                    {"rule_id": "EXP-DRIFT", "rule_level": lvl, "det_title": d["title"], "src_ip": ip, "dst_ip": hostname},
+                    {"verdict": "Exposure Drift", "confidence": 100, "summary": f"{d['title']} ({_wib_now()})"},
+                    cfg,
+                )
+            except Exception:
+                pass
+
+    ch_insert("rastrosoc.exposure_drifts", drift_rows)
+    ch_insert("rastrosoc.alerts", alert_rows)
+    return drift_rows
+
+
+def list_exposure_drifts(ch_query, limit=60):
+    lim = max(1, min(300, int(limit or 60)))
+    rows = ch_query(
+        f"SELECT drift_id, ts, asset_id, hostname, ip, drift_type, severity, title, details_json, notified "
+        f"FROM rastrosoc.exposure_drifts ORDER BY ts DESC LIMIT {lim}"
+    ).get("data") or []
+    for r in rows:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+        try:
+            r["details"] = json.loads(r.get("details_json") or "{}")
+        except Exception:
+            r["details"] = {}
+    return rows
+
+
+def run_scheduled_drift_check(ch_query, ch_insert, cfg=None, notify_fn=None):
+    assets = list_exposure_assets(ch_query, limit=200)
+    all_drifts = []
+    for a in assets:
+        aid = a["asset_id"]
+        f_rows = list_exposure_findings(ch_query, asset_id=aid, status="all", limit=300)
+        dr = detect_exposure_drifts(
+            aid, a.get("hostname", aid), a.get("ip", "-"),
+            a.get("open_ports") or [], f_rows, [],
+            ch_insert, cfg=cfg, notify_fn=notify_fn,
+        )
+        all_drifts.extend(dr)
+    return {"ok": True, "assets_checked": len(assets), "drifts_detected": len(all_drifts), "checked_at_wib": _wib_now(), "drifts": all_drifts}

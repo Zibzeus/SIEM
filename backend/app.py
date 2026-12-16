@@ -43,7 +43,9 @@ from edr_ioa import (
     search_process_telemetry,
     _load_rust_agents_map,
 )
+import cloud_connectors
 import exposure_engine
+import playbooks_engine
 import rastro_auth
 from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
 from reports_engine import (
@@ -3648,22 +3650,41 @@ def rust_agent_installer_endpoint():
     srv = str(body.get("server_ip") or "10.100.31.111").strip()
     os_k = str(body.get("os") or "windows").lower().strip()
     sid = re.sub(r"[^a-zA-Z0-9._-]", "", str(body.get("sensor_id") or "").strip())
+    persistent = bool(body.get("persistent", True))
     tok = _get_agent_auth_token(cfg)
     sid_arg = f" --sensor-id {sid}" if sid else ""
     if os_k == "windows":
         bin_url = f"https://{srv}/rastro-assets/rastro-agent-windows-amd64.exe"
-        ps_sid = f', "--sensor-id", "{sid}"' if sid else ""
+        ps_sid = f" --sensor-id {sid}" if sid else ""
+        if persistent:
+            cmd = (
+                "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; "
+                '$d="C:\\Program Files\\RastroAgent"; New-Item -ItemType Directory -Force -Path $d | Out-Null; '
+                f'Invoke-WebRequest -Uri "{bin_url}" -OutFile "$d\\rastro-agent.exe" -UseBasicParsing; '
+                f'$act = New-ScheduledTaskAction -Execute "$d\\rastro-agent.exe" -Argument "--server https://{srv} --token {tok} --insecure{ps_sid}"; '
+                '$trg = New-ScheduledTaskTrigger -AtStartup; $prn = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest; '
+                '$set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0); '
+                'Register-ScheduledTask -TaskName "RastroAgent" -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null; Start-ScheduledTask -TaskName "RastroAgent"'
+            )
+        else:
+            ps_arr = f', "--sensor-id", "{sid}"' if sid else ""
+            cmd = (
+                "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; "
+                '$d="C:\\Program Files\\RastroAgent"; New-Item -ItemType Directory -Force -Path $d | Out-Null; '
+                f'Invoke-WebRequest -Uri "{bin_url}" -OutFile "$d\\rastro-agent.exe" -UseBasicParsing; '
+                f'Start-Process -FilePath "$d\\rastro-agent.exe" -ArgumentList "--server","https://{srv}","--token","{tok}","--insecure"{ps_arr} -WindowStyle Hidden'
+            )
+    elif os_k == "kubernetes":
+        bin_url = f"https://{srv}/rastro-assets/rastro-agent-linux-amd64"
         cmd = (
-            "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; "
-            '$d="C:\\Program Files\\RastroAgent"; New-Item -ItemType Directory -Force -Path $d | Out-Null; '
-            f'Invoke-WebRequest -Uri "{bin_url}" -OutFile "$d\\rastro-agent.exe" -UseBasicParsing; '
-            f'Start-Process -FilePath "$d\\rastro-agent.exe" -ArgumentList "--server","https://{srv}","--token","{tok}","--insecure"{ps_sid} -WindowStyle Hidden'
+            f"kubectl -n rastrosoc create secret generic rastro-agent-secret --from-literal=RASTRO_SERVER_URL=https://{srv} --from-literal=RASTRO_AGENT_TOKEN={tok} --dry-run=client -o yaml | kubectl apply -f - && "
+            "kubectl apply -f deploy/kubernetes/rastro-agent-daemonset.yaml"
         )
     else:
         bin_url = f"https://{srv}/rastro-assets/rastro-agent-linux-amd64"
         cmd = (
-            f"curl -skL \"{bin_url}\" -o /usr/local/bin/rastro-agent && chmod +x /usr/local/bin/rastro-agent && "
-            f"nohup /usr/local/bin/rastro-agent --server https://{srv} --token {tok}{sid_arg} --insecure >/var/log/rastro-agent.log 2>&1 &"
+            f"curl -skL \"{bin_url}\" -o /opt/rastrosoc/bin/rastro-agent && chmod 750 /opt/rastrosoc/bin/rastro-agent && "
+            f"nohup /opt/rastrosoc/bin/rastro-agent --server https://{srv} --token {tok}{sid_arg} --insecure >/var/log/rastro-agent.log 2>&1 &"
         )
     return jsonify({"ok": True, "os": os_k, "bin_url": bin_url, "command": cmd, "token_preview": tok[:6] + "..."})
 
@@ -3739,9 +3760,139 @@ def rust_agent_exposure_endpoint():
     body = request.get_json(silent=True) or {}
     if not body.get("agent_id") and not body.get("sensor_id"):
         return jsonify({"error": "agent_id or sensor_id required"}), 400
-    res = exposure_engine.ingest_agent_exposure(body, ch_query, ch_insert)
+    cfg = load_config()
+    res = exposure_engine.ingest_agent_exposure(body, ch_query, ch_insert, cfg=cfg, notify_fn=dispatch_notifications)
+    if res.get("drifts_detected", 0) > 0:
+        _run_soar_for_event({"alert_id": res["asset_id"], "source": "exposure_drift", "rule_level": 12 if res.get("kev_count", 0) > 0 else 10, "det_title": f"Exposure Drift on {res['asset_id']}", "src_ip": body.get("ip", "-"), "agent_id": body.get("sensor_id", ""), "is_kev": res.get("kev_count", 0) > 0}, cfg)
     _cache_invalidate("exposure:")
     return jsonify(res)
+
+
+def _get_cloud_ingest_token(cfg=None):
+    c = cfg or load_config()
+    tok = str(c.get("cloud_ingest_token") or "").strip()
+    if not tok:
+        tok = secrets.token_hex(24)
+        c["cloud_ingest_token"] = tok
+        save_config(c)
+    return tok
+
+
+def _verify_ingest_or_user():
+    tok = request.headers.get("X-Rastro-Ingest-Token", "").strip()
+    if not tok:
+        auth_h = request.headers.get("Authorization", "").strip()
+        if auth_h.lower().startswith("bearer "):
+            tok = auth_h[7:].strip()
+    expected = _get_cloud_ingest_token()
+    if tok and expected and secrets.compare_digest(tok, expected):
+        return "ingest-webhook"
+    uid = verify_session_cookie()
+    return uid
+
+
+def _soar_rtr_readonly_helper(agent_or_sensor, target_ip):
+    cfg = load_config()
+    agents_map = _load_rust_agents_map()
+    now_ts = time.time()
+    aid = ""
+    for k, info in agents_map.items():
+        if now_ts - float(info.get("last_seen_ts") or 0) > 120:
+            continue
+        if agent_or_sensor in (k, info.get("sensor_id"), info.get("hostname"), info.get("ip")) or target_ip == info.get("ip"):
+            aid = k
+            break
+    if not aid:
+        return {"executed": False, "note": "No matching online Rust agent"}
+    ps_res = _enqueue_and_wait_rust_agent(aid, "soar-triage", "ps", "/tmp", timeout_sec=10.0)
+    return {"executed": True, "agent_id": aid, "ps_exit": (ps_res or {}).get("exit_code")}
+
+
+def _run_soar_for_event(alert_row, cfg, actor="soar-engine", force_pb_id="", dry_run=False):
+    try:
+        return playbooks_engine.evaluate_and_run_playbooks(
+            alert_row, cfg, ch_query, ch_insert, append_audit,
+            rtr_fn=_soar_rtr_readonly_helper, notify_fn=dispatch_notifications,
+            actor=actor, force_pb_id=force_pb_id, dry_run=dry_run,
+        )
+    except Exception:
+        return []
+
+
+@app.route("/rastro-api/agent/events", methods=["POST"])
+def rust_agent_events_endpoint():
+    if not _verify_rust_agent_req():
+        return jsonify({"error": "Forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    aid = str(body.get("agent_id") or "rust-agent")
+    sid = str(body.get("sensor_id") or aid)
+    host = str(body.get("hostname") or sid)
+    ip = str(body.get("ip") or "-")
+    evs = body.get("events") or []
+    alerts = []
+    for ev in evs:
+        if not isinstance(ev, dict):
+            continue
+        etype = str(ev.get("event_type") or "modified")
+        fpath = str(ev.get("path") or "unknown")
+        sev = str(ev.get("severity") or "medium").lower()
+        lvl = 10 if sev == "high" else 8
+        alerts.append(cloud_connectors._make_alert_row(
+            rule_id=f"FIM-{etype.upper()}",
+            rule_level=lvl,
+            title=f"Native FIM/Persistence {etype.upper()}: {fpath} on {host}",
+            source="rastro_fim",
+            decoder_name="rust_agent_fim",
+            mitre_ids=["T1547" if ("run" in fpath.lower() or "task:" in fpath.lower() or "cron" in fpath.lower() or "systemd" in fpath.lower()) else "T1565"],
+            agent_id=sid,
+            agent_name=host,
+            location=fpath,
+            src_ip=ip,
+            det_category="fim_persistence",
+            det_description=f"prev={ev.get('prev_hash', '')} new={ev.get('new_hash', '')}",
+            full_log=f"FIM {etype} on {host} ({ip}): {fpath}",
+            raw_obj=ev,
+            proc_name="rastro-fim",
+            proc_cmd=fpath,
+            proc_user="root",
+        ))
+    if alerts:
+        ch_insert("rastrosoc.alerts", alerts)
+        cfg = load_config()
+        for a in alerts:
+            if int(a.get("rule_level") or 0) >= 8:
+                _run_soar_for_event(a, cfg, actor=f"agent:{sid}")
+        _cache_invalidate("health:")
+    return jsonify({"ok": True, "events_ingested": len(alerts)})
+
+
+@app.route("/rastro-api/agent/self-update", methods=["POST"])
+@require_auth(is_api=True)
+def rust_agent_self_update_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    req_aid = str(body.get("agent_id") or "").strip()
+    req_sid = str(body.get("sensor_id") or "").strip()
+    force = bool(body.get("force", False))
+    agents_map = _load_rust_agents_map()
+    now_ts = time.time()
+    cmd = "self_update force" if force else "self_update"
+    results = []
+    for aid, info in agents_map.items():
+        if now_ts - float(info.get("last_seen_ts") or 0) > 120:
+            continue
+        if req_aid and aid != req_aid:
+            continue
+        if req_sid and str(info.get("sensor_id") or "") != req_sid:
+            continue
+        res = _enqueue_and_wait_rust_agent(aid, "self-update", cmd, "/tmp", timeout_sec=18.0)
+        results.append({"agent_id": aid, "sensor_id": info.get("sensor_id", aid), "ok": bool(res and res.get("exit_code") == 0), "stdout": (res or {}).get("stdout", ""), "stderr": (res or {}).get("stderr", "")})
+    if not results:
+        return jsonify({"ok": False, "error": "No online Rust agent matched"}), 404
+    append_audit("agent_self_update", request.rastro_user, "human", "self_update", target=",".join(r["agent_id"] for r in results), policy_decision="ALLOW")
+    return jsonify({"ok": any(r["ok"] for r in results), "results": results})
 
 
 @app.route("/rastro-api/exposure/summary")
@@ -3866,7 +4017,7 @@ def exposure_scan_network_endpoint():
     elif isinstance(raw_ports, list):
         ports = [int(p) for p in raw_ports if str(p).isdigit()]
     try:
-        res = exposure_engine.run_network_exposure_probe(target, ports=ports, actor=request.rastro_user, cfg=cfg, ch_query=ch_query, ch_insert=ch_insert)
+        res = exposure_engine.run_network_exposure_probe(target, ports=ports, actor=request.rastro_user, cfg=cfg, ch_query=ch_query, ch_insert=ch_insert, notify_fn=dispatch_notifications)
         _cache_invalidate("exposure:")
         append_audit("exposure_probe", request.rastro_user, "exposure_engine", "network_probe", target=target, policy_decision="ALLOW_TIER0_READ", details={"assets": res["assets_discovered"], "findings": res["findings_total"]})
         return jsonify(res)
@@ -3966,6 +4117,233 @@ def exposure_remediate_endpoint():
     return jsonify({"ok": True, "approval_id": app_id, "status": "PENDING", "target": target})
 
 
+@app.route("/rastro-api/exposure/drifts")
+@require_auth(is_api=True)
+def exposure_drifts_endpoint():
+    lim = int(request.args.get("limit", 60))
+    return jsonify({"drifts": exposure_engine.list_exposure_drifts(ch_query, limit=lim)})
+
+
+@app.route("/rastro-api/exposure/drifts/check", methods=["POST"])
+@require_auth(is_api=True)
+def exposure_drifts_check_endpoint():
+    cfg = load_config()
+    res = exposure_engine.run_scheduled_drift_check(ch_query, ch_insert, cfg=cfg, notify_fn=dispatch_notifications)
+    for d in res.get("drifts") or []:
+        _run_soar_for_event({"alert_id": d["drift_id"], "source": "exposure_drift", "rule_level": 12 if d["severity"] == "critical" else 10, "det_title": d["title"], "src_ip": d["ip"], "agent_id": d["asset_id"], "is_kev": d["drift_type"] == "new_kev_cve"}, cfg)
+    _cache_invalidate("exposure:")
+    return jsonify(res)
+
+
+# ------------------------------------------------------------------ Cloud, Identity, Kubernetes & Serverless Ingestion
+@app.route("/rastro-api/ingest/k8s-audit", methods=["POST"])
+def ingest_k8s_audit_endpoint():
+    actor = _verify_ingest_or_user()
+    if not actor:
+        return jsonify({"error": "Unauthorized"}), 401
+    body = request.get_json(silent=True) or {}
+    try:
+        res = cloud_connectors.ingest_k8s_audit(body, ch_insert)
+        cfg = load_config()
+        soar_runs = 0
+        for a in res.get("alerts") or []:
+            if int(a.get("rule_level") or 0) >= 10:
+                soar_runs += len(_run_soar_for_event(a, cfg, actor=actor))
+        append_audit("k8s_ingest", actor, "cloud_connectors", "ingest_k8s_audit", target=f"events={res['events_received']}", policy_decision="ALLOW", details={"alerts": res["alerts_created"], "soar_runs": soar_runs})
+        return jsonify({"ok": True, "events_received": res["events_received"], "alerts_created": res["alerts_created"], "soar_runs": soar_runs})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/ingest/serverless", methods=["POST"])
+def ingest_serverless_endpoint():
+    actor = _verify_ingest_or_user()
+    if not actor:
+        return jsonify({"error": "Unauthorized"}), 401
+    prov = request.args.get("provider", "aws_lambda")
+    raw = request.get_json(silent=True)
+    if raw is None:
+        raw = request.get_data(as_text=True) or ""
+    if isinstance(raw, dict) and "provider" in raw:
+        prov = raw["provider"]
+    try:
+        res = cloud_connectors.ingest_serverless_events(raw, provider=prov, ch_insert=ch_insert)
+        cfg = load_config()
+        soar_runs = 0
+        for a in res.get("alerts") or []:
+            if int(a.get("rule_level") or 0) >= 10:
+                soar_runs += len(_run_soar_for_event(a, cfg, actor=actor))
+        append_audit("serverless_ingest", actor, "cloud_connectors", "ingest_serverless", target=res["provider"], policy_decision="ALLOW", details={"alerts": res["alerts_created"], "soar_runs": soar_runs})
+        return jsonify({"ok": True, "provider": res["provider"], "events_received": res["events_received"], "alerts_created": res["alerts_created"], "soar_runs": soar_runs})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/ingest/cloud-identity", methods=["POST"])
+def ingest_cloud_identity_endpoint():
+    actor = _verify_ingest_or_user()
+    if not actor:
+        return jsonify({"error": "Unauthorized"}), 401
+    body = request.get_json(silent=True) or {}
+    prov = request.args.get("provider") or (body.get("provider") if isinstance(body, dict) else None) or "entra_id"
+    payload = body.get("events", body) if isinstance(body, dict) and "events" in body else body
+    try:
+        res = cloud_connectors.ingest_cloud_identity_events(payload, provider=prov, ch_insert=ch_insert)
+        append_audit("cloud_identity_ingest", actor, "cloud_connectors", f"ingest_{res['provider']}", target=res["provider"], policy_decision="ALLOW", details={"alerts": res["alerts_created"]})
+        return jsonify({"ok": True, "provider": res["provider"], "events_received": res["events_received"], "alerts_created": res["alerts_created"]})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/cloud/config", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def cloud_config_endpoint():
+    cfg = load_config()
+    tok = _get_cloud_ingest_token(cfg)
+    if request.method == "GET":
+        cc = json.loads(json.dumps(cfg.get("cloud_connectors") or {}))
+        for k in ("entra_id", "google_workspace"):
+            if isinstance(cc.get(k), dict):
+                for sk in ("client_secret", "access_token"):
+                    if cc[k].get(sk):
+                        cc[k][sk] = mask_secret(cc[k][sk])
+        return jsonify({"cloud_ingest_token": tok, "cloud_connectors": cc})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    cur = cfg.get("cloud_connectors") or {}
+    for k in ("entra_id", "google_workspace", "aws_cloudtrail"):
+        if isinstance(body.get(k), dict):
+            dst = cur.get(k) or {}
+            for fk, fv in body[k].items():
+                if fk in ("client_secret", "access_token") and str(fv).startswith("****"):
+                    continue
+                dst[fk] = fv
+            cur[k] = dst
+    cfg["cloud_connectors"] = cur
+    save_config(cfg)
+    append_audit("cloud_config", request.rastro_user, "human", "update_cloud_connectors", target="cloud_connectors", policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
+@app.route("/rastro-api/cloud/poll-now", methods=["POST"])
+@require_auth(is_api=True)
+def cloud_poll_now_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    res = cloud_connectors.poll_cloud_identity_sources(cfg, ch_insert)
+    return jsonify(res)
+
+
+# ------------------------------------------------------------------ SOAR Playbooks & Ticketing
+@app.route("/rastro-api/playbooks", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def playbooks_endpoint():
+    cfg = load_config()
+    pbs = list(cfg.get("playbooks") or playbooks_engine.DEFAULT_PLAYBOOKS)
+    if request.method == "GET":
+        return jsonify({"playbooks": pbs})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    if body.get("yaml"):
+        try:
+            rec = playbooks_engine.parse_playbook_yaml(body["yaml"])
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+    else:
+        pid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip()) or ("PB-" + uuid.uuid4().hex[:6].upper())
+        srcs = body.get("trigger_sources") or []
+        if isinstance(srcs, str):
+            srcs = [s.strip() for s in srcs.split(",") if s.strip()]
+        acts = body.get("actions") or ["open_case", "notify_channels"]
+        if isinstance(acts, str):
+            acts = [a.strip() for a in acts.split(",") if a.strip()]
+        rec = {
+            "id": pid,
+            "name": str(body.get("name") or pid).strip(),
+            "description": str(body.get("description") or "").strip(),
+            "enabled": bool(body.get("enabled", True)),
+            "trigger_sources": srcs,
+            "min_level": int(body.get("min_level") or 8),
+            "require_kev": bool(body.get("require_kev", False)),
+            "actions": acts,
+        }
+    exists = any(p.get("id") == rec["id"] for p in pbs)
+    cfg["playbooks"] = [rec if p.get("id") == rec["id"] else p for p in pbs] if exists else pbs + [rec]
+    save_config(cfg)
+    append_audit("soar_playbook", request.rastro_user, "human", "upsert_playbook", target=rec["id"], policy_decision="ALLOW")
+    return jsonify({"ok": True, "playbook": rec})
+
+
+@app.route("/rastro-api/playbooks/<pb_id>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_playbook_endpoint(pb_id):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    pbs = list(cfg.get("playbooks") or playbooks_engine.DEFAULT_PLAYBOOKS)
+    cfg["playbooks"] = [p for p in pbs if p.get("id") != pb_id]
+    save_config(cfg)
+    append_audit("soar_playbook", request.rastro_user, "human", "delete_playbook", target=pb_id, policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
+@app.route("/rastro-api/playbooks/<pb_id>/run", methods=["POST"])
+@require_auth(is_api=True)
+def run_playbook_endpoint(pb_id):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    dry_run = bool(body.get("dry_run", True))
+    ev = body.get("event") or {
+        "alert_id": "manual-" + uuid.uuid4().hex[:8],
+        "source": "exposure_drift",
+        "rule_level": 12,
+        "det_title": f"Manual Playbook Execution ({pb_id})",
+        "src_ip": "10.100.31.111",
+        "agent_id": "000",
+        "is_kev": True,
+    }
+    runs = _run_soar_for_event(ev, cfg, actor=request.rastro_user, force_pb_id=pb_id, dry_run=dry_run)
+    if not runs:
+        return jsonify({"error": f"Playbook {pb_id} not found"}), 404
+    return jsonify({"ok": True, "runs": runs})
+
+
+@app.route("/rastro-api/playbooks/runs")
+@require_auth(is_api=True)
+def playbook_runs_endpoint():
+    lim = int(request.args.get("limit", 40))
+    return jsonify({"runs": playbooks_engine.list_playbook_runs(ch_query, limit=lim)})
+
+
+@app.route("/rastro-api/ticketing/config", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def ticketing_config_endpoint():
+    cfg = load_config()
+    tcfg = dict(playbooks_engine.DEFAULT_TICKETING, **(cfg.get("ticketing") or {}))
+    if request.method == "GET":
+        safe = dict(tcfg)
+        if safe.get("api_token"):
+            safe["api_token"] = mask_secret(safe["api_token"])
+        return jsonify({"ticketing": safe})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    for k in ("enabled", "provider", "mode", "base_url", "project_key", "username"):
+        if k in body:
+            tcfg[k] = body[k]
+    if "api_token" in body and not str(body["api_token"]).startswith("****"):
+        tcfg["api_token"] = str(body["api_token"]).strip()
+    cfg["ticketing"] = tcfg
+    save_config(cfg)
+    append_audit("ticketing_config", request.rastro_user, "human", "update_ticketing", target=tcfg["provider"], policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
 # ------------------------------------------------------------------ Rastro MCP Server (Read-Only JSON-RPC 2.0)
 MCP_TOOLS = [
     {"name": "search_alerts", "description": "Search RastroSOC ClickHouse alerts using Simple Search syntax (e.g. 'telegram', 'source:10.100.31.101', 'source:ndr sev:high', 'ip:10.100.22.35').", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 20}}}},
@@ -3989,6 +4367,9 @@ MCP_TOOLS = [
     {"name": "get_tenant_governance", "description": "Get customized Policy Gate and Governance compliance profile for a specific tenant/company.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "rastro-hq"}}}},
     {"name": "get_exposure_summary", "description": "Get unified Exposure Management KPIs (monitored assets, CISA KEV count, CIS hardening score, critical/high CVEs).", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_exposure_findings", "description": "List prioritized CVEs, CIS posture failures, exposed ports, and TLS/HTTP exposure findings sorted by risk priority.", "inputSchema": {"type": "object", "properties": {"asset_id": {"type": "string", "default": ""}, "category": {"type": "string", "default": ""}, "severity": {"type": "string", "default": ""}, "kev_only": {"type": "boolean", "default": False}, "limit": {"type": "integer", "default": 40}}}},
+    {"name": "list_exposure_drifts", "description": "List detected attack surface and exposure drift alerts (newly exposed ports, new KEV CVEs, CIS regressions, expiring TLS certs).", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 30}}}},
+    {"name": "list_soar_playbooks", "description": "List configured automated SOAR response playbooks and recent execution counts.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_cloud_k8s_alerts", "description": "List recent Kubernetes Audit, Serverless, and Cloud/Identity security alerts from ClickHouse.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 30}}}},
 ]
 
 
@@ -4067,6 +4448,12 @@ def mcp_endpoint():
                 out = exposure_engine.get_exposure_summary(ch_query)
             elif tname == "list_exposure_findings":
                 out = {"findings": exposure_engine.list_exposure_findings(ch_query, asset_id=args.get("asset_id", ""), category=args.get("category", ""), severity=args.get("severity", ""), kev_only=bool(args.get("kev_only", False)), limit=min(100, int(args.get("limit", 40))))}
+            elif tname == "list_exposure_drifts":
+                out = {"drifts": exposure_engine.list_exposure_drifts(ch_query, limit=min(100, int(args.get("limit", 30))))}
+            elif tname == "list_soar_playbooks":
+                out = {"playbooks": cfg.get("playbooks") or playbooks_engine.DEFAULT_PLAYBOOKS, "recent_runs": playbooks_engine.list_playbook_runs(ch_query, limit=15)}
+            elif tname == "list_cloud_k8s_alerts":
+                out = exec_search("source:kubernetes OR source:serverless OR source:entra_id OR source:google_workspace OR source:aws_cloudtrail", args.get("range", "24h"), min(50, int(args.get("limit", 30))), 0)
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 
@@ -4083,6 +4470,7 @@ def mask_cfg_view(cfg):
     safe = json.loads(json.dumps(cfg))
     safe.pop("internal_hook_token", None)
     safe.pop("rtr_callback_token", None)
+    safe.pop("cloud_ingest_token", None)
     tok = safe.get("mcp_api_token", "")
     safe["mcp_api_token_preview"] = mask_secret(tok)
     safe["mcp_api_token"] = tok  # visible to authenticated admin in Settings for copy-paste
@@ -4099,6 +4487,9 @@ def mask_cfg_view(cfg):
         ("notifications", "teams_webhook_url"),
         ("notifications", "generic_webhook_url"),
         ("policy", "response_webhook_url"),
+        ("ticketing", "api_token"),
+        ("cloud_connectors", "entra_id", "client_secret"),
+        ("cloud_connectors", "google_workspace", "access_token"),
     ):
         cur = safe
         for k in path[:-1]:

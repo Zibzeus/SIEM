@@ -1275,7 +1275,7 @@
               </div>
             </div>
             <div class="grid-2" style="gap:8px">
-              <div class="field"><label>Rust Target OS</label><select id="rust-inst-os" onchange="loadRustAgentInstaller()"><option value="windows">Windows (.exe)</option><option value="linux">Linux (x86_64)</option></select></div>
+              <div class="field"><label>Rust Target OS</label><select id="rust-inst-os" onchange="loadRustAgentInstaller()"><option value="windows">Windows (.exe + ScheduledTask)</option><option value="linux">Linux (x86_64)</option><option value="kubernetes">Kubernetes (DaemonSet)</option></select></div>
               <div class="field"><label>Map to Sensor ID (optional, mis. 001 untuk juju-wsvr22)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
             </div>
             <div class="field"><label>1-Line Native Rust Agent Command</label><textarea id="rust-inst-cmd" rows="3" class="mono" readonly></textarea></div>
@@ -1679,25 +1679,137 @@
         </div>
       </section>
 
-      <!-- ==================== AUTOMATION & SENSOR WATCHDOG ==================== -->
+      <!-- ==================== AUTOMATION, SOAR, DRIFTS & CLOUD/K8S ==================== -->
       <section id="v-automation" class="view">
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Automation Scheduler &amp; Sensor Heartbeat Watchdog</h3>
-              <div class="card-sub">Pantau ketersediaan setiap sensor pengirim log (WIB) serta jadwal Auto-Retrospection daemon.</div>
+              <h3>Automation, SOAR Playbooks, Drift Alerting &amp; Cloud/K8s/Serverless</h3>
+              <div class="card-sub">Unified Rust Sensor v1.3.0 fleet control, Exposure Drift monitoring, SOAR playbooks + Ticketing, dan ingestion Kubernetes, Serverless &amp; Cloud/Identity.</div>
             </div>
-            <div style="display:flex; gap:8px">
-              <button class="btn primary" onclick="runHeartbeatNow()">Check Heartbeats Now</button>
-              <button class="btn" onclick="runRetroNow()">Trigger Auto-Retrospect Now</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button class="btn primary sm" onclick="runHeartbeatNow()">Check Heartbeats</button>
+              <button class="btn sm" onclick="checkDriftsNow()">Check Exposure Drifts</button>
+              <button class="btn sm" onclick="triggerSelfUpdateAll(false)">Self-Update Fleet</button>
+              <button class="btn sm" onclick="runRetroNow()">Auto-Retrospect</button>
             </div>
           </div>
-          <div class="kpi-grid" id="auto-kpis"></div>
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Sensor Source IP</th><th>Type</th><th>Status</th><th>Last Event (WIB)</th><th>Silence (Min)</th><th>1h Events</th><th>24h Events</th></tr></thead>
-              <tbody id="hb-body"></tbody>
-            </table>
+          <div id="auto-banner" class="mono" style="display:none; padding:9px 12px; border-radius:8px; border:1px solid var(--ok); background:var(--panel-2); margin-bottom:12px; font-size:12px"></div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="auto-hb-tab" onclick="switchTab('auto','auto-hb-tab',this)">Heartbeats &amp; Fleet Update</button>
+            <button class="subtab" data-tab="auto-soar-tab" onclick="switchTab('auto','auto-soar-tab',this)">SOAR Playbooks &amp; Ticketing</button>
+            <button class="subtab" data-tab="auto-drift-tab" onclick="switchTab('auto','auto-drift-tab',this)">Exposure Drift Alerts</button>
+            <button class="subtab" data-tab="auto-cloud-tab" onclick="switchTab('auto','auto-cloud-tab',this)">Cloud, K8s &amp; Serverless</button>
+          </div>
+
+          <div id="auto-hb-tab" class="tab-pane active">
+            <div class="kpi-grid" id="auto-kpis"></div>
+            <div class="tbl-wrap" style="margin-bottom:12px">
+              <table>
+                <thead><tr><th>Sensor Source IP</th><th>Type</th><th>Status</th><th>Last Event (WIB)</th><th>Silence (Min)</th><th>1h Events</th><th>24h Events</th></tr></thead>
+                <tbody id="hb-body"></tbody>
+              </table>
+            </div>
+            <div class="card" style="margin:0; background:var(--panel-2)">
+              <div class="card-hdr">
+                <div><h4>Rust Sensor v1.3.0 Manifest &amp; Remote Self-Update</h4><div class="card-sub">Single binary Rust dengan SHA-256 manifest verification, Native FIM &amp; Persistence Watcher.</div></div>
+                <div style="display:flex; gap:8px">
+                  <button class="btn sm good" onclick="triggerSelfUpdateAll(false)">Push Self-Update</button>
+                  <button class="btn sm warn" onclick="triggerSelfUpdateAll(true)">Force Re-Install Latest</button>
+                </div>
+              </div>
+              <pre id="auto-manifest-box" class="mono" style="margin:0; max-height:140px; overflow:auto">Loading manifest...</pre>
+            </div>
+          </div>
+
+          <div id="auto-soar-tab" class="tab-pane">
+            <div class="grid-2" style="gap:12px; margin-bottom:14px">
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Configured SOAR Playbooks</h4>
+                <div class="tbl-wrap">
+                  <table>
+                    <thead><tr><th>ID</th><th>Sources &amp; Min Lvl</th><th>Actions</th><th>Run</th></tr></thead>
+                    <tbody id="soar-pb-tb"><tr><td colspan="4" class="muted">Loading playbooks...</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Create / Edit Playbook (YAML) &amp; Ticketing</h4>
+                <div class="field"><label>Playbook YAML Definition</label><textarea id="soar-pb-yaml" rows="4" class="mono" placeholder="id: PB-CUSTOM&#10;name: Custom High Alert Response&#10;trigger_sources: [kubernetes, serverless]&#10;min_level: 10&#10;actions: [open_case, notify_channels, create_ticket]"></textarea></div>
+                <button class="btn primary sm" onclick="savePlaybookYaml()" style="margin-bottom:12px">Save Playbook YAML</button>
+                <hr style="border-color:var(--border); margin:10px 0" />
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Ticketing Provider</label><select id="tk-prov"><option value="jira">Jira</option><option value="servicenow">ServiceNow</option><option value="thehive">TheHive</option><option value="webhook">Webhook</option></select></div>
+                  <div class="field"><label>Mode</label><select id="tk-mode"><option value="dry_run">Dry-Run (Simulated)</option><option value="live">Live Integration</option></select></div>
+                </div>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Base URL</label><input id="tk-url" type="text" placeholder="https://jira.company.local" /></div>
+                  <div class="field"><label>Project Key / User</label><input id="tk-proj" type="text" value="SEC" /></div>
+                </div>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>API Token</label><input id="tk-tok" type="password" placeholder="Leave unchanged or paste token" /></div>
+                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="tk-en" type="checkbox" /> Enable External Ticketing</label>
+                </div>
+                <button class="btn good sm" onclick="saveTicketingCfg()">Save Ticketing Config</button>
+              </div>
+            </div>
+            <h4>Recent Playbook Execution History</h4>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Playbook</th><th>Trigger</th><th>Status</th><th>Actions</th><th>Duration</th><th>Actor</th></tr></thead>
+                <tbody id="soar-runs-tb"><tr><td colspan="7" class="muted">No SOAR runs yet.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="auto-drift-tab" class="tab-pane">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">
+              <div class="card-sub">Deteksi otomatis port baru yang expose ke 0.0.0.0, CISA KEV baru, regresi CIS PASS-&gt;FAIL, dan sertifikat TLS mendekati expired.</div>
+              <button class="btn primary sm" onclick="checkDriftsNow()">Run Drift Check Now</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Asset / IP</th><th>Drift Type</th><th>Severity</th><th>Title</th><th>Notified</th></tr></thead>
+                <tbody id="drift-tb"><tr><td colspan="6" class="muted">No exposure drifts recorded yet.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="auto-cloud-tab" class="tab-pane">
+            <div class="grid-2" style="gap:12px">
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Kubernetes, Serverless &amp; Webhook Ingestion</h4>
+                <div class="card-sub" style="margin-bottom:8px">Gunakan header <code>X-Rastro-Ingest-Token</code> atau <code>Authorization: Bearer &lt;token&gt;</code> untuk mengirim telemetry dari Kubernetes API Server, AWS Lambda, GCP Functions, Cloudflare Workers, atau AWS CloudTrail.</div>
+                <div class="field"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
+                <div class="mono" style="font-size:11px; line-height:1.7; padding:8px; background:var(--panel); border-radius:6px; margin-bottom:10px">
+                  <div>K8s API Audit : <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
+                  <div>Serverless    : <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
+                  <div>Cloud/Identity: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap">
+                  <button class="btn sm warn" onclick="sendCloudTest('k8s')">Test K8s Audit Event</button>
+                  <button class="btn sm warn" onclick="sendCloudTest('serverless')">Test Serverless Event</button>
+                  <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+                </div>
+              </div>
+              <div class="card" style="margin:0; background:var(--panel-2)">
+                <h4>Read-Only Cloud Identity Pollers &amp; K8s DaemonSet</h4>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
+                  <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+                </div>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
+                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+                </div>
+                <div class="grid-2" style="gap:8px">
+                  <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
+                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+                </div>
+                <button class="btn primary sm" onclick="saveCloudCfg()" style="margin-bottom:8px">Save Cloud Poller Config</button>
+                <div class="card-sub">K8s node manifests: <code>deploy/kubernetes/rastro-agent-daemonset.yaml</code> &amp; <code>k8s-audit-webhook.yaml</code></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2253,7 +2365,7 @@
     }
 
     function switchTab(group, tabId, btn) {
-      const secId = { corr: 'v-correlations', edr: 'v-edr', exp: 'v-exposure', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings' }[group];
+      const secId = { corr: 'v-correlations', edr: 'v-edr', exp: 'v-exposure', auto: 'v-automation', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings' }[group];
       const sec = document.getElementById(secId);
       if (!sec) return;
       sec.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
@@ -3687,8 +3799,23 @@
       await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/notes`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({note}) }); loadCases();
     }
 
+    function showAutoBanner(msg, isErr=false) {
+      const el = document.getElementById('auto-banner');
+      if (!el) return;
+      el.style.display = 'block';
+      el.style.borderColor = isErr ? 'var(--crit)' : 'var(--ok)';
+      el.textContent = msg;
+    }
     async function loadAutomation() {
-      const d = await fetch('/rastro-api/automation/status').then(r=>r.json());
+      const [d, pbs, runs, drifts, cc, tk, man] = await Promise.all([
+        fetch('/rastro-api/automation/status').then(r=>r.json()),
+        fetch('/rastro-api/playbooks').then(r=>r.json()),
+        fetch('/rastro-api/playbooks/runs').then(r=>r.json()),
+        fetch('/rastro-api/exposure/drifts').then(r=>r.json()),
+        fetch('/rastro-api/cloud/config').then(r=>r.json()),
+        fetch('/rastro-api/ticketing/config').then(r=>r.json()),
+        fetch('/rastro-assets/rastro-agent-manifest.json').then(r=>r.ok?r.json():{}).catch(()=>({})),
+      ]);
       const sensors = d.sensors || [], st = d.scheduler_state || {}, ret = st.last_retrospect_summary || {};
       document.getElementById('auto-kpis').innerHTML = `
         <div class="kpi ok"><div class="lbl">Sensors Online</div><div class="val" style="color:#6EE7B7">${sensors.filter(s=>s.status==='ONLINE').length}</div></div>
@@ -3705,9 +3832,106 @@
           <td>${s.events_1h}</td>
           <td>${s.events_24h}</td>
         </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted)">No sensors discovered yet</td></tr>';
+      if (document.getElementById('auto-manifest-box')) document.getElementById('auto-manifest-box').textContent = JSON.stringify(man, null, 2);
+
+      const pbList = pbs.playbooks || [];
+      document.getElementById('soar-pb-tb').innerHTML = pbList.map(p => `<tr>
+        <td><strong>${esc(p.id)}</strong><div class="muted" style="font-size:11px">${esc(p.name)}</div></td>
+        <td class="mono" style="font-size:11px">${esc((p.trigger_sources||[]).join(', ') || '*')} (lvl&gt;=${p.min_level||0})</td>
+        <td class="mono" style="font-size:11px">${esc((p.actions||[]).join(', '))}</td>
+        <td><button class="btn sm" onclick="runPlaybookNow('${esc(p.id)}', true)">Dry-Run</button> <button class="btn sm primary" onclick="runPlaybookNow('${esc(p.id)}', false)">Run</button></td>
+      </tr>`).join('');
+      document.getElementById('soar-runs-tb').innerHTML = (runs.runs || []).map(r => `<tr>
+        <td class="mono" style="font-size:11px">${esc(r.ts_wib)}</td>
+        <td class="mono">${esc(r.playbook_id)}</td>
+        <td>${esc(r.trigger_source)}</td>
+        <td><span class="pill ${r.status==='completed'?'ok':'info'}">${esc(r.status)}</span></td>
+        <td>${r.actions_executed}</td>
+        <td class="mono">${r.duration_ms} ms</td>
+        <td>${esc(r.actor)}</td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">No SOAR runs yet.</td></tr>';
+      document.getElementById('drift-tb').innerHTML = (drifts.drifts || []).map(dr => `<tr>
+        <td class="mono" style="font-size:11px">${esc(dr.ts_wib)}</td>
+        <td><strong>${esc(dr.hostname)}</strong> <span class="muted mono">${esc(dr.ip)}</span></td>
+        <td><span class="pill warn">${esc(dr.drift_type)}</span></td>
+        <td><span class="pill ${dr.severity==='critical'?'crit':'warn'}">${esc(dr.severity)}</span></td>
+        <td>${esc(dr.title)}</td>
+        <td>${dr.notified ? 'Yes' : 'No'}</td>
+      </tr>`).join('') || '<tr><td colspan="6" class="muted">No exposure drifts recorded yet.</td></tr>';
+
+      document.getElementById('cld-tok').value = cc.cloud_ingest_token || '';
+      const ms = (cc.cloud_connectors || {}).entra_id || {}, gw = (cc.cloud_connectors || {}).google_workspace || {};
+      document.getElementById('cld-ms-tid').value = ms.tenant_id || '';
+      document.getElementById('cld-ms-cid').value = ms.client_id || '';
+      document.getElementById('cld-ms-sec').value = ms.client_secret || '';
+      document.getElementById('cld-ms-en').checked = !!ms.enabled;
+      document.getElementById('cld-gws-tok').value = gw.access_token || '';
+      document.getElementById('cld-gws-en').checked = !!gw.enabled;
+
+      const tcfg = tk.ticketing || {};
+      document.getElementById('tk-prov').value = tcfg.provider || 'jira';
+      document.getElementById('tk-mode').value = tcfg.mode || 'dry_run';
+      document.getElementById('tk-url').value = tcfg.base_url || '';
+      document.getElementById('tk-proj').value = tcfg.project_key || 'SEC';
+      document.getElementById('tk-tok').value = tcfg.api_token || '';
+      document.getElementById('tk-en').checked = !!tcfg.enabled;
     }
     async function runHeartbeatNow() { await fetch('/rastro-api/automation/run-heartbeat', {method:'POST'}); loadAutomation(); }
     async function runRetroNow() { const d = await fetch('/rastro-api/automation/run-retrospect-now', {method:'POST'}).then(r=>r.json()); alert(`Auto-retrospect scanned ${d.scanned_events} events -> ${d.incidents_found} stories.`); loadAutomation(); }
+    async function checkDriftsNow() {
+      const d = await fetch('/rastro-api/exposure/drifts/check', {method:'POST'}).then(r=>r.json());
+      showAutoBanner(`Drift check checked ${d.assets_checked||0} assets -> ${d.drifts_detected||0} drifts (${d.checked_at_wib||''}).`);
+      loadAutomation();
+    }
+    async function triggerSelfUpdateAll(force) {
+      const r = await fetch('/rastro-api/agent/self-update', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({force})});
+      const d = await r.json();
+      showAutoBanner(r.ok ? `Self-update result: ${JSON.stringify(d.results)}` : `Self-update error: ${d.error||r.status}`, !r.ok);
+    }
+    async function savePlaybookYaml() {
+      const yaml = document.getElementById('soar-pb-yaml').value.trim();
+      const r = await fetch('/rastro-api/playbooks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({yaml})});
+      const d = await r.json();
+      showAutoBanner(r.ok ? `Saved playbook ${d.playbook?.id}` : `Playbook error: ${d.error||r.status}`, !r.ok);
+      if (r.ok) loadAutomation();
+    }
+    async function runPlaybookNow(pbId, dryRun) {
+      const r = await fetch(`/rastro-api/playbooks/${encodeURIComponent(pbId)}/run`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({dry_run: dryRun})});
+      const d = await r.json();
+      showAutoBanner(r.ok ? `Playbook ${pbId} (${dryRun?'dry-run':'live'}): ${JSON.stringify(d.runs)}` : `Error: ${d.error}`, !r.ok);
+      if (r.ok) loadAutomation();
+    }
+    async function saveTicketingCfg() {
+      const r = await fetch('/rastro-api/ticketing/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+        provider: document.getElementById('tk-prov').value,
+        mode: document.getElementById('tk-mode').value,
+        base_url: document.getElementById('tk-url').value.trim(),
+        project_key: document.getElementById('tk-proj').value.trim(),
+        api_token: document.getElementById('tk-tok').value.trim(),
+        enabled: document.getElementById('tk-en').checked,
+      })});
+      if (r.ok) showAutoBanner('Ticketing configuration saved.');
+    }
+    async function saveCloudCfg() {
+      const r = await fetch('/rastro-api/cloud/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+        entra_id: { enabled: document.getElementById('cld-ms-en').checked, tenant_id: document.getElementById('cld-ms-tid').value.trim(), client_id: document.getElementById('cld-ms-cid').value.trim(), client_secret: document.getElementById('cld-ms-sec').value.trim() },
+        google_workspace: { enabled: document.getElementById('cld-gws-en').checked, access_token: document.getElementById('cld-gws-tok').value.trim() },
+      })});
+      if (r.ok) showAutoBanner('Cloud Identity poller settings saved.');
+    }
+    async function pollCloudNow() {
+      const d = await fetch('/rastro-api/cloud/poll-now', {method:'POST'}).then(r=>r.json());
+      showAutoBanner(`Cloud poll: ${JSON.stringify(d)}`);
+    }
+    async function sendCloudTest(kind) {
+      const ep = kind === 'k8s' ? '/rastro-api/ingest/k8s-audit' : '/rastro-api/ingest/serverless?provider=aws_lambda';
+      const body = kind === 'k8s'
+        ? {verb:'create', user:{username:'dev-user'}, sourceIPs:['10.100.31.50'], objectRef:{resource:'pods', namespace:'default', name:'priv-debug'}, requestObject:{spec:{containers:[{securityContext:{privileged:true}}]}}}
+        : {function_name:'auth-worker', eventName:'UpdateFunctionConfiguration', message:'curl http://169.254.169.254/latest/meta-data/', sourceIPAddress:'10.100.31.60'};
+      const d = await fetch(ep, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(r=>r.json());
+      showAutoBanner(`Test ${kind} ingest: ${JSON.stringify(d)}`);
+      loadHealth();
+    }
 
     async function loadApprovals() {
       const d = await fetch('/rastro-api/approvals').then(r=>r.json());

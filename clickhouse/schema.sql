@@ -408,3 +408,40 @@ ENGINE = MergeTree
 ORDER BY (started_at, scan_id)
 TTL toDateTime(started_at) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.exposure_drifts
+(
+    `drift_id` String,
+    `ts` DateTime64(3, 'UTC'),
+    `asset_id` String,
+    `hostname` String,
+    `ip` String,
+    `drift_type` LowCardinality(String),
+    `severity` LowCardinality(String),
+    `title` String CODEC(ZSTD(3)),
+    `details_json` String CODEC(ZSTD(3)),
+    `notified` UInt8
+)
+ENGINE = MergeTree
+ORDER BY (ts, drift_id)
+TTL toDateTime(ts) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS rastrosoc.playbook_runs
+(
+    `run_id` String,
+    `ts` DateTime64(3, 'UTC'),
+    `playbook_id` LowCardinality(String),
+    `playbook_name` String,
+    `trigger_source` LowCardinality(String),
+    `trigger_ref` String,
+    `status` LowCardinality(String),
+    `actions_executed` UInt16,
+    `results_json` String CODEC(ZSTD(3)),
+    `duration_ms` UInt32,
+    `actor` String
+)
+ENGINE = MergeTree
+ORDER BY (ts, run_id)
+TTL toDateTime(ts) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;

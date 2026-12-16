@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, "/opt/rastrosoc")
 
 import app as backend
+import cloud_connectors
 import exposure_engine
 from correlation_engine import DEFAULT_CORRELATION_RULES, run_retrospection
 from soc_platform import check_sensor_heartbeats
@@ -30,6 +31,8 @@ def load_state():
         "last_silence_alert_ts": 0,
         "last_digest_date_wib": "",
         "last_kev_sync_ts": 0,
+        "last_drift_check_ts": 0,
+        "last_cloud_poll_ts": 0,
         "last_heartbeat_summary": {},
         "last_retrospect_summary": {},
     }
@@ -134,6 +137,27 @@ def tick_once():
             )
         except Exception as e:
             print(f"[scheduler] kev sync error: {e}", flush=True)
+
+    # 5. Scheduled Exposure Drift Check (every 15 min)
+    if now - float(st.get("last_drift_check_ts") or 0) >= 900:
+        try:
+            dres = exposure_engine.run_scheduled_drift_check(
+                backend.ch_query, backend.ch_insert, cfg=cfg, notify_fn=backend.dispatch_notifications
+            )
+            st["last_drift_check_ts"] = now
+            st["last_drift_summary"] = {"checked_at_wib": dres["checked_at_wib"], "drifts": dres["drifts_detected"]}
+            changed = True
+        except Exception as e:
+            print(f"[scheduler] drift check error: {e}", flush=True)
+
+    # 6. Cloud & Identity Read-Only Poller (every 10 min)
+    if now - float(st.get("last_cloud_poll_ts") or 0) >= 600:
+        try:
+            cres = cloud_connectors.poll_cloud_identity_sources(cfg, backend.ch_insert)
+            st["last_cloud_poll_ts"] = now
+            changed = True
+        except Exception as e:
+            print(f"[scheduler] cloud poll error: {e}", flush=True)
 
     if changed:
         save_state(st)
