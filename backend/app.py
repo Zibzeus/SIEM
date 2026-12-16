@@ -21,12 +21,15 @@ from requests.adapters import HTTPAdapter
 from flask import Flask, Response, jsonify, redirect, render_template, request
 from agent_studio import (
     DEFAULT_AGENTS,
+    DEFAULT_POLICY_RULES,
     INDUSTRY_PRESETS,
     SKILL_TEMPLATES,
     evaluate_tenant_compliance,
     resolve_tenant_governance,
     run_custom_agent,
+    run_tiered_orchestration,
 )
+import rag_web_engine
 from correlation_engine import (
     DEFAULT_CORRELATION_RULES,
     build_wib_timeline,
@@ -176,6 +179,25 @@ DEFAULT_CONFIG = {
             "model": "llama3.1",
             "route_sensitive_to_local": True,
         },
+        "frontier": {
+            "base_url": "",
+            "api_key": "",
+            "model": "",
+            "max_tokens": 2000,
+            "input_per_1m": 5.0,
+            "cached_per_1m": 0.50,
+            "output_per_1m": 25.0,
+        },
+    },
+    "mcp_servers": [],
+    "web_intel": {
+        "enabled": True,
+        "mode": "auto",
+        "provider": "builtin",
+        "api_key": "",
+        "searxng_url": "",
+        "allowed_domains": [],
+        "blocked_domains": [],
     },
     "finops": {
         "daily_budget_usd": 5.0,
@@ -193,6 +215,7 @@ DEFAULT_CONFIG = {
         "max_containment_per_hour": 3,
         "protected_assets": ["10.100.31.111", "10.100.31.101", "127.0.0.1", "10.100.31.1"],
         "response_webhook_url": "",
+        "rules": DEFAULT_POLICY_RULES,
     },
     "threat_intel": {
         "enabled": False,
@@ -342,8 +365,38 @@ def load_config():
     if "rtr_scripts" not in cfg:
         cfg["rtr_scripts"] = []
         changed = True
+    def_by_id = {a["id"]: a for a in DEFAULT_AGENTS}
+    cur_agents = list(cfg.get("agents") or [])
+    if not cur_agents:
+        cfg["agents"] = json.loads(json.dumps(DEFAULT_AGENTS))
+    else:
+        existing_ids = {a.get("id") for a in cur_agents if isinstance(a, dict)}
+        needs_upgrade = any("allowed_mcp_servers" not in a or "agent_tier" not in a for a in cur_agents if isinstance(a, dict))
+        upgraded = []
+        for a in cur_agents:
+            if not isinstance(a, dict):
+                continue
+            d_match = def_by_id.get(a.get("id"))
+            if d_match:
+                merged_a = {**d_match, **a}
+                if "allowed_mcp_servers" not in a:
+                    merged_a["allowed_mcp_servers"] = list(d_match["allowed_mcp_servers"])
+                if "agent_tier" not in a:
+                    merged_a["agent_tier"] = d_match["agent_tier"]
+                upgraded.append(merged_a)
+            else:
+                upgraded.append({"agent_tier": "L2", "allowed_mcp_servers": ["siem", "ndr", "edr", "itdr", "exposure"], "allow_rag": True, "allow_web_search": True, **a})
+        if needs_upgrade:
+            for d_ag in DEFAULT_AGENTS:
+                if d_ag["id"] not in existing_ids:
+                    upgraded.append(json.loads(json.dumps(d_ag)))
+            changed = True
+        cfg["agents"] = upgraded
     if changed:
-        save_config(cfg)
+        try:
+            save_config(cfg)
+        except PermissionError:
+            pass
     return cfg
 
 
@@ -1005,7 +1058,7 @@ def optimize_alert_packet(alert_row, max_log_chars=800):
     return pkt
 
 
-def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False):
+def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False, model_override="", base_url_override=""):
     ai = cfg.get("ai") or {}
     port = cfg.get("portfolio") or {}
     local = port.get("local_private") or {}
@@ -1014,9 +1067,9 @@ def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False):
     if has_sensitive and local.get("enabled") and local.get("route_sensitive_to_local"):
         return {
             "tier": "local_private",
-            "base_url": local.get("base_url", ""),
+            "base_url": base_url_override or local.get("base_url", ""),
             "api_key": local.get("api_key", ""),
-            "model": local.get("model", "llama3.1"),
+            "model": model_override or local.get("model", "llama3.1"),
             "max_tokens": 800,
             "input_per_1m": 0.0,
             "cached_per_1m": 0.0,
@@ -1042,15 +1095,19 @@ def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False):
                 raise RuntimeError("Daily AI FinOps budget reached 100% — unattended AI paused by circuit breaker")
 
     slot = dict(port.get(slot_name) or {})
+    inv_fallback = dict(port.get("investigation") or {})
+    resolved_base = (base_url_override or slot.get("base_url") or inv_fallback.get("base_url") or ai.get("base_url") or "").strip()
+    resolved_key = (slot.get("api_key") or inv_fallback.get("api_key") or ai.get("api_key") or "").strip()
+    resolved_model = (model_override or slot.get("model") or inv_fallback.get("model") or ai.get("model") or "gpt-4o-mini").strip()
     return {
         "tier": slot_name,
-        "base_url": (slot.get("base_url") or ai.get("base_url") or "").strip(),
-        "api_key": (slot.get("api_key") or ai.get("api_key") or "").strip(),
-        "model": (slot.get("model") or ai.get("model") or "gpt-4o-mini").strip(),
-        "max_tokens": int(slot.get("max_tokens") or 800),
-        "input_per_1m": float(slot.get("input_per_1m") or 0.15),
-        "cached_per_1m": float(slot.get("cached_per_1m") or 0.0375),
-        "output_per_1m": float(slot.get("output_per_1m") or 0.60),
+        "base_url": resolved_base,
+        "api_key": resolved_key,
+        "model": resolved_model,
+        "max_tokens": int(slot.get("max_tokens") or (2000 if slot_name == "frontier" else 800)),
+        "input_per_1m": float(slot.get("input_per_1m") or (5.0 if slot_name == "frontier" else 0.15)),
+        "cached_per_1m": float(slot.get("cached_per_1m") or (0.50 if slot_name == "frontier" else 0.0375)),
+        "output_per_1m": float(slot.get("output_per_1m") or (25.0 if slot_name == "frontier" else 0.60)),
     }
 
 
@@ -1076,8 +1133,8 @@ def record_token_usage(agent_name, tier, model, prompt_toks, cached_toks, comp_t
         pass
 
 
-def call_llm_metered(slot_name, agent_name, messages, cfg, json_mode=False, alert_id="", actor="system", has_sensitive=False, is_auto=False):
-    slot = resolve_model_slot(slot_name, cfg, has_sensitive=has_sensitive, is_auto=is_auto)
+def call_llm_metered(slot_name, agent_name, messages, cfg, json_mode=False, alert_id="", actor="system", has_sensitive=False, is_auto=False, model_override="", base_url_override=""):
+    slot = resolve_model_slot(slot_name, cfg, has_sensitive=has_sensitive, is_auto=is_auto, model_override=model_override, base_url_override=base_url_override)
     base_url = slot["base_url"].rstrip("/")
     if not base_url:
         raise RuntimeError("AI endpoint base_url is not configured")
@@ -1157,12 +1214,30 @@ def target_matches_protected(target, protected_list):
     return False
 
 
-def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="rastro-hq"):
+def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="rastro-hq", agent_tier="", actor_role=""):
     pcfg = resolve_tenant_governance(tenant_id, cfg)["policy"]
     if pcfg.get("safe_stop") and action_tier >= 1:
         return "BLOCKED_SAFE_STOP", f"Safe-Stop kill switch is active ({tenant_id})"
     if action_tier >= 2 and target_matches_protected(target, pcfg.get("protected_assets")):
         return "BLOCKED_BY_POLICY", f"Target '{target}' is in Protected Assets list ({tenant_id})"
+
+    # Evaluate custom editable Policy Gate rules first
+    rules = list((cfg.get("policy") or {}).get("rules") or DEFAULT_POLICY_RULES)
+    rule = next((r for r in rules if r.get("enabled", True) and str(r.get("action_type") or "") == str(action_type or "")), None)
+    if rule:
+        allowed_tiers = [str(x).upper() for x in (rule.get("allowed_agent_tiers") or []) if str(x).strip()]
+        if agent_tier and allowed_tiers and "*" not in allowed_tiers and str(agent_tier).upper() not in allowed_tiers:
+            return "BLOCKED_BY_POLICY", f"Rule {rule.get('id')} forbids agent tier '{agent_tier}' on '{action_type}'"
+        dec = str(rule.get("decision") or "REQUIRE_HITL").upper()
+        if dec == "DENY":
+            return "BLOCKED_BY_POLICY", f"Action '{action_type}' denied by Policy Gate rule {rule.get('id')}"
+        if dec == "AUTO_ALLOW" and pcfg.get("phase_mode") != "phase1_assist":
+            return "ALLOW_AUTO", f"Auto-allowed by Policy Gate rule {rule.get('id')} ({tenant_id})"
+        if dec == "REQUIRE_DUAL_HITL":
+            return "ALLOW_WITH_DUAL_APPROVAL", f"Dual human approval required by rule {rule.get('id')} ({tenant_id})"
+        if action_tier == 0:
+            return "ALLOW_AUTO", f"Read-only action allowed by rule {rule.get('id')}"
+
     if action_tier >= 2:
         max_hr = int(pcfg.get("max_containment_per_hour") or 3)
         res = ch_query(
@@ -1594,6 +1669,8 @@ def ai_chat():
     body = request.get_json(silent=True) or {}
     user_msg = (body.get("message") or "").strip()
     skill_name = (body.get("skill") or "extrahop-triage").strip()
+    tenant_id = str(body.get("tenant_id") or "rastro-hq").strip()
+    web_mode = str(body.get("web_fallback_mode") or (cfg.get("web_intel") or {}).get("mode") or "auto").strip().lower()
     if not user_msg:
         return jsonify({"error": "message is required"}), 400
 
@@ -1610,15 +1687,41 @@ def ai_chat():
         params,
     ).get("data", [])
 
+    rag_res = {"hits": [], "best_score": 0.0, "total_docs_searched": 0}
+    try:
+        rag_res = rag_web_engine.search_rag_chunks(ch_query, user_msg, tenant_id=tenant_id, top_k=4)
+    except Exception:
+        pass
+    rag_hits = rag_res.get("hits") or []
+
+    web_results = []
+    web_reason = "skipped"
+    do_web, web_reason = rag_web_engine.should_trigger_web_fallback(user_msg, rag_res, mode=web_mode)
+    if do_web and (cfg.get("web_intel") or {}).get("enabled", True):
+        dec_w, _ = evaluate_policy_gate("web_search_intel", 0, user_msg[:60], cfg, tenant_id=tenant_id, actor_role=resolve_user_rbac(request.rastro_user, cfg)["role"])
+        if not dec_w.startswith("BLOCKED"):
+            wres = rag_web_engine.web_search_intel(user_msg, cfg=cfg, max_results=5)
+            web_results = wres.get("results") or []
+
     if not ai.get("enabled"):
+        lines = [
+            f"AI Endpoint not configured in Settings — showing live **ClickHouse (24h)**, **RAG Knowledge Base**, and **Live Internet Fallback** (`{web_reason}`):",
+            f"- **Telemetry (24h):** `{stats.get('total', 0)}` alerts (`{stats.get('crit', 0)}` critical, `{stats.get('high', 0)}` high, `{stats.get('extrahop', 0)}` NDR).",
+        ]
+        if rag_hits:
+            lines.append("- **RAG Documents Matched:** " + "; ".join(f"{h['doc_title']} ({h['score']})" for h in rag_hits))
+        if web_results:
+            lines.append("- **Live Internet Threat Intel:**\n" + "\n".join(f"  - [{w['source']}] [{w['title']}]({w['url']}): {w['snippet'][:180]}" for w in web_results[:4]))
+        lines.append("\nConfigure an AI Endpoint in **Settings -> AI Model Portfolio** for full LLM synthesis.")
+        reply_txt = "\n".join(lines)
         return jsonify({
-            "reply": (
-                f"AI Endpoint belum diaktifkan di Settings, tetapi berikut konteks live ClickHouse (24 jam):\n"
-                f"- Total alerts: {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}, High: {stats.get('high', 0)}, ExtraHop: {stats.get('extrahop', 0)})\n"
-                f"Aktifkan AI Endpoint di menu **Settings** untuk analisis penuh."
-            ),
+            "reply": reply_txt,
+            "reply_html": md_to_html(reply_txt),
             "ai_configured": False,
             "context_count": len(recent),
+            "rag_hits": rag_hits,
+            "web_results": web_results,
+            "web_triggered_reason": web_reason,
             "usage": {"total_tokens": 0, "cost_usd": 0},
         })
 
@@ -1626,23 +1729,39 @@ def ai_chat():
         r["ts_wib"] = utc_str_to_wib(r.get("ts"))
 
     lang_note = (
-        "Respond in Indonesian (Bahasa Indonesia). Express all event times in WIB (Asia/Jakarta, UTC+7)."
+        "Respond in Indonesian (Bahasa Indonesia). Express all event times in WIB (Asia/Jakarta, UTC+7) and cite RAG doc titles / Web URLs if used."
         if ai.get("language", "id") == "id"
-        else "Respond in English. Express all event times in WIB (Asia/Jakarta, UTC+7)."
+        else "Respond in English. Express all event times in WIB (Asia/Jakarta, UTC+7) and cite RAG doc titles / Web URLs if used."
     )
     skill_txt = read_skill_content(skill_name)
     sys_msg = (ai.get("system_prompt") or DEFAULT_CONFIG["ai"]["system_prompt"]) + "\n" + skill_txt + "\n" + lang_note
+    user_payload = f"Question: {user_msg}\n\n24h Stats: {json.dumps(stats)}\nRecent Matching Alerts:\n{json.dumps(recent, ensure_ascii=False)[:3500]}"
+    if rag_hits:
+        user_payload += "\n\nInternal RAG Knowledge Base Documents:\n" + json.dumps(rag_hits, ensure_ascii=False)[:2200]
+    if web_results:
+        user_payload += f"\n\nLive Internet Search Fallback ({web_reason}):\n" + json.dumps(web_results, ensure_ascii=False)[:2200]
     try:
         reply, latency_ms, model_used, usage = call_llm_metered(
             "investigation", "copilot_chat",
             [
                 {"role": "system", "content": sys_msg},
-                {"role": "user", "content": f"Question: {user_msg}\n\n24h Stats: {json.dumps(stats)}\nRecent Matching Alerts:\n{json.dumps(recent, ensure_ascii=False)[:4000]}"},
+                {"role": "user", "content": user_payload},
             ],
             cfg, json_mode=False, actor=request.rastro_user,
         )
-        append_audit("copilot_chat", request.rastro_user, "copilot_chat", "chat_query", target=skill_name, policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
-        return jsonify({"reply": reply, "reply_html": md_to_html(reply), "latency_ms": latency_ms, "model": model_used, "ai_configured": True, "context_count": len(recent), "usage": usage})
+        append_audit("copilot_chat", request.rastro_user, "copilot_chat", "chat_query", target=skill_name, policy_decision="ALLOW_TIER0_READ", details={"usage": usage, "rag": len(rag_hits), "web": len(web_results)})
+        return jsonify({
+            "reply": reply,
+            "reply_html": md_to_html(reply),
+            "latency_ms": latency_ms,
+            "model": model_used,
+            "ai_configured": True,
+            "context_count": len(recent),
+            "rag_hits": rag_hits,
+            "web_results": web_results,
+            "web_triggered_reason": web_reason,
+            "usage": usage,
+        })
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
@@ -3392,18 +3511,49 @@ def tenant_governance_endpoint(tid):
 
 
 # ------------------------------------------------------------------ Custom AI Agent Studio
+def _build_agent_tool_map(cfg, rng="24h"):
+    rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
+    return {
+        "search_alerts": lambda _t: exec_search("", rng, 15, 0),
+        "list_extrahop_detections": lambda _t: exec_search("source:extrahop", rng, 15, 0),
+        "get_host_timeline": lambda _t: exec_search("", rng, 15, 0),
+        "pull_seam_context": lambda _t: pull_from_seams("10.100.31.110", cfg, ch_query, lookup_threat_intel),
+        "list_edr_agents": lambda _t: list_edr_agents(cfg),
+        "search_process_commands": lambda _t: search_process_telemetry(ch_query, time_range=rng, limit=15),
+        "scan_behavioral_ioas": lambda _t: scan_behavioral_ioas(ch_query, cfg.get("ioa_rules") or DEFAULT_IOA_RULES, time_range="30d"),
+        "list_cloud_k8s_alerts": lambda _t: exec_search("source:kubernetes OR source:serverless OR source:entra_id OR source:google_workspace OR source:aws_cloudtrail", rng, 20, 0),
+        "get_entity_risk_scores": lambda _t: compute_entity_risk_scores(ch_query, time_range=rng)[:10],
+        "lookup_threat_intel": lambda _t: lookup_threat_intel("10.100.31.110", cfg),
+        "get_exposure_summary": lambda _t: exposure_engine.get_exposure_summary(ch_query),
+        "list_exposure_findings": lambda _t: exposure_engine.list_exposure_findings(ch_query, limit=15),
+        "list_exposure_drifts": lambda _t: exposure_engine.list_exposure_drifts(ch_query, limit=15),
+        "get_pqc_audit_summary": lambda _t: pqc_engine.get_pqc_summary(ch_query),
+        "list_cwpp_workloads": lambda _t: exposure_engine.list_cwpp_workloads(ch_query, limit=15),
+        "get_mitre_matrix": lambda _t: build_mitre_matrix(ch_query, time_range="30d").get("summary", {}),
+        "run_retrospection": lambda _t: run_retrospection(ch_query, ch_insert, rules, time_range="7d", save=False),
+        "list_cases": lambda _t: list_cases(ch_query, tenant_id=_t),
+        "run_ioc_sweep": lambda _t: run_ioc_sweep(ch_query, ch_insert, time_range="30d", tenant_id=_t),
+        "get_compliance_posture": lambda _t: evaluate_tenant_compliance(ch_query, build_mitre_matrix(ch_query, time_range="30d"), {"valid": True, "checked": 0}, cfg, tenant_id=_t),
+        "get_unified_platform_report": lambda _t: _collect_unified_report(days=7, tenant_id=_t, include_ai=False, cfg=cfg).get("executive_kpis", {}),
+        "search_rag_docs": lambda _t: rag_web_engine.search_rag_chunks(ch_query, "SOC triage containment", tenant_id=_t, top_k=3),
+        "web_search_intel": lambda _t: rag_web_engine.web_search_intel("CISA KEV latest advisories", cfg=cfg, max_results=3),
+    }
+
+
 @app.route("/rastro-api/agents", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def agents_endpoint():
     cfg = load_config()
     agents = list(cfg.get("agents") or DEFAULT_AGENTS)
+    all_tools = list(dict.fromkeys(t for sc in rag_web_engine.MCP_DOMAIN_SCOPES.values() for t in sc["tools"]))
     if request.method == "GET":
         return jsonify({
             "agents": agents,
-            "available_tools": [
-                "search_alerts", "list_edr_agents", "search_process_commands", "scan_behavioral_ioas",
-                "run_retrospection", "get_entity_risk_scores", "run_ioc_sweep",
-                "get_mitre_matrix", "list_cases", "get_compliance_posture", "pull_seam_context",
+            "available_tools": all_tools,
+            "mcp_domains": list(rag_web_engine.MCP_DOMAIN_SCOPES.values()),
+            "remote_mcp_servers": [
+                {"id": s.get("id"), "name": s.get("name"), "category": s.get("category")}
+                for s in (cfg.get("mcp_servers") or []) if s.get("enabled", True)
             ],
         })
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
@@ -3421,15 +3571,24 @@ def agents_endpoint():
             return [x.strip() for x in v.split(",") if x.strip()]
         return []
 
+    mcp_scopes = _as_list(body.get("allowed_mcp_servers")) if "allowed_mcp_servers" in body else (existing or {}).get("allowed_mcp_servers", ["siem", "ndr", "edr", "itdr", "exposure"])
+    raw_tools = _as_list(body.get("tools")) if "tools" in body else (existing or {}).get("tools", ["search_alerts"])
+    scoped_tools = rag_web_engine.resolve_allowed_tools_for_scopes(mcp_scopes, raw_tools) if mcp_scopes else raw_tools
+
     rec = {
         "id": aid,
         "name": str(body.get("name") or (existing or {}).get("name") or aid).strip(),
         "description": str(body.get("description") if "description" in body else (existing or {}).get("description", "")).strip(),
+        "agent_tier": str(body.get("agent_tier") or (existing or {}).get("agent_tier") or "L2").strip().upper(),
         "model_slot": str(body.get("model_slot") or (existing or {}).get("model_slot") or "investigation").strip(),
         "model_override": str(body.get("model_override") if "model_override" in body else (existing or {}).get("model_override", "")).strip(),
+        "base_url_override": str(body.get("base_url_override") if "base_url_override" in body else (existing or {}).get("base_url_override", "")).strip(),
+        "allowed_mcp_servers": mcp_scopes,
+        "allow_rag": bool(body.get("allow_rag") if "allow_rag" in body else (existing or {}).get("allow_rag", True)),
+        "allow_web_search": bool(body.get("allow_web_search") if "allow_web_search" in body else (existing or {}).get("allow_web_search", True)),
         "system_prompt": str(body.get("system_prompt") if "system_prompt" in body else (existing or {}).get("system_prompt", "You are a specialized Rastro AI SOC Agent.")).strip(),
         "skills": _as_list(body.get("skills")) if "skills" in body else (existing or {}).get("skills", []),
-        "tools": _as_list(body.get("tools")) if "tools" in body else (existing or {}).get("tools", ["search_alerts"]),
+        "tools": scoped_tools,
         "tenant_id": str(body.get("tenant_id") or (existing or {}).get("tenant_id") or "*").strip(),
         "trigger_mode": str(body.get("trigger_mode") or (existing or {}).get("trigger_mode") or "manual").strip(),
         "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
@@ -3466,28 +3625,268 @@ def run_agent_endpoint(aid):
     prompt = str(body.get("prompt") or "Run a concise security assessment using your assigned tools and skills.").strip()
     tid = str(body.get("tenant_id") or (agent_def["tenant_id"] if agent_def.get("tenant_id") != "*" else "rastro-hq")).strip()
     rng = str(body.get("range") or "24h")
-    rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
+    web_mode = str(body.get("web_fallback_mode") or (cfg.get("web_intel") or {}).get("mode") or "auto").strip().lower()
+    tool_map = _build_agent_tool_map(cfg, rng=rng)
 
-    tool_map = {
-        "search_alerts": lambda _t: exec_search("", rng, 15, 0),
-        "list_edr_agents": lambda _t: list_edr_agents(cfg),
-        "search_process_commands": lambda _t: search_process_telemetry(ch_query, time_range=rng, limit=15),
-        "scan_behavioral_ioas": lambda _t: scan_behavioral_ioas(ch_query, cfg.get("ioa_rules") or DEFAULT_IOA_RULES, time_range="30d"),
-        "run_retrospection": lambda _t: run_retrospection(ch_query, ch_insert, rules, time_range="7d", save=False),
-        "get_entity_risk_scores": lambda _t: compute_entity_risk_scores(ch_query, time_range=rng)[:10],
-        "run_ioc_sweep": lambda _t: run_ioc_sweep(ch_query, ch_insert, time_range="30d", tenant_id=_t),
-        "get_mitre_matrix": lambda _t: build_mitre_matrix(ch_query, time_range="30d").get("summary", {}),
-        "list_cases": lambda _t: list_cases(ch_query, tenant_id=_t),
-        "get_compliance_posture": lambda _t: evaluate_tenant_compliance(ch_query, build_mitre_matrix(ch_query, time_range="30d"), {"valid": True, "checked": 0}, cfg, tenant_id=_t),
-        "pull_seam_context": lambda _t: pull_from_seams("10.100.31.110", cfg, ch_query, lookup_threat_intel),
-    }
+    def _rag_fn(q, tenant_id=tid, domain_tags=None, top_k=4):
+        return rag_web_engine.search_rag_chunks(ch_query, q, tenant_id=tenant_id, domain_tags=domain_tags, top_k=top_k)
+
+    def _web_fn(q, cfg=cfg, max_results=4):
+        return rag_web_engine.web_search_intel(q, cfg=cfg, max_results=max_results)
 
     try:
-        out = run_custom_agent(agent_def, prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered, actor=request.rastro_user)
-        append_audit("agent_run", request.rastro_user, aid, "execute_custom_agent", target=tid, policy_decision="ALLOW_TIER0_READ", details={"tools": out["tools_used"], "skills": out["skills_loaded"]})
+        out = run_custom_agent(
+            agent_def, prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered,
+            actor=request.rastro_user, search_rag_fn=_rag_fn, web_search_fn=_web_fn, web_mode=web_mode,
+        )
+        append_audit("agent_run", request.rastro_user, aid, "execute_custom_agent", target=tid, policy_decision="ALLOW_TIER0_READ", details={"tools": out["tools_used"], "scopes": out.get("mcp_scopes_used"), "skills": out["skills_loaded"]})
         return jsonify(out)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
+
+
+@app.route("/rastro-api/orchestrator/run", methods=["POST"])
+@require_auth(is_api=True)
+def orchestrator_run_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    prompt = str(body.get("prompt") or "Conduct full L1-L3 Agentic SOC threat triage, specialist MCP investigation, RAG/Web intel correlation, and Policy Gate evaluation.").strip()
+    tid = str(body.get("tenant_id") or "rastro-hq").strip()
+    rng = str(body.get("range") or "24h")
+    web_mode = str(body.get("web_fallback_mode") or (cfg.get("web_intel") or {}).get("mode") or "auto").strip().lower()
+    spec_ids = body.get("specialist_ids") or None
+    tool_map = _build_agent_tool_map(cfg, rng=rng)
+
+    def _rag_fn(q, tenant_id=tid, domain_tags=None, top_k=5):
+        return rag_web_engine.search_rag_chunks(ch_query, q, tenant_id=tenant_id, domain_tags=domain_tags, top_k=top_k)
+
+    def _web_fn(q, cfg=cfg, max_results=5):
+        return rag_web_engine.web_search_intel(q, cfg=cfg, max_results=max_results)
+
+    try:
+        out = run_tiered_orchestration(
+            prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered,
+            _rag_fn, _web_fn, evaluate_policy_gate,
+            actor=request.rastro_user, web_mode=web_mode, specialist_ids=spec_ids,
+        )
+        append_audit("orchestrator_run", request.rastro_user, "soc_manager", "run_tiered_orchestration", target=tid, policy_decision="ALLOW_TIER0_READ", details={"stages": len(out.get("stages") or []), "usage": out.get("usage")})
+        return jsonify(out)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/rastro-api/policy/rules", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def policy_rules_endpoint():
+    cfg = load_config()
+    pol = cfg.setdefault("policy", {})
+    wcfg = cfg.setdefault("web_intel", dict(DEFAULT_CONFIG["web_intel"]))
+    if request.method == "GET":
+        return jsonify({
+            "rules": list(pol.get("rules") or DEFAULT_POLICY_RULES),
+            "web_intel": {
+                "enabled": bool(wcfg.get("enabled", True)),
+                "mode": wcfg.get("mode", "auto"),
+                "provider": wcfg.get("provider", "builtin"),
+                "allowed_domains": wcfg.get("allowed_domains") or [],
+                "blocked_domains": wcfg.get("blocked_domains") or [],
+            },
+        })
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver / manage_settings"}), 403
+    body = request.get_json(silent=True) or {}
+    if body.get("reset_defaults"):
+        pol["rules"] = json.loads(json.dumps(DEFAULT_POLICY_RULES))
+    elif isinstance(body.get("rules"), list):
+        cleaned = []
+        for idx, r in enumerate(body["rules"][:40]):
+            if not isinstance(r, dict) or not str(r.get("action_type") or "").strip():
+                continue
+            cleaned.append({
+                "id": str(r.get("id") or f"PG-{idx+1:02d}").strip(),
+                "action_type": re.sub(r"[^a-zA-Z0-9_.-]", "", str(r.get("action_type")).strip()),
+                "tier": max(0, min(3, int(r.get("tier") if r.get("tier") is not None else 1))),
+                "decision": str(r.get("decision") or "REQUIRE_HITL").upper(),
+                "allowed_agent_tiers": [str(x).strip().upper() for x in (r.get("allowed_agent_tiers") or ["L1", "L2", "L3", "MANAGER"]) if str(x).strip()],
+                "allowed_roles": [str(x).strip() for x in (r.get("allowed_roles") or ["*"]) if str(x).strip()],
+                "description": str(r.get("description") or "").strip()[:180],
+                "enabled": bool(r.get("enabled", True)),
+            })
+        pol["rules"] = cleaned
+    if isinstance(body.get("web_intel"), dict):
+        wi = body["web_intel"]
+        if "enabled" in wi:
+            wcfg["enabled"] = bool(wi["enabled"])
+        if "mode" in wi:
+            wcfg["mode"] = str(wi["mode"]).lower()
+        for dk in ("allowed_domains", "blocked_domains"):
+            if dk in wi:
+                raw_d = wi[dk]
+                wcfg[dk] = [x.strip().lower() for x in (raw_d.split(",") if isinstance(raw_d, str) else raw_d) if str(x).strip()]
+    save_config(cfg)
+    append_audit("policy_gate", request.rastro_user, "human", "update_policy_rules", target="policy.rules", policy_decision="ALLOW")
+    return jsonify({"ok": True, "rules": pol.get("rules"), "web_intel": wcfg})
+
+
+@app.route("/rastro-api/mcp-servers", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def mcp_servers_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        safe_remote = []
+        for s in (cfg.get("mcp_servers") or []):
+            item = dict(s)
+            if item.get("auth_token"):
+                item["auth_token_set"] = True
+                item["auth_token"] = mask_secret(item["auth_token"])
+            safe_remote.append(item)
+        return jsonify({
+            "native_domains": list(rag_web_engine.MCP_DOMAIN_SCOPES.values()),
+            "remote_servers": safe_remote,
+        })
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    sid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").lower().strip())
+    if not sid:
+        sid = "mcp-" + re.sub(r"[^a-z0-9]+", "-", str(body.get("name") or "ext").lower()).strip("-")[:16] + "-" + uuid.uuid4().hex[:4]
+    servers = list(cfg.get("mcp_servers") or [])
+    existing = next((s for s in servers if s.get("id") == sid), None)
+    tok_in = str(body.get("auth_token") or "")
+    tok = (existing or {}).get("auth_token", "") if (tok_in.startswith("****") or tok_in == "__KEEP__") else tok_in.strip()
+    rec = {
+        "id": sid,
+        "name": str(body.get("name") or sid).strip(),
+        "category": str(body.get("category") or "NDR").strip(),
+        "url": str(body.get("url") or "").strip(),
+        "auth_token": tok,
+        "verify_tls": bool(body.get("verify_tls", True)),
+        "enabled": bool(body.get("enabled", True)),
+        "cached_tools": (existing or {}).get("cached_tools") or [],
+    }
+    cfg["mcp_servers"] = [rec if s.get("id") == sid else s for s in servers] if existing else servers + [rec]
+    save_config(cfg)
+    append_audit("mcp_registry", request.rastro_user, "human", "upsert_mcp_server", target=sid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "server": {**rec, "auth_token": mask_secret(rec["auth_token"])}})
+
+
+@app.route("/rastro-api/mcp-servers/<sid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_mcp_server_endpoint(sid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    cfg["mcp_servers"] = [s for s in (cfg.get("mcp_servers") or []) if s.get("id") != sid]
+    save_config(cfg)
+    append_audit("mcp_registry", request.rastro_user, "human", "delete_mcp_server", target=sid, policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
+@app.route("/rastro-api/mcp-servers/<sid>/test", methods=["POST"])
+@require_auth(is_api=True)
+def test_mcp_server_endpoint(sid):
+    cfg = load_config()
+    servers = list(cfg.get("mcp_servers") or [])
+    srv = next((s for s in servers if s.get("id") == sid), None)
+    if not srv:
+        return jsonify({"error": "MCP server not found"}), 404
+    res = rag_web_engine.discover_remote_mcp_tools(srv)
+    if res.get("ok"):
+        srv["cached_tools"] = [{"name": t.get("name"), "description": str(t.get("description") or "")[:120]} for t in (res.get("tools") or [])[:30]]
+        cfg["mcp_servers"] = [srv if s.get("id") == sid else s for s in servers]
+        save_config(cfg)
+    return jsonify(res)
+
+
+@app.route("/rastro-api/rag/docs", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def rag_docs_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        tid = request.args.get("tenant_id") or None
+        return jsonify({"docs": rag_web_engine.list_rag_documents(ch_query, tenant_id=tid)})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+
+    if request.content_type and "multipart/form-data" in request.content_type.lower():
+        fobj = request.files.get("file")
+        if not fobj or not fobj.filename:
+            return jsonify({"error": "file is required"}), 400
+        raw_bytes = fobj.read()
+        content, src_type = rag_web_engine.extract_text_from_upload(fobj.filename, raw_bytes)
+        title = str(request.form.get("title") or fobj.filename).strip()
+        category = str(request.form.get("category") or "sop_playbook").strip()
+        raw_tags = str(request.form.get("domain_tags") or "siem")
+        tags = [x.strip() for x in raw_tags.split(",") if x.strip()]
+        tid = str(request.form.get("tenant_id") or "rastro-hq").strip()
+        fname = fobj.filename
+    else:
+        body = request.get_json(silent=True) or {}
+        title = str(body.get("title") or "").strip()
+        content = str(body.get("content") or "").strip()
+        category = str(body.get("category") or "sop_playbook").strip()
+        raw_tags = body.get("domain_tags") or ["siem"]
+        tags = [x.strip() for x in raw_tags.split(",")] if isinstance(raw_tags, str) else list(raw_tags)
+        tid = str(body.get("tenant_id") or "rastro-hq").strip()
+        src_type = str(body.get("source_type") or "markdown")
+        fname = str(body.get("filename") or "")
+        if not title or not content:
+            return jsonify({"error": "title and content are required"}), 400
+
+    try:
+        doc = rag_web_engine.ingest_rag_document(
+            ch_query, ch_insert, title=title, content=content, category=category,
+            domain_tags=tags, filename=fname, source_type=src_type, tenant_id=tid, uploaded_by=request.rastro_user,
+        )
+        append_audit("rag_kb", request.rastro_user, "human", "ingest_rag_doc", target=doc["doc_id"], policy_decision="ALLOW")
+        return jsonify({"ok": True, "doc": doc})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/rastro-api/rag/docs/<doc_id>", methods=["GET", "DELETE"])
+@require_auth(is_api=True)
+def rag_doc_detail_endpoint(doc_id):
+    cfg = load_config()
+    if request.method == "GET":
+        doc = rag_web_engine.get_rag_document(ch_query, doc_id)
+        if not doc:
+            return jsonify({"error": "Document not found"}), 404
+        return jsonify({"doc": doc})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    rag_web_engine.delete_rag_document(ch_query, doc_id)
+    append_audit("rag_kb", request.rastro_user, "human", "delete_rag_doc", target=doc_id, policy_decision="ALLOW")
+    return jsonify({"ok": True, "deleted": doc_id})
+
+
+@app.route("/rastro-api/rag/search", methods=["POST"])
+@require_auth(is_api=True)
+def rag_search_endpoint():
+    body = request.get_json(silent=True) or {}
+    q = str(body.get("query") or "").strip()
+    if not q:
+        return jsonify({"error": "query is required"}), 400
+    tid = body.get("tenant_id") or None
+    tags = body.get("domain_tags") or None
+    top_k = min(20, int(body.get("top_k") or 5))
+    return jsonify(rag_web_engine.search_rag_chunks(ch_query, q, tenant_id=tid, domain_tags=tags, top_k=top_k))
+
+
+@app.route("/rastro-api/web-intel/search", methods=["POST"])
+@require_auth(is_api=True)
+def web_intel_search_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    q = str(body.get("query") or "").strip()
+    if not q:
+        return jsonify({"error": "query is required"}), 400
+    dec, reason = evaluate_policy_gate("web_search_intel", 0, q[:60], cfg, actor_role=resolve_user_rbac(request.rastro_user, cfg)["role"])
+    if dec.startswith("BLOCKED"):
+        return jsonify({"error": reason, "policy_decision": dec}), 403
+    res = rag_web_engine.web_search_intel(q, cfg=cfg, max_results=min(10, int(body.get("max_results") or 5)))
+    append_audit("web_intel", request.rastro_user, "human", "web_search_intel", target=q[:100], policy_decision=dec)
+    return jsonify(res)
 
 
 @app.route("/rastro-api/tenants", methods=["GET", "POST"])
@@ -4960,11 +5359,12 @@ MCP_TOOLS = [
     {"name": "get_pqc_audit_summary", "description": "Get Post-Quantum Cryptography (NIST FIPS 203/204/205 & CNSA 2.0) readiness KPIs and top HNDL risk items.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 30}}}},
     {"name": "list_cwpp_workloads", "description": "List discovered Kubernetes/Docker container workloads inspected by rastro-agent CWPP and security posture flags.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 40}}}},
     {"name": "get_unified_platform_report", "description": "Generate a unified multi-module security report across SIEM, NDR, EDR, Exposure, PQC CBOM, CWPP, MITRE/SOAR, and Governance for a customizable timeframe (1, 7, 14, 21, 30, up to 90 days).", "inputSchema": {"type": "object", "properties": {"days": {"type": "integer", "default": 7, "minimum": 1, "maximum": 90}, "sections": {"type": "array", "items": {"type": "string"}}, "tenant_id": {"type": "string", "default": "rastro-hq"}}}},
+    {"name": "search_rag_docs", "description": "Search indexed internal RAG Knowledge Base documents (SOPs, runbooks, architecture docs, advisories).", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "top_k": {"type": "integer", "default": 5}}, "required": ["query"]}},
+    {"name": "web_search_intel", "description": "Live public Internet threat intelligence & CVE fallback search (NVD, OSV.dev, Bing, GitHub Advisories) subject to Policy Gate domain rules.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "max_results": {"type": "integer", "default": 5}}, "required": ["query"]}},
 ]
 
 
-@app.route("/rastro-mcp", methods=["POST"], strict_slashes=False)
-def mcp_endpoint():
+def _handle_mcp_rpc(allowed_tools_filter=None, server_name="rastrosoc-mcp"):
     actor = verify_mcp_or_user()
     if not actor:
         return jsonify({"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Unauthorized"}}), 401
@@ -4973,13 +5373,15 @@ def mcp_endpoint():
     rid = rpc.get("id")
     method = rpc.get("method", "")
     params = rpc.get("params") or {}
+    allowed_set = set(allowed_tools_filter) if allowed_tools_filter is not None else None
+    visible_tools = [t for t in MCP_TOOLS if allowed_set is None or t["name"] in allowed_set]
 
     if method == "initialize":
-        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": "rastrosoc-mcp", "version": "1.0.0"}}})
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": server_name, "version": "1.4.0"}}})
     if method == "notifications/initialized":
         return ("", 204)
     if method == "tools/list":
-        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"tools": MCP_TOOLS}})
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"tools": visible_tools}})
     if method == "resources/list":
         res_list = [{"uri": f"rastro://skills/{s['name']}", "name": s["filename"], "mimeType": "text/markdown"} for s in list_skill_files()]
         return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"resources": res_list}})
@@ -4990,6 +5392,9 @@ def mcp_endpoint():
 
     if method == "tools/call":
         tname = params.get("name", "")
+        if allowed_set is not None and tname not in allowed_set:
+            append_audit("mcp_scope_deny", actor, server_name, tname, target="scope_guard", policy_decision="DENIED_OUT_OF_SCOPE")
+            return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Tool '{tname}' is not permitted on scoped MCP server '{server_name}'"}})
         args = params.get("arguments") or {}
         cfg = load_config()
         try:
@@ -5058,15 +5463,33 @@ def mcp_endpoint():
                     actor=actor,
                     cfg=cfg,
                 )
+            elif tname == "search_rag_docs":
+                out = rag_web_engine.search_rag_chunks(ch_query, args.get("query", ""), top_k=min(15, int(args.get("top_k", 5))))
+            elif tname == "web_search_intel":
+                out = rag_web_engine.web_search_intel(args.get("query", ""), cfg=cfg, max_results=min(10, int(args.get("max_results", 5))))
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 
-            append_audit("mcp_tool_call", actor, "external_mcp", tname, target=str(args)[:120], policy_decision="ALLOW_TIER0_READ")
+            append_audit("mcp_tool_call", actor, server_name, tname, target=str(args)[:120], policy_decision="ALLOW_TIER0_READ")
             return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, indent=2)}]}})
         except Exception as e:
             return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"isError": True, "content": [{"type": "text", "text": str(e)}]}})
 
     return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}})
+
+
+@app.route("/rastro-mcp", methods=["POST"], strict_slashes=False)
+def mcp_endpoint():
+    return _handle_mcp_rpc(allowed_tools_filter=None, server_name="rastrosoc-mcp")
+
+
+@app.route("/rastro-mcp/<domain>", methods=["POST"], strict_slashes=False)
+def scoped_mcp_endpoint(domain):
+    d = str(domain or "").strip().lower()
+    scope = rag_web_engine.MCP_DOMAIN_SCOPES.get(d)
+    if not scope:
+        return jsonify({"jsonrpc": "2.0", "id": None, "error": {"code": -32601, "message": f"Unknown MCP domain: {d}"}}), 404
+    return _handle_mcp_rpc(allowed_tools_filter=scope["tools"], server_name=f"rastrosoc-mcp-{d}")
 
 
 # ------------------------------------------------------------------ Settings
@@ -5082,7 +5505,9 @@ def mask_cfg_view(cfg):
         ("ai", "api_key"),
         ("portfolio", "triage", "api_key"),
         ("portfolio", "investigation", "api_key"),
+        ("portfolio", "frontier", "api_key"),
         ("portfolio", "local_private", "api_key"),
+        ("web_intel", "api_key"),
         ("threat_intel", "virustotal_api_key"),
         ("threat_intel", "abuseipdb_api_key"),
         ("threat_intel", "otx_api_key"),
@@ -5114,7 +5539,9 @@ def apply_settings_update(cfg, incoming):
         ("ai", "api_key"),
         ("portfolio", "triage", "api_key"),
         ("portfolio", "investigation", "api_key"),
+        ("portfolio", "frontier", "api_key"),
         ("portfolio", "local_private", "api_key"),
+        ("web_intel", "api_key"),
         ("threat_intel", "virustotal_api_key"),
         ("threat_intel", "abuseipdb_api_key"),
         ("threat_intel", "otx_api_key"),
@@ -5140,9 +5567,9 @@ def apply_settings_update(cfg, incoming):
             else:
                 dst[k] = v
 
-    for sec in ("ai", "portfolio", "finops", "policy", "threat_intel", "notifications", "branding", "automation"):
+    for sec in ("ai", "portfolio", "finops", "policy", "threat_intel", "notifications", "branding", "automation", "web_intel"):
         if isinstance(incoming.get(sec), dict):
-            merge_node(cfg[sec], incoming[sec], (sec,))
+            merge_node(cfg.setdefault(sec, {}), incoming[sec], (sec,))
 
 
 @app.route("/rastro-api/settings", methods=["GET", "POST"])

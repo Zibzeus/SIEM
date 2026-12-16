@@ -1064,8 +1064,10 @@
       <!-- ==================== AI ADVISOR & STUDIO ==================== -->
       <section id="v-advisor" class="view">
         <div class="subtabs">
-          <button class="subtab active" data-tab="adv-chat-tab" onclick="switchTab('adv','adv-chat-tab',this)">Copilot &amp; Executive Briefings</button>
-          <button class="subtab" data-tab="adv-agents-tab" onclick="switchTab('adv','adv-agents-tab',this)">Custom AI Agents</button>
+          <button class="subtab active" data-tab="adv-chat-tab" onclick="switchTab('adv','adv-chat-tab',this)">Copilot &amp; Orchestrator</button>
+          <button class="subtab" data-tab="adv-agents-tab" onclick="switchTab('adv','adv-agents-tab',this);loadAgentsStudio()">L1–L3 Agent Studio</button>
+          <button class="subtab" data-tab="adv-mcp-tab" onclick="switchTab('adv','adv-mcp-tab',this);loadMcpRegistry()">MCP Servers (Per-Source)</button>
+          <button class="subtab" data-tab="adv-rag-tab" onclick="switchTab('adv','adv-rag-tab',this);loadRagDocs()">RAG Knowledge Base</button>
           <button class="subtab" data-tab="adv-skills-tab" onclick="switchTab('adv','adv-skills-tab',this)">SKILL.md Playbooks</button>
         </div>
 
@@ -1075,15 +1077,25 @@
               <div class="card-hdr">
                 <div>
                   <h3>Agentic Investigation Stream</h3>
-                  <div class="card-sub">Structured ClickHouse + Pull Seam + SKILL.md investigation workspace with pivot extraction and FinOps telemetry.</div>
+                  <div class="card-sub">Phase 1–3 Orchestration: L1 Triage -> L2 Scoped MCP (NDR/EDR/ITDR) -> RAG Knowledge Base + Live Internet Fallback -> L3 / SOC Manager Frontier + Policy Gate.</div>
                 </div>
-                <span class="pill" id="adv-stream-badge">ACTIVE SESSION</span>
+                <div class="flex flex-wrap gap-6 items-center">
+                  <select id="chat-mode" class="w-auto" title="Execution Mode">
+                    <option value="copilot">Copilot (Single Agent)</option>
+                    <option value="orchestrator">Tiered Orchestrator (L1 -&gt; L2 -&gt; L3/Manager)</option>
+                  </select>
+                  <select id="chat-web-mode" class="w-auto" title="Live Internet Search Fallback">
+                    <option value="auto">Auto Fallback (RAG -&gt; Web)</option>
+                    <option value="always">Always Check Internet</option>
+                    <option value="off">Internal Only (Offline)</option>
+                  </select>
+                </div>
               </div>
               <div id="chat-box" class="agentic-stream">
-                <div class="msg ai">Rastro Agentic SOC ready. Ask about any host, IP, CVE, MITRE technique, PQC posture, or trigger an investigation playbook from the right rail.</div>
+                <div class="msg ai">Rastro Agentic SOC ready. Ask about any host, IP, CVE, MITRE technique, PQC posture, or run full L1-L3 orchestration with RAG + Internet Threat Intel fallback.</div>
               </div>
               <div class="search-row">
-                <input id="chat-in" type="text" class="search-input" placeholder="Ask about threats, host IPs, CVEs, PQC posture, or containment steps..." onkeydown="if(event.key==='Enter') sendChat()" />
+                <input id="chat-in" type="text" class="search-input" placeholder="Ask about threats, recent CVEs (e.g. CVE-2024-3094), host IPs, SOPs, or run Orchestrator..." onkeydown="if(event.key==='Enter') sendChat()" />
                 <button class="btn primary" onclick="sendChat()">Run Investigation</button>
               </div>
             </div>
@@ -1096,7 +1108,7 @@
                 </div>
                 <div class="txt-xs fw-700 muted mb-6">QUICK INVESTIGATION PROMPTS</div>
                 <button class="playbook-btn" onclick="sendChat('Summarize all NDR and endpoint detections over the past 24h and highlight primary threats')"><span>Triage NDR &amp; Endpoint Detections (24h)</span><span class="mono txt-sm muted">RUN</span></button>
-                <button class="playbook-btn" onclick="sendChat('Analyze host 10.100.22.35 activity and recommend containment steps')"><span>Investigate Host 10.100.22.35 &amp; Mitigate</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('Investigate CVE-2024-3094 and check live Internet advisories vs exposed assets')"><span>Check Recent CVE + Live Internet Intel</span><span class="mono txt-sm muted">RUN</span></button>
                 <button class="playbook-btn" onclick="sendChat('Summarize Post-Quantum Cryptography (PQC CBOM) readiness, HNDL risks, and top CISA KEV CVEs')"><span>Audit PQC HNDL &amp; Top CISA KEVs</span><span class="mono txt-sm muted">RUN</span></button>
                 <button class="playbook-btn" onclick="sendChat('What are the top priority incident response actions for the SOC right now?')"><span>Prioritize Active SOC Response Queue</span><span class="mono txt-sm muted">RUN</span></button>
               </div>
@@ -1111,7 +1123,7 @@
                   </div>
                 </div>
                 <div id="exec-out" class="detail-box ai-rich scroll-170 mb-10">Click "Generate 24h" or open a standalone printable HTML report.</div>
-                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (27 READ-ONLY TOOLS)</div>
+                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (29 READ-ONLY TOOLS · 5 SCOPED SERVERS)</div>
                 <div id="mcp-snippet" class="detail-box mono mt-0"></div>
               </div>
             </div>
@@ -1122,32 +1134,47 @@
           <div class="grid-2">
             <div class="card">
               <div class="card-hdr">
-                <h3>Custom AI Agent Studio</h3>
-                <button class="btn sm" onclick="loadAgentsStudio()">Refresh Agents</button>
+                <div>
+                  <h3>L1–L3 Custom AI Agents (Scoped MCP &amp; Model Portfolio)</h3>
+                  <div class="card-sub">Assign cheap fast models (e.g. DeepSeek / Flash) for L1/NDR engineers and Frontier models (Claude / GPT / Gemini Pro) for L3 &amp; SOC Manager, with strict per-source MCP access.</div>
+                </div>
+                <button class="btn sm" onclick="loadAgentsStudio()">Refresh</button>
               </div>
               <div class="tbl-wrap">
                 <table>
-                  <thead><tr><th>Agent Name &amp; Slot</th><th>Bound Skills &amp; Tools</th><th>Tenant</th><th>Actions</th></tr></thead>
+                  <thead><tr><th>Agent / Tier &amp; Model</th><th>Scoped MCP &amp; Tools</th><th>Flags</th><th>Actions</th></tr></thead>
                   <tbody id="ag-body"></tbody>
                 </table>
               </div>
-              <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap">
-                <input id="ag-run-prompt" type="text" class="search-input" value="Run full security analysis on active alerts, command lines, and SLA posture." placeholder="Task prompt for selected agent..." />
+              <div class="search-row mt-12">
+                <input id="ag-run-prompt" type="text" class="search-input" value="Run scoped security analysis on active alerts, command lines, and SLA posture." placeholder="Task prompt for selected agent..." />
               </div>
-              <div id="agent-run-out" class="detail-box ai-rich" style="display:none; max-height:340px; overflow-y:auto"></div>
+              <div id="agent-run-out" class="detail-box ai-rich scroll-340 hidden"></div>
             </div>
             <div class="card">
-              <div class="card-hdr"><h3>+ Create / Edit Custom AI Agent</h3></div>
+              <div class="card-hdr"><h3>+ Create / Edit Scoped Agent</h3></div>
               <input id="ag-id" type="hidden" />
               <div class="grid-2 gap-8">
-                <div class="field"><label>Agent Name</label><input id="ag-name" type="text" placeholder="e.g. Banking Fraud & EDR Agent" /></div>
-                <div class="field"><label>Model Slot</label>
+                <div class="field"><label>Agent Name</label><input id="ag-name" type="text" placeholder="e.g. Network Engineer (ExtraHop Only)" /></div>
+                <div class="field"><label>SOC Tier / Role</label>
+                  <select id="ag-tier">
+                    <option value="L1">L1 — Triage Analyst</option>
+                    <option value="L2" selected>L2 — Domain Specialist</option>
+                    <option value="L3">L3 — Threat Hunter</option>
+                    <option value="MANAGER">MANAGER — SOC Orchestrator</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Model Portfolio Slot</label>
                   <select id="ag-slot">
-                    <option value="triage">Triage (Fast / Cheap)</option>
-                    <option value="investigation" selected>Investigation (Deep Reasoning)</option>
+                    <option value="triage">Triage (Cheap / DeepSeek / Flash)</option>
+                    <option value="investigation" selected>Investigation (Standard Reasoning)</option>
+                    <option value="frontier">Frontier (L3 / SOC Manager Pro)</option>
                     <option value="local_private">Local Private (Air-Gapped Ollama)</option>
                   </select>
                 </div>
+                <div class="field"><label>Model Override (optional)</label><input id="ag-model-override" type="text" placeholder="e.g. deepseek-chat or claude-opus-4-6" /></div>
               </div>
               <div class="grid-2 gap-8">
                 <div class="field"><label>Tenant Scope (* = All)</label><input id="ag-tenant" type="text" value="*" /></div>
@@ -1155,13 +1182,108 @@
                   <select id="ag-trig"><option value="manual">Manual / On-Demand</option><option value="manual_and_alert">Manual + Alert Hook</option><option value="manual_and_scheduled">Manual + Scheduler</option></select>
                 </div>
               </div>
+              <div class="flex flex-wrap gap-12 mb-8">
+                <label class="flex items-center gap-4 txt-sm"><input type="checkbox" id="ag-allow-rag" checked /> Query RAG Knowledge Base</label>
+                <label class="flex items-center gap-4 txt-sm"><input type="checkbox" id="ag-allow-web" checked /> Allow Live Internet Fallback</label>
+              </div>
+              <div class="field"><label>Allowed MCP Servers (Least-Privilege Data Scope)</label><div id="ag-mcp-box" class="chips mt-4"></div></div>
               <div class="field"><label>Bound SKILL.md Playbooks</label><div id="ag-skills-box" class="chips mt-4"></div></div>
-              <div class="field"><label>Allowed Read-Only Tools</label><div id="ag-tools-box" class="chips mt-4"></div></div>
+              <div class="field"><label>Allowed Tools (Filtered by MCP Scopes)</label><div id="ag-tools-box" class="chips mt-4"></div></div>
               <div class="field"><label>Agent System Prompt &amp; Persona</label><textarea id="ag-sys" rows="3" placeholder="Describe this agent's role, constraints, and escalation criteria..."></textarea></div>
               <div class="flex gap-8">
                 <button class="btn primary" onclick="saveCustomAgent()">Save Custom Agent</button>
                 <button class="btn" onclick="resetAgentForm()">Clear Form</button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-mcp-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Native Per-Source Scoped MCP Servers (Phase 1–3 Tool Layer)</h3>
+                <div class="card-sub">Dedicated JSON-RPC 2.0 MCP endpoints per security source so desktop analysts (Claude, Cursor, Gemini CLI) or L2 agents only access authorized domain tools.</div>
+              </div>
+              <button class="btn sm" onclick="loadMcpRegistry()">Refresh</button>
+            </div>
+            <div class="tbl-wrap mb-12">
+              <table>
+                <thead><tr><th>Domain Server</th><th>Endpoint URL</th><th>Allowed Tools</th><th>Phase 1 Client Config</th></tr></thead>
+                <tbody id="mcp-native-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>External Remote MCP Server Registry</h3></div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Server</th><th>Category</th><th>URL</th><th>Cached Tools</th><th>Actions</th></tr></thead>
+                  <tbody id="mcp-remote-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>+ Register External MCP Server (ExtraHop / CrowdStrike / Custom)</h3></div>
+              <input id="mcp-rem-id" type="hidden" />
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Server Name</label><input id="mcp-rem-name" type="text" placeholder="e.g. ExtraHop Reveal(x) MCP" /></div>
+                <div class="field"><label>Category</label><select id="mcp-rem-cat"><option value="NDR">NDR</option><option value="EDR">EDR</option><option value="ITDR">ITDR</option><option value="Exposure">Exposure</option><option value="SIEM">SIEM / Threat Intel</option></select></div>
+              </div>
+              <div class="field"><label>JSON-RPC 2.0 Endpoint URL</label><input id="mcp-rem-url" type="text" placeholder="https://mcp.internal.local/mcp" /></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Bearer Token (optional)</label><input id="mcp-rem-tok" type="password" placeholder="Optional API token" /></div>
+                <label class="flex items-center gap-6 pt-8"><input type="checkbox" id="mcp-rem-tls" checked /> Verify TLS Certificate</label>
+              </div>
+              <button class="btn primary sm" onclick="saveRemoteMcpServer()">Save Remote MCP Server</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-rag-tab" class="tab-pane">
+          <div class="grid-2 mb-12">
+            <div class="card mb-0">
+              <div class="card-hdr"><h3>+ Add Document to RAG Knowledge Base</h3></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Document Title</label><input id="rag-title" type="text" placeholder="e.g. Incident Escalation Matrix &amp; Runbook" /></div>
+                <div class="grid-2 gap-6">
+                  <div class="field"><label>Category</label><select id="rag-cat"><option value="sop_playbook">SOP / Playbook</option><option value="architecture">Network &amp; Architecture</option><option value="threat_intel">Threat Advisory / CVE</option><option value="compliance">Policy &amp; Compliance</option></select></div>
+                  <div class="field"><label>Domain Tags</label><input id="rag-tags" type="text" value="siem,ndr,edr" placeholder="ndr,edr,itdr,siem" /></div>
+                </div>
+              </div>
+              <div class="field">
+                <label>Upload File (.md, .txt, .pdf, .json, .yaml)</label>
+                <div class="flex gap-8 items-center flex-wrap">
+                  <input id="rag-file" type="file" accept=".md,.txt,.pdf,.json,.yaml,.yml,.html" class="w-auto" />
+                  <button class="btn good sm" onclick="uploadRagDoc()">Upload &amp; Index File</button>
+                </div>
+              </div>
+              <div class="field"><label>Or Paste Document Content Directly</label><textarea id="rag-content" rows="5" placeholder="Paste internal SOPs, network topology, vendor advisories, or escalation steps..."></textarea></div>
+              <button class="btn primary sm" onclick="saveRagTextDoc()">Index Pasted Document</button>
+            </div>
+
+            <div class="card mb-0">
+              <div class="card-hdr"><h3>RAG Context &amp; Live Internet Fallback Tester</h3></div>
+              <div class="card-sub mb-8">Test hybrid RAG retrieval first; if internal docs lack recent CVE/advisory data, test live Internet fallback (NVD, OSV.dev, Bing, GitHub Advisories).</div>
+              <div class="search-row mb-8">
+                <input id="rag-test-q" type="text" class="search-input" placeholder="Query RAG + Internet (e.g. CVE-2024-3094 or ExtraHop containment)..." onkeydown="if(event.key==='Enter') testRagAndWebSearch()" />
+                <button class="btn primary sm" onclick="testRagAndWebSearch()">Test RAG + Web</button>
+              </div>
+              <div id="rag-test-out" class="detail-box scroll-240">Enter a query above to inspect matching internal RAG chunks and live Internet advisories.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Indexed RAG Knowledge Base Library</h3>
+              <button class="btn sm" onclick="loadRagDocs()">Refresh</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Document Title</th><th>Category &amp; Tags</th><th>Chunks / Size</th><th>Updated (WIB)</th><th>Actions</th></tr></thead>
+                <tbody id="rag-docs-body"></tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -1509,6 +1631,47 @@
               </div>
             </div>
           </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Editable Policy Gate Engine &amp; Internet Fallback Guardrails</h3>
+                <div class="card-sub">Customize Tier 0–3 tool/action approvals (`AUTO_ALLOW`, `REQUIRE_HITL`, `REQUIRE_DUAL_HITL`, `DENY`), agent tier permissions (`L1`/`L2`/`L3`/`MANAGER`), and outbound domain allow/block lists.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <button class="btn primary sm" onclick="savePolicyGateRules()">Save Policy Gate Rules</button>
+                <button class="btn sm warn" onclick="resetPolicyGateRules()">Reset Defaults</button>
+              </div>
+            </div>
+            <div class="grid-2 gap-8 mb-12 p-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="flex items-center gap-12 flex-wrap">
+                <label class="flex items-center gap-4 txt-sm"><input type="checkbox" id="pg-web-en" checked /> Enable Live Internet Search Fallback</label>
+                <select id="pg-web-mode" class="w-auto">
+                  <option value="auto">Auto Fallback (CVE / Low RAG)</option>
+                  <option value="always">Always Query Internet</option>
+                  <option value="off">Disabled (Offline)</option>
+                </select>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Allowed Domains (blank = all public)</label><input id="pg-web-allow-dom" type="text" placeholder="nvd.nist.gov, github.com, osv.dev" /></div>
+                <div class="field mb-0"><label>Blocked Domains</label><input id="pg-web-block-dom" type="text" placeholder="pastesite.example" /></div>
+              </div>
+            </div>
+            <div class="tbl-wrap mb-10">
+              <table>
+                <thead><tr><th>Rule ID</th><th>Action Type</th><th>Tier</th><th>Decision</th><th>Allowed Agent Tiers</th><th>Enabled</th><th>Del</th></tr></thead>
+                <tbody id="pg-rules-body"></tbody>
+              </table>
+            </div>
+            <div class="flex flex-wrap gap-6 items-end">
+              <div class="field mb-0 min-w-150"><label>New Action Type</label><input id="pg-add-act" type="text" placeholder="e.g. isolate_pod" /></div>
+              <div class="field mb-0"><label>Tier</label><select id="pg-add-tier" class="w-auto"><option value="0">0 (Read)</option><option value="1">1 (Annotate)</option><option value="2" selected>2 (Contain)</option><option value="3">3 (Critical)</option></select></div>
+              <div class="field mb-0"><label>Decision</label><select id="pg-add-dec" class="w-auto"><option value="AUTO_ALLOW">AUTO_ALLOW</option><option value="REQUIRE_HITL" selected>REQUIRE_HITL</option><option value="REQUIRE_DUAL_HITL">REQUIRE_DUAL_HITL</option><option value="DENY">DENY</option></select></div>
+              <div class="field mb-0 min-w-150"><label>Agent Tiers</label><input id="pg-add-agtiers" type="text" value="L2,L3,MANAGER" /></div>
+              <div class="field mb-0 flex-1 min-w-150"><label>Description</label><input id="pg-add-desc" type="text" placeholder="Describe policy rule..." /></div>
+              <button class="btn good sm" onclick="addPolicyRuleRow()">+ Add Rule</button>
+            </div>
+          </div>
         </div>
 
         <div id="gov-comp-tab" class="tab-pane">
@@ -1626,8 +1789,16 @@
             <div class="field"><label>Default AI Base URL</label><input id="s-ai-base" type="text" /></div>
             <div class="field"><label>Default API Key</label><input id="s-ai-key" type="password" /></div>
             <div class="grid-2">
-              <div class="field"><label>Default / Triage Model</label><input id="s-ai-model" type="text" /></div>
-              <div class="field"><label>Investigation Model (optional)</label><input id="s-inv-model" type="text" placeholder="Leave blank for default" /></div>
+              <div class="field"><label>L1 / Triage Cheap Model (e.g. deepseek-chat / gpt-4o-mini)</label><input id="s-ai-model" type="text" /></div>
+              <div class="field"><label>L2 Investigation Model (optional)</label><input id="s-inv-model" type="text" placeholder="Leave blank for default" /></div>
+            </div>
+            <div class="p-10 mb-8" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="txt-xs fw-700 muted mb-6">L3 / SOC MANAGER FRONTIER MODEL SLOT (OPTIONAL DEDICATED ENDPOINT)</div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Frontier Base URL</label><input id="s-fr-base" type="text" placeholder="Leave blank to reuse Default Base URL" /></div>
+                <div class="field mb-0"><label>Frontier API Key</label><input id="s-fr-key" type="password" placeholder="Leave blank to reuse Default API Key" /></div>
+              </div>
+              <div class="field mt-8 mb-0"><label>Frontier Model Name</label><input id="s-fr-model" type="text" placeholder="e.g. claude-opus-4-6, gpt-4o, gemini-2.5-pro" /></div>
             </div>
             <div class="grid-2">
               <div class="field"><label>Language</label><select id="s-ai-lang"><option value="id">Indonesian (ID)</option><option value="en">English (EN)</option></select></div>
@@ -1638,6 +1809,13 @@
             <div class="grid-2">
               <div class="field"><label>Local Base URL</label><input id="s-loc-base" type="text" /></div>
               <div class="field"><label>Local Model</label><input id="s-loc-model" type="text" /></div>
+            </div>
+            <div class="p-10 mb-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="txt-xs fw-700 muted mb-6">LIVE INTERNET THREAT INTEL SEARCH PROVIDER</div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Search Provider</label><select id="s-web-prov"><option value="builtin">Built-in (NVD + OSV + Bing + GitHub)</option><option value="tavily">Tavily API (+ Built-in CVE)</option><option value="searxng">Self-Hosted SearXNG (+ Built-in CVE)</option></select></div>
+                <div class="field mb-0"><label>Tavily API Key / SearXNG URL</label><input id="s-web-key" type="password" placeholder="Optional API key" /><input id="s-web-url" type="text" class="mt-4" placeholder="Optional SearXNG URL (https://...)" /></div>
+              </div>
             </div>
             <div class="flex flex-wrap gap-8">
               <button class="btn primary" onclick="saveSettings()">Save Settings</button>
@@ -3440,10 +3618,15 @@
       document.getElementById('chat-skill').innerHTML = opts;
       document.getElementById('skill-edit-sel').innerHTML = opts;
       loadSkillEditor();
+      const tok = cfg.mcp_api_token || '<MCP_TOKEN>';
       document.getElementById('mcp-snippet').textContent = JSON.stringify({
-        mcpServers: { "rastrosoc": { url: `${location.origin}/rastro-mcp`, headers: { "Authorization": `Bearer ${cfg.mcp_api_token || '<MCP_TOKEN>'}` } } }
+        mcpServers: {
+          "rastrosoc-full": { url: `${location.origin}/rastro-mcp`, headers: { "Authorization": `Bearer ${tok}` } },
+          "extrahop-ndr-only": { url: `${location.origin}/rastro-mcp/ndr`, headers: { "Authorization": `Bearer ${tok}` } },
+          "edr-kernel-only": { url: `${location.origin}/rastro-mcp/edr`, headers: { "Authorization": `Bearer ${tok}` } }
+        }
       }, null, 2);
-      await loadAgentsStudio();
+      await Promise.all([loadAgentsStudio(), loadMcpRegistry(), loadRagDocs()]);
     }
     function openExecReport(download=false) {
       const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
@@ -3600,76 +3783,252 @@
       reader.readAsText(file);
     }
 
-    let _agentsCache = [], _toolsAvail = [];
+    let _agentsCache = [], _toolsAvail = [], _mcpDomains = [];
     async function loadAgentsStudio() {
       const d = await fetch('/rastro-api/agents').then(r=>r.json());
-      _agentsCache = d.agents || []; _toolsAvail = d.available_tools || [];
+      _agentsCache = d.agents || [];
+      _toolsAvail = d.available_tools || [];
+      _mcpDomains = d.mcp_domains || [];
       document.getElementById('ag-body').innerHTML = _agentsCache.map(a => `
         <tr>
-          <td><b>${esc(a.name)}</b><br/><span class="mono txt-accent">${esc(a.model_slot)} · ${esc(a.trigger_mode)}</span></td>
-          <td class="mono txt-sm">Skills: ${esc((a.skills||[]).join(',')||'-')}<br/>Tools: ${esc((a.tools||[]).join(','))}</td>
-          <td class="mono">${esc(a.tenant_id||'*')}</td>
           <td>
-            <div style="display:flex; gap:5px; flex-wrap:wrap">
+            <span class="pill info">${esc(a.agent_tier||'L2')}</span> <b>${esc(a.name)}</b><br/>
+            <span class="mono txt-accent txt-xs">${esc(a.model_slot)}${a.model_override ? ' ('+esc(a.model_override)+')' : ''} · ${esc(a.trigger_mode)}</span>
+          </td>
+          <td class="mono txt-sm">
+            MCP: ${(a.allowed_mcp_servers||['*']).map(m=>`<span class="pill ok">${esc(m)}</span>`).join(' ')}<br/>
+            <span class="muted">Tools: ${esc((a.tools||[]).join(', '))}</span>
+          </td>
+          <td class="mono txt-xs">RAG:${a.allow_rag!==false?'ON':'OFF'}<br/>Web:${a.allow_web_search!==false?'ON':'OFF'}</td>
+          <td>
+            <div class="action-row">
               <button class="btn sm primary" onclick="runCustomAgent('${esc(a.id)}')">Run</button>
               <button class="btn sm" onclick='editCustomAgent(${JSON.stringify(a).replace(/'/g,"&#39;")})'>Edit</button>
               <button class="btn sm danger" onclick="deleteCustomAgent('${esc(a.id)}')">Del</button>
             </div>
           </td>
         </tr>`).join('');
-      renderAgentCheckboxes([], []);
+      renderAgentCheckboxes([], ['search_alerts'], ['siem', 'ndr']);
     }
-    function renderAgentCheckboxes(selSkills, selTools) {
+    function renderAgentCheckboxes(selSkills, selTools, selMcp) {
+      const mcpList = (_mcpDomains || []).length ? _mcpDomains : [{id:'ndr'},{id:'edr'},{id:'itdr'},{id:'exposure'},{id:'siem'}];
+      const mcpBox = document.getElementById('ag-mcp-box');
+      if (mcpBox) {
+        mcpBox.innerHTML = mcpList.map(m => `<label class="chip"><input type="checkbox" class="ag-mcp-chk" value="${esc(m.id)}" ${(selMcp||[]).includes(m.id)?'checked':''} style="width:auto;margin-right:4px" onchange="syncAgentToolsFromMcp()" />${esc(m.id.toUpperCase())}</label>`).join('');
+      }
       document.getElementById('ag-skills-box').innerHTML = (skillsCache||[]).map(s => `<label class="chip"><input type="checkbox" class="ag-sk-chk" value="${esc(s.name)}" ${selSkills.includes(s.name)?'checked':''} style="width:auto;margin-right:4px" />${esc(s.name)}</label>`).join('');
       document.getElementById('ag-tools-box').innerHTML = (_toolsAvail||[]).map(t => `<label class="chip"><input type="checkbox" class="ag-tl-chk" value="${esc(t)}" ${selTools.includes(t)?'checked':''} style="width:auto;margin-right:4px" />${esc(t)}</label>`).join('');
     }
+    function syncAgentToolsFromMcp() {
+      const activeScopes = new Set([...document.querySelectorAll('.ag-mcp-chk:checked')].map(x => x.value));
+      const allowedTools = new Set();
+      (_mcpDomains || []).forEach(m => { if (!activeScopes.size || activeScopes.has(m.id)) (m.tools || []).forEach(t => allowedTools.add(t)); });
+      document.querySelectorAll('.ag-tl-chk').forEach(cb => {
+        const ok = !allowedTools.size || allowedTools.has(cb.value);
+        cb.disabled = !ok;
+        if (!ok) cb.checked = false;
+      });
+    }
     function editCustomAgent(a) {
       document.getElementById('ag-id').value = a.id || ''; document.getElementById('ag-name').value = a.name || '';
-      document.getElementById('ag-slot').value = a.model_slot || 'investigation'; document.getElementById('ag-tenant').value = a.tenant_id || '*';
-      document.getElementById('ag-trig').value = a.trigger_mode || 'manual'; document.getElementById('ag-sys').value = a.system_prompt || '';
-      renderAgentCheckboxes(a.skills || [], a.tools || []);
+      if (document.getElementById('ag-tier')) document.getElementById('ag-tier').value = a.agent_tier || 'L2';
+      document.getElementById('ag-slot').value = a.model_slot || 'investigation';
+      if (document.getElementById('ag-model-override')) document.getElementById('ag-model-override').value = a.model_override || '';
+      document.getElementById('ag-tenant').value = a.tenant_id || '*';
+      document.getElementById('ag-trig').value = a.trigger_mode || 'manual';
+      document.getElementById('ag-sys').value = a.system_prompt || '';
+      if (document.getElementById('ag-allow-rag')) document.getElementById('ag-allow-rag').checked = a.allow_rag !== false;
+      if (document.getElementById('ag-allow-web')) document.getElementById('ag-allow-web').checked = a.allow_web_search !== false;
+      renderAgentCheckboxes(a.skills || [], a.tools || [], a.allowed_mcp_servers || ['siem', 'ndr']);
+      syncAgentToolsFromMcp();
     }
     function resetAgentForm() {
       document.getElementById('ag-id').value = ''; document.getElementById('ag-name').value = '';
+      if (document.getElementById('ag-tier')) document.getElementById('ag-tier').value = 'L2';
+      if (document.getElementById('ag-model-override')) document.getElementById('ag-model-override').value = '';
       document.getElementById('ag-tenant').value = '*'; document.getElementById('ag-sys').value = '';
-      renderAgentCheckboxes([], ['search_alerts']);
+      if (document.getElementById('ag-allow-rag')) document.getElementById('ag-allow-rag').checked = true;
+      if (document.getElementById('ag-allow-web')) document.getElementById('ag-allow-web').checked = true;
+      renderAgentCheckboxes([], ['search_alerts'], ['siem', 'ndr']);
+      syncAgentToolsFromMcp();
     }
     async function saveCustomAgent() {
       const name = document.getElementById('ag-name').value.trim(); if (!name) { alert('Agent Name is required.'); return; }
       const skills = [...document.querySelectorAll('.ag-sk-chk:checked')].map(x => x.value);
       const tools = [...document.querySelectorAll('.ag-tl-chk:checked')].map(x => x.value);
+      const allowed_mcp_servers = [...document.querySelectorAll('.ag-mcp-chk:checked')].map(x => x.value);
       const r = await fetch('/rastro-api/agents', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ id: document.getElementById('ag-id').value.trim(), name, model_slot: document.getElementById('ag-slot').value, tenant_id: document.getElementById('ag-tenant').value.trim() || '*', trigger_mode: document.getElementById('ag-trig').value, system_prompt: document.getElementById('ag-sys').value.trim(), skills, tools, enabled: true })
+        body: JSON.stringify({
+          id: document.getElementById('ag-id').value.trim(),
+          name,
+          agent_tier: document.getElementById('ag-tier')?.value || 'L2',
+          model_slot: document.getElementById('ag-slot').value,
+          model_override: document.getElementById('ag-model-override')?.value.trim() || '',
+          allowed_mcp_servers,
+          allow_rag: document.getElementById('ag-allow-rag')?.checked ?? true,
+          allow_web_search: document.getElementById('ag-allow-web')?.checked ?? true,
+          tenant_id: document.getElementById('ag-tenant').value.trim() || '*',
+          trigger_mode: document.getElementById('ag-trig').value,
+          system_prompt: document.getElementById('ag-sys').value.trim(),
+          skills, tools, enabled: true
+        })
       });
-      if (r.ok) { resetAgentForm(); await loadAgentsStudio(); }
+      if (r.ok) { resetAgentForm(); await loadAgentsStudio(); showToast('Custom agent saved.'); }
     }
     async function deleteCustomAgent(aid) { if (!confirm(`Delete agent '${aid}'?`)) return; await fetch(`/rastro-api/agents/${encodeURIComponent(aid)}`, {method:'DELETE'}); loadAgentsStudio(); }
     async function runCustomAgent(aid) {
-      const out = document.getElementById('agent-run-out'); out.style.display = 'block';
-      out.textContent = `Running Agent '${aid}' across bound tools & SKILL.md playbooks...`;
+      const out = document.getElementById('agent-run-out'); out.classList.remove('hidden'); out.style.display = 'block';
+      out.textContent = `Running Agent '${aid}' across scoped MCP tools, RAG docs & Web intel...`;
       const prompt = document.getElementById('ag-run-prompt').value.trim(), tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
       const r = await fetch(`/rastro-api/agents/${encodeURIComponent(aid)}/run`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({prompt, tenant_id: tid, range:'24h'}) });
       const d = await r.json(); if (!r.ok) { out.textContent = 'Error: ' + (d.error || r.status); return; }
-      const meta = d.usage ? { ...d.usage, model: d.model, latency_ms: d.latency_ms } : null;
-      const hdr = `<div class="mono" style="color:var(--rastro-sky);font-size:11px;margin-bottom:6px">Agent: <b>${esc(d.agent_name)}</b> | Tenant: ${esc(d.tenant_id)} | Skills: ${esc((d.skills_loaded||[]).join(',')) || 'none'} | Tools: ${esc((d.tools_used||[]).join(','))}</div>`;
+      const meta = d.usage && d.usage.total_tokens ? { ...d.usage, model: d.model, latency_ms: d.latency_ms } : null;
+      const hdr = `<div class="mono txt-info txt-sm mb-6">Agent: <b>${esc(d.agent_name)}</b> (${esc(d.agent_tier||'L2')}) · Scopes: ${esc((d.mcp_scopes_used||[]).join(','))} · Tools: ${esc((d.tools_used||[]).join(','))} · RAG: ${(d.rag_hits||[]).length} · Web: ${(d.web_results||[]).length}</div>`;
       out.innerHTML = hdr + (d.reply_html || renderRichHtml(d.reply||'')) + (meta ? renderRichHtml('', meta) : '');
       loadHealth();
     }
+
+    async function loadMcpRegistry() {
+      try {
+        const [reg, st] = await Promise.all([fetch('/rastro-api/mcp-servers').then(r=>r.json()), fetch('/rastro-api/settings').then(r=>r.json())]);
+        const tok = st.mcp_api_token || '<MCP_TOKEN>';
+        const nTb = document.getElementById('mcp-native-body');
+        if (nTb) {
+          nTb.innerHTML = (reg.native_domains || []).map(m => `<tr>
+            <td><span class="pill ok">${esc(m.category)}</span> <b>${esc(m.name)}</b><div class="muted txt-xs">${esc(m.description)}</div></td>
+            <td class="mono txt-sm">${esc(location.origin + m.endpoint)}</td>
+            <td class="mono txt-xs">${(m.tools||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join(' ')}</td>
+            <td><button class="btn sm primary" onclick="copyScopedMcpJson('${esc(m.id)}','${esc(m.endpoint)}','${esc(tok)}')">Copy MCP JSON</button></td>
+          </tr>`).join('');
+        }
+        const rTb = document.getElementById('mcp-remote-body');
+        if (rTb) {
+          rTb.innerHTML = (reg.remote_servers || []).map(s => `<tr>
+            <td><b>${esc(s.name)}</b><div class="mono txt-xs muted">${esc(s.id)}</div></td>
+            <td><span class="pill">${esc(s.category)}</span></td>
+            <td class="mono txt-sm">${esc(s.url)}</td>
+            <td class="mono txt-xs">${(s.cached_tools||[]).length} tools</td>
+            <td><div class="action-row"><button class="btn sm primary" onclick="testRemoteMcpServer('${esc(s.id)}')">Discover</button><button class="btn sm danger" onclick="delRemoteMcpServer('${esc(s.id)}')">Del</button></div></td>
+          </tr>`).join('') || '<tr><td colspan="5" class="muted">No external remote MCP servers registered yet.</td></tr>';
+        }
+      } catch (e) {}
+    }
+    async function copyScopedMcpJson(id, ep, tok) {
+      const snippet = JSON.stringify({ mcpServers: { [`rastrosoc-${id}`]: { url: location.origin + ep, headers: { Authorization: `Bearer ${tok}` } } } }, null, 2);
+      await navigator.clipboard.writeText(snippet);
+      showToast(`Copied MCP client config for '${id}'.`);
+    }
+    async function saveRemoteMcpServer() {
+      const name = document.getElementById('mcp-rem-name').value.trim(), url = document.getElementById('mcp-rem-url').value.trim();
+      if (!name || !url) { showToast('Name & URL required.', 'warn'); return; }
+      const r = await fetch('/rastro-api/mcp-servers', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+        id: document.getElementById('mcp-rem-id').value.trim(),
+        name, category: document.getElementById('mcp-rem-cat').value, url,
+        auth_token: document.getElementById('mcp-rem-tok').value.trim(),
+        verify_tls: document.getElementById('mcp-rem-tls').checked,
+      })});
+      if (r.ok) { document.getElementById('mcp-rem-name').value=''; document.getElementById('mcp-rem-url').value=''; document.getElementById('mcp-rem-tok').value=''; showToast('Remote MCP server saved.'); loadMcpRegistry(); }
+    }
+    async function testRemoteMcpServer(sid) {
+      const d = await fetch(`/rastro-api/mcp-servers/${encodeURIComponent(sid)}/test`, {method:'POST'}).then(r=>r.json());
+      showToast(d.ok ? `Discovered ${d.count} tools on ${sid}` : `Discovery failed: ${d.error}`, d.ok ? 'ok' : 'crit');
+      loadMcpRegistry();
+    }
+    async function delRemoteMcpServer(sid) { await fetch(`/rastro-api/mcp-servers/${encodeURIComponent(sid)}`, {method:'DELETE'}); loadMcpRegistry(); }
+
+    async function loadRagDocs() {
+      try {
+        const d = await fetch('/rastro-api/rag/docs').then(r=>r.json());
+        const tb = document.getElementById('rag-docs-body');
+        if (tb) {
+          tb.innerHTML = (d.docs || []).map(x => `<tr>
+            <td><b>${esc(x.title)}</b><div class="muted mono txt-xs">${esc(x.doc_id)}${x.filename ? ' · '+esc(x.filename) : ''}</div></td>
+            <td><span class="pill">${esc(x.category)}</span> ${(x.domain_tags||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join(' ')}</td>
+            <td class="mono">${x.chunk_count} chunks · ${Math.round((x.char_count||0)/1024*10)/10} KB</td>
+            <td class="mono txt-sm">${esc(x.updated_at_wib||'-')}</td>
+            <td><button class="btn sm danger" onclick="delRagDoc('${esc(x.doc_id)}')">Del</button></td>
+          </tr>`).join('') || '<tr><td colspan="5" class="muted">No RAG knowledge base documents indexed yet. Upload an SOP, runbook, or advisory above.</td></tr>';
+        }
+      } catch (e) {}
+    }
+    async function uploadRagDoc() {
+      const f = document.getElementById('rag-file')?.files?.[0];
+      if (!f) { showToast('Choose a file first (.md/.txt/.pdf/.json/.yaml).', 'warn'); return; }
+      const fd = new FormData();
+      fd.append('file', f);
+      fd.append('title', document.getElementById('rag-title').value.trim() || f.name);
+      fd.append('category', document.getElementById('rag-cat').value);
+      fd.append('domain_tags', document.getElementById('rag-tags').value.trim() || 'siem');
+      const r = await fetch('/rastro-api/rag/docs', { method:'POST', body: fd });
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Upload failed', 'crit'); return; }
+      document.getElementById('rag-title').value = ''; document.getElementById('rag-file').value = '';
+      showToast(`Indexed '${d.doc.title}' (${d.doc.chunk_count} chunks).`);
+      loadRagDocs();
+    }
+    async function saveRagTextDoc() {
+      const title = document.getElementById('rag-title').value.trim(), content = document.getElementById('rag-content').value.trim();
+      if (!title || !content) { showToast('Title & Content are required.', 'warn'); return; }
+      const r = await fetch('/rastro-api/rag/docs', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+        title, content, category: document.getElementById('rag-cat').value, domain_tags: document.getElementById('rag-tags').value.trim(),
+      })});
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Failed', 'crit'); return; }
+      document.getElementById('rag-title').value = ''; document.getElementById('rag-content').value = '';
+      showToast(`Indexed '${d.doc.title}' (${d.doc.chunk_count} chunks).`);
+      loadRagDocs();
+    }
+    async function delRagDoc(did) { await fetch(`/rastro-api/rag/docs/${encodeURIComponent(did)}`, {method:'DELETE'}); loadRagDocs(); }
+    async function testRagAndWebSearch() {
+      const q = document.getElementById('rag-test-q').value.trim(), out = document.getElementById('rag-test-out');
+      if (!q) return;
+      out.textContent = 'Searching RAG Knowledge Base + checking Live Internet fallback...';
+      const [ragR, webR] = await Promise.all([
+        fetch('/rastro-api/rag/search', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query: q, top_k: 4})}).then(r=>r.json()),
+        fetch('/rastro-api/web-intel/search', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query: q, max_results: 4})}).then(r=>r.json()),
+      ]);
+      out.innerHTML = `<div class="mb-8"><b>RAG Hits (${(ragR.hits||[]).length} · Best Score: ${ragR.best_score||0}):</b><br/>` +
+        ((ragR.hits||[]).map(h => `<div class="mt-4"><span class="pill ok">${h.score}</span> <b>${esc(h.doc_title)}</b>: <span class="muted">${esc(String(h.snippet||'').slice(0,220))}</span></div>`).join('') || '<span class="muted">No RAG document matches.</span>') +
+        `</div><div class="border-t pt-8"><b>Live Internet Search (${esc((webR.sources_queried||[]).join(', ')||'none')}):</b><br/>` +
+        ((webR.results||[]).map(w => `<div class="mt-4"><span class="pill info">${esc(w.source)}</span> <a href="${esc(w.url)}" target="_blank" class="txt-accent">${esc(w.title)}</a><div class="muted txt-xs">${esc(String(w.snippet||'').slice(0,180))}</div></div>`).join('') || '<span class="muted">No Internet results.</span>') + `</div>`;
+    }
+
     async function sendChat(preset) {
       const inp = document.getElementById('chat-in'), msg = preset || inp.value.trim(); if (!msg) return;
       if (!preset) inp.value = '';
+      const mode = document.getElementById('chat-mode')?.value || 'copilot';
+      const webMode = document.getElementById('chat-web-mode')?.value || 'auto';
+      const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
       const box = document.getElementById('chat-box');
       box.innerHTML += `<div class="msg user">${esc(msg)}</div>`;
       const wid = 'w-' + Date.now();
-      box.innerHTML += `<div id="${wid}" class="msg ai">Querying ClickHouse + AI Advisor...</div>`;
+      box.innerHTML += `<div id="${wid}" class="msg ai">${mode === 'orchestrator' ? 'Running Tiered L1 -> L2 Scoped MCP -> RAG/Web -> L3 SOC Manager Orchestration...' : 'Querying ClickHouse + RAG + Live Web Fallback...'}</div>`;
       box.scrollTop = box.scrollHeight;
-      const r = await fetch('/rastro-api/ai/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message: msg, skill: document.getElementById('chat-skill').value}) });
+      const ep = mode === 'orchestrator' ? '/rastro-api/orchestrator/run' : '/rastro-api/ai/chat';
+      const bodyPayload = mode === 'orchestrator'
+        ? { prompt: msg, tenant_id: tid, range: '24h', web_fallback_mode: webMode }
+        : { message: msg, skill: document.getElementById('chat-skill').value, tenant_id: tid, web_fallback_mode: webMode };
+      const r = await fetch(ep, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(bodyPayload) });
       const d = await r.json();
       if (!r.ok) document.getElementById(wid).textContent = 'Error: ' + (d.error || r.status);
       else {
+        let extra = '';
+        if (d.stages && d.stages.length) {
+          extra += `<div class="mb-8"><div class="txt-xs fw-700 muted mb-4">ORCHESTRATION TRACE (TIERED L1–L3)</div>` +
+            d.stages.map(st => `<div class="inc-step"><span class="pill info">${esc(st.agent_tier||'')}</span> <b>${esc(st.agent_name)}</b> <span class="mono txt-xs txt-accent">[${esc(st.model||st.model_slot)}]</span> <span class="mono txt-xs muted">MCP:${esc((st.mcp_scopes||[]).join(','))} · Tools:${esc((st.tools_used||[]).join(','))}</span></div>`).join('') + `</div>`;
+        }
+        if (d.policy_decisions && d.policy_decisions.length) {
+          extra += `<div class="flex flex-wrap gap-4 mb-8">` + d.policy_decisions.map(p => `<span class="pill ${String(p.decision).startsWith('BLOCKED')?'crit':(p.decision==='ALLOW_AUTO'?'ok':'warn')}">${esc(p.action)}: ${esc(p.decision)}</span>`).join('') + `</div>`;
+        }
+        if ((d.rag_hits||[]).length || (d.web_results||[]).length) {
+          extra += `<div class="inv-pivots mb-8">`;
+          (d.rag_hits||[]).forEach(h => { extra += `<span class="pill ok">RAG: ${esc(h.doc_title)} (${h.score})</span>`; });
+          (d.web_results||[]).forEach(w => { extra += `<a class="chip" href="${esc(w.url)}" target="_blank">Web[${esc(w.source)}]: ${esc(String(w.title||'').slice(0,42))}</a>`; });
+          extra += `</div>`;
+        }
         const meta = d.usage && d.usage.total_tokens ? { ...d.usage, model: d.model, latency_ms: d.latency_ms } : null;
-        document.getElementById(wid).innerHTML = renderRichHtml(d.reply || '', meta);
+        document.getElementById(wid).innerHTML = extra + renderRichHtml(d.reply || '', meta);
       }
       box.scrollTop = box.scrollHeight; loadHealth();
     }
@@ -4359,6 +4718,72 @@
         <div class="kpi crit"><div class="lbl">False Negatives</div><div class="val txt-crit">${ev.false_negatives}</div></div>`;
       document.getElementById('eval-body').innerHTML = (ev.recent||[]).map(x=>`<tr><td class="mono">${esc(x.ts_wib ? x.ts_wib.slice(11) : fmtWIB(x.ts, true))}</td><td>${esc(x.title)}</td><td>${esc(x.ai_verdict)}</td><td>${esc(x.human_verdict)}</td><td>${x.agreed?'YES':'NO'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Score cases via HITL Approvals</td></tr>';
       document.getElementById('aud-body').innerHTML = (aud.entries||[]).map(x=>`<tr><td class="mono">${x.seq}</td><td class="mono">${esc(x.ts_wib || fmtWIB(x.ts))}</td><td class="mono">${esc(x.event_type)}</td><td class="mono">${esc(x.actor)} / ${esc(x.agent_name)}</td><td class="mono">${esc(x.action)} -&gt; ${esc(x.target)}</td><td><span class="pill">${esc(x.policy_decision)}</span></td><td class="mono">${esc((x.entry_hash||'').slice(0,12))}...</td></tr>`).join('');
+      loadPolicyGateRules();
+    }
+
+    let _pgRulesCache = [];
+    async function loadPolicyGateRules() {
+      try {
+        const d = await fetch('/rastro-api/policy/rules').then(r=>r.json());
+        _pgRulesCache = d.rules || [];
+        const wi = d.web_intel || {};
+        if (document.getElementById('pg-web-en')) document.getElementById('pg-web-en').checked = wi.enabled !== false;
+        if (document.getElementById('pg-web-mode')) document.getElementById('pg-web-mode').value = wi.mode || 'auto';
+        if (document.getElementById('pg-web-allow-dom')) document.getElementById('pg-web-allow-dom').value = (wi.allowed_domains || []).join(', ');
+        if (document.getElementById('pg-web-block-dom')) document.getElementById('pg-web-block-dom').value = (wi.blocked_domains || []).join(', ');
+        renderPolicyRulesTable();
+      } catch (e) {}
+    }
+    function renderPolicyRulesTable() {
+      const tb = document.getElementById('pg-rules-body');
+      if (!tb) return;
+      tb.innerHTML = _pgRulesCache.map((r, i) => `<tr>
+        <td class="mono">${esc(r.id)}</td>
+        <td class="mono"><b>${esc(r.action_type)}</b><div class="muted txt-xs">${esc(r.description||'')}</div></td>
+        <td><select class="w-auto" onchange="_pgRulesCache[${i}].tier=Number(this.value)">${[0,1,2,3].map(t=>`<option value="${t}" ${Number(r.tier)===t?'selected':''}>Tier ${t}</option>`).join('')}</select></td>
+        <td><select class="w-auto" onchange="_pgRulesCache[${i}].decision=this.value">${['AUTO_ALLOW','REQUIRE_HITL','REQUIRE_DUAL_HITL','DENY'].map(dc=>`<option value="${dc}" ${r.decision===dc?'selected':''}>${dc}</option>`).join('')}</select></td>
+        <td><input type="text" class="mono" style="width:135px" value="${esc((r.allowed_agent_tiers||[]).join(','))}" onchange="_pgRulesCache[${i}].allowed_agent_tiers=this.value.split(',').map(x=>x.trim()).filter(Boolean)" /></td>
+        <td><input type="checkbox" ${r.enabled!==false?'checked':''} onchange="_pgRulesCache[${i}].enabled=this.checked" /></td>
+        <td><button class="btn sm danger" onclick="_pgRulesCache.splice(${i},1);renderPolicyRulesTable()">Del</button></td>
+      </tr>`).join('');
+    }
+    function addPolicyRuleRow() {
+      const act = document.getElementById('pg-add-act')?.value.trim();
+      if (!act) { showToast('Enter Action Type first.', 'warn'); return; }
+      _pgRulesCache.push({
+        id: `PG-${String(_pgRulesCache.length + 1).padStart(2, '0')}`,
+        action_type: act,
+        tier: Number(document.getElementById('pg-add-tier')?.value || 2),
+        decision: document.getElementById('pg-add-dec')?.value || 'REQUIRE_HITL',
+        allowed_agent_tiers: (document.getElementById('pg-add-agtiers')?.value || 'L2,L3,MANAGER').split(',').map(x=>x.trim()).filter(Boolean),
+        allowed_roles: ['*'],
+        description: document.getElementById('pg-add-desc')?.value.trim() || '',
+        enabled: true,
+      });
+      document.getElementById('pg-add-act').value = '';
+      document.getElementById('pg-add-desc').value = '';
+      renderPolicyRulesTable();
+    }
+    async function savePolicyGateRules() {
+      const r = await fetch('/rastro-api/policy/rules', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+        rules: _pgRulesCache,
+        web_intel: {
+          enabled: document.getElementById('pg-web-en')?.checked ?? true,
+          mode: document.getElementById('pg-web-mode')?.value || 'auto',
+          allowed_domains: document.getElementById('pg-web-allow-dom')?.value || '',
+          blocked_domains: document.getElementById('pg-web-block-dom')?.value || '',
+        },
+      })});
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Failed to save Policy Gate rules', 'crit'); return; }
+      showToast('Policy Gate rules & Web guardrails saved.');
+      loadPolicyGateRules();
+    }
+    async function resetPolicyGateRules() {
+      if (!confirm('Reset Policy Gate rules back to platform defaults?')) return;
+      await fetch('/rastro-api/policy/rules', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({reset_defaults: true}) });
+      loadPolicyGateRules();
+      showToast('Policy Gate rules reset to defaults.');
     }
     async function runHunt() { const el = document.getElementById('gov-out'); el.style.display='block'; el.textContent='Running Threat Hunt...'; const d=await fetch('/rastro-api/harness/hunt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({range:'24h'})}).then(r=>r.json()); el.textContent=d.report+'\n\nTop Offenders:\n'+JSON.stringify(d.offenders,null,2); loadGovernance(); }
     async function runValidation() { const el = document.getElementById('gov-out'); el.style.display='block'; el.textContent='Injecting adversarial validation probes...'; const d=await fetch('/rastro-api/validation/run',{method:'POST'}).then(r=>r.json()); el.textContent=JSON.stringify(d,null,2); loadGovernance(); loadHealth(); }
@@ -4456,6 +4881,14 @@
       document.getElementById('s-ai-key').value = d.ai.api_key || ''; document.getElementById('s-ai-model').value = d.ai.model || '';
       document.getElementById('s-inv-model').value = ((d.portfolio||{}).investigation||{}).model || ''; document.getElementById('s-ai-lang').value = d.ai.language || 'id';
       document.getElementById('s-ai-min').value = d.ai.auto_triage_min_level || 5; document.getElementById('s-ai-auto').checked = !!d.ai.auto_triage_enabled;
+      const fr = (d.portfolio||{}).frontier || {};
+      if (document.getElementById('s-fr-base')) document.getElementById('s-fr-base').value = fr.base_url || '';
+      if (document.getElementById('s-fr-key')) document.getElementById('s-fr-key').value = fr.api_key || '';
+      if (document.getElementById('s-fr-model')) document.getElementById('s-fr-model').value = fr.model || '';
+      const wi = d.web_intel || {};
+      if (document.getElementById('s-web-prov')) document.getElementById('s-web-prov').value = wi.provider || 'builtin';
+      if (document.getElementById('s-web-key')) document.getElementById('s-web-key').value = wi.api_key || '';
+      if (document.getElementById('s-web-url')) document.getElementById('s-web-url').value = wi.searxng_url || '';
       const loc = (d.portfolio||{}).local_private || {};
       document.getElementById('s-loc-en').checked = !!loc.enabled; document.getElementById('s-loc-base').value = loc.base_url || ''; document.getElementById('s-loc-model').value = loc.model || '';
       document.getElementById('s-fin-usd').value = (d.finops||{}).daily_budget_usd || 5.0; document.getElementById('s-fin-tok').value = (d.finops||{}).daily_token_limit || 500000;
@@ -4702,7 +5135,16 @@
       const prot = document.getElementById('s-pol-prot').value.split(',').map(x=>x.trim()).filter(Boolean);
       const payload = {
         ai: { enabled: document.getElementById('s-ai-en').checked, base_url: document.getElementById('s-ai-base').value.trim(), api_key: document.getElementById('s-ai-key').value.trim(), model: document.getElementById('s-ai-model').value.trim(), language: document.getElementById('s-ai-lang').value, auto_triage_min_level: Number(document.getElementById('s-ai-min').value || 5), auto_triage_enabled: document.getElementById('s-ai-auto').checked },
-        portfolio: { investigation: { model: document.getElementById('s-inv-model').value.trim() }, local_private: { enabled: document.getElementById('s-loc-en').checked, base_url: document.getElementById('s-loc-base').value.trim(), model: document.getElementById('s-loc-model').value.trim() } },
+        portfolio: {
+          investigation: { model: document.getElementById('s-inv-model').value.trim() },
+          frontier: { base_url: document.getElementById('s-fr-base')?.value.trim() || '', api_key: document.getElementById('s-fr-key')?.value.trim() || '', model: document.getElementById('s-fr-model')?.value.trim() || '' },
+          local_private: { enabled: document.getElementById('s-loc-en').checked, base_url: document.getElementById('s-loc-base').value.trim(), model: document.getElementById('s-loc-model').value.trim() }
+        },
+        web_intel: {
+          provider: document.getElementById('s-web-prov')?.value || 'builtin',
+          api_key: document.getElementById('s-web-key')?.value.trim() || '',
+          searxng_url: document.getElementById('s-web-url')?.value.trim() || '',
+        },
         finops: { daily_budget_usd: Number(document.getElementById('s-fin-usd').value || 5.0), daily_token_limit: Number(document.getElementById('s-fin-tok').value || 500000) },
         policy: { phase_mode: document.getElementById('s-pol-phase').value, response_execution_mode: document.getElementById('s-pol-exec').value, protected_assets: prot, response_webhook_url: document.getElementById('s-pol-wh').value.trim() },
         threat_intel: { enabled: !!(document.getElementById('s-ti-vt').value.trim() || document.getElementById('s-ti-ab').value.trim()), virustotal_api_key: document.getElementById('s-ti-vt').value.trim(), abuseipdb_api_key: document.getElementById('s-ti-ab').value.trim() },
