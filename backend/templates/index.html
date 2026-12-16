@@ -11,82 +11,93 @@
   <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=2" />
 </head>
 <body>
-  <aside>
+  <aside id="main-sidebar">
     <div class="brand">
-      <div>
-        <img src="/rastro-assets/rastro-header-dark.png" alt="RastroSOC" />
-        <div class="brand-tag"><span class="brand-dot"></span> NEXT-GEN AGENTIC SIEM</div>
+      <div class="brand-left">
+        <img class="brand-mark" src="/rastro-assets/rastro-mark.png" alt="RastroSOC" />
+        <div class="brand-meta">
+          <div class="brand-title">RastroSOC</div>
+          <div class="brand-tag"><span class="brand-dot"></span> 6-IN-1 AGENTIC SOC</div>
+        </div>
       </div>
+      <button class="rail-toggle" id="rail-toggle" onclick="toggleSidebar()" title="Collapse / Expand Sidebar">‹</button>
     </div>
     <nav>
-      <div class="nav-sec">Command Center</div>
-      <div class="nav-item active" data-view="overview" onclick="go('overview', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Overview</span>
+      <div class="nav-sec">Command &amp; Agentic SOC</div>
+      <div class="nav-item active" data-view="overview" onclick="go('overview', this)" title="Overview">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-text">Overview</span></span>
       </div>
-      <div class="nav-item" data-view="search" onclick="go('search', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Fast Search</span>
-        <span class="pill" id="nav-ms">CH</span>
+      <div class="nav-item" data-view="advisor" onclick="go('advisor', this)" title="Agentic SOC">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6v3l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M9 19a3 3 0 0 0 6 0"/></svg><span class="nav-text">Agentic SOC</span></span>
       </div>
-      <div class="nav-item" data-view="correlations" onclick="go('correlations', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 11 15.3M15.4 7.5 13 15.3M9 6h6"/></svg>Attack Graph &amp; Stories</span>
-        <span class="pill warn" id="nav-corr-cnt">0</span>
+      <div class="nav-item" data-view="approvals" onclick="go('approvals', this)" title="HITL Approvals">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">HITL Approvals</span></span>
+        <span class="pill" id="nav-apr-cnt">0</span>
       </div>
-
-      <div class="nav-sec">Detection &amp; Endpoints</div>
-      <div class="nav-item" data-view="edr" onclick="go('edr', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>EDR Fleet &amp; Kernel</span>
-        <span class="pill ok" id="nav-edr-cnt">0</span>
-      </div>
-      <div class="nav-item" data-view="exposure" onclick="go('exposure', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg>Exposure &amp; Vuln Mgmt</span>
-        <span class="pill warn" id="nav-exp-cnt">0</span>
-      </div>
-      <div class="nav-item" data-view="ndr" onclick="go('ndr', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>NDR Detections</span>
-      </div>
-      <div class="nav-item" data-view="mitre" onclick="go('mitre', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>MITRE ATT&amp;CK</span>
-        <span class="pill" id="nav-mitre">14</span>
-      </div>
-      <div class="nav-item" data-view="iocs" onclick="go('iocs', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg>IOC Sweep &amp; TI</span>
-      </div>
-
-      <div class="nav-sec">Operations &amp; AI</div>
-      <div class="nav-item" data-view="cases" onclick="go('cases', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Incident Cases</span>
+      <div class="nav-item" data-view="cases" onclick="go('cases', this)" title="Incident Cases">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Incident Cases</span></span>
         <span class="pill" id="nav-case-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="approvals" onclick="go('approvals', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>HITL Approvals</span>
-        <span class="pill warn" id="nav-apr-cnt">0</span>
+
+      <div class="nav-sec">SIEM &amp; Threat Intel</div>
+      <div class="nav-item" data-view="search" onclick="go('search', this)" title="Log Explorer">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="nav-text">Log Explorer</span></span>
+        <span class="pill" id="nav-ms">CH</span>
       </div>
-      <div class="nav-item" data-view="advisor" onclick="go('advisor', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6v3l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M9 19a3 3 0 0 0 6 0"/></svg>AI Advisor &amp; Studio</span>
+      <div class="nav-item" data-view="correlations" onclick="go('correlations', this)" title="Attack Graph &amp; Rules">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 11 15.3M15.4 7.5 13 15.3M9 6h6"/></svg><span class="nav-text">Attack Graph &amp; Rules</span></span>
+        <span class="pill" id="nav-corr-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="seams" onclick="go('seams', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Seam Registry (Pull)</span>
+      <div class="nav-item" data-view="ndr" onclick="go('ndr', this)" title="NDR Detections">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg><span class="nav-text">NDR Detections</span></span>
+      </div>
+      <div class="nav-item" data-view="mitre" onclick="go('mitre', this)" title="MITRE ATT&amp;CK">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-text">MITRE ATT&amp;CK</span></span>
+        <span class="pill" id="nav-mitre">14</span>
+      </div>
+      <div class="nav-item" data-view="iocs" onclick="go('iocs', this)" title="IOC Sweep &amp; TI">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg><span class="nav-text">IOC Sweep &amp; TI</span></span>
       </div>
 
-      <div class="nav-sec">Platform &amp; Docs</div>
-      <div class="nav-item" data-view="automation" onclick="go('automation', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg>SOAR, Drift &amp; Cloud</span>
+      <div class="nav-sec">EDR &amp; Active Response</div>
+      <div class="nav-item" data-view="edr" onclick="go('edr', this)" title="EDR Fleet &amp; RTR">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="nav-text">EDR Fleet &amp; RTR</span></span>
+        <span class="pill" id="nav-edr-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="governance" onclick="go('governance', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3l8 5H4z"/></svg>Governance &amp; MSSP</span>
+
+      <div class="nav-sec">Exposure, CWPP &amp; PQC</div>
+      <div class="nav-item" data-view="exposure" onclick="go('exposure', this)" title="Exposure &amp; Vuln Mgmt">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg><span class="nav-text">Exposure &amp; Vuln Mgmt</span></span>
+        <span class="pill" id="nav-exp-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="settings" onclick="go('settings', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.67 0-1.25.4-1.51 1z"/></svg>Settings &amp; Connectors</span>
+      <div class="nav-item" data-shortcut="cwpp" onclick="goShortcut('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span class="nav-text">CWPP (Cloud &amp; K8s)</span></span>
       </div>
-      <div class="nav-item" data-view="docs" onclick="go('docs', this)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Documentation</span>
-        <span class="pill sky">DOCS</span>
+      <div class="nav-item" data-shortcut="pqc" onclick="goShortcut('pqc', this)" title="PQC Audit (CBOM)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-text">PQC Audit (CBOM)</span></span>
+      </div>
+
+      <div class="nav-sec">Platform</div>
+      <div class="nav-item" data-view="seams" onclick="go('seams', this)" title="Seams (Pull)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-text">Seam Registry</span></span>
+      </div>
+      <div class="nav-item" data-view="automation" onclick="go('automation', this)" title="SOAR &amp; Drift">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">SOAR &amp; Drift</span></span>
+      </div>
+      <div class="nav-item" data-view="governance" onclick="go('governance', this)" title="Governance &amp; FinOps">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3l8 5H4z"/></svg><span class="nav-text">Governance &amp; FinOps</span></span>
+      </div>
+      <div class="nav-item" data-view="settings" onclick="go('settings', this)" title="Settings">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.67 0-1.25.4-1.51 1z"/></svg><span class="nav-text">Settings</span></span>
+      </div>
+      <div class="nav-item" data-view="docs" onclick="go('docs', this)" title="Docs">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span class="nav-text">Docs</span></span>
       </div>
     </nav>
     <div class="side-foot">
-      <div class="mono" style="color:var(--muted)">Operator: <b style="color:#fff">{{ user }}</b></div>
-      <a class="btn sm" href="/rastro-docs/" target="_blank">Open Docs Portal</a>
-      <button class="btn sm danger" onclick="signOut()">Sign Out</button>
+      <div class="mono muted side-foot-full">Operator: <b class="txt-hi">{{ user }}</b></div>
+      <a class="btn sm side-foot-full" href="/rastro-docs/" target="_blank">Docs Portal</a>
+      <button class="btn sm danger w-full" onclick="signOut()" title="Sign Out">Sign Out</button>
     </div>
   </aside>
 
@@ -120,26 +131,26 @@
       <section id="v-overview" class="view active">
         <div class="kpi-grid">
           <div class="kpi"><div class="lbl">24h Total Telemetry</div><div class="val" id="ov-total">-</div><div class="sub">ClickHouse Indexed (WIB)</div></div>
-          <div class="kpi sky"><div class="lbl">NDR Detections</div><div class="val" style="color:var(--rastro-sky)" id="ov-ndr">-</div><div class="sub">Network Sensor Stream</div></div>
-          <div class="kpi crit"><div class="lbl">Critical + High</div><div class="val" style="color:#FCA5A5" id="ov-ch">-</div><div class="sub">Priority Detections</div></div>
-          <div class="kpi warn"><div class="lbl">Pending HITL Gate</div><div class="val" style="color:#FCD34D" id="ov-apr">-</div><div class="sub">Awaiting Human Verdict</div></div>
-          <div class="kpi ok"><div class="lbl">Today's AI Spend</div><div class="val" style="color:#6EE7B7" id="ov-cost">-</div><div class="sub">FinOps Token Guard</div></div>
+          <div class="kpi sky"><div class="lbl">NDR Detections</div><div class="val txt-info" id="ov-ndr">-</div><div class="sub">Network Sensor Stream</div></div>
+          <div class="kpi crit"><div class="lbl">Critical + High</div><div class="val txt-crit" id="ov-ch">-</div><div class="sub">Priority Detections</div></div>
+          <div class="kpi warn"><div class="lbl">Pending HITL Gate</div><div class="val txt-warn" id="ov-apr">-</div><div class="sub">Awaiting Human Verdict</div></div>
+          <div class="kpi ok"><div class="lbl">Today's AI Spend</div><div class="val txt-ok" id="ov-cost">-</div><div class="sub">FinOps Token Guard</div></div>
         </div>
 
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Sensor Fleet &amp; Telemetry Sources (Click Any Sensor to Inspect Commands &amp; Kernel)</h3>
-              <div class="card-sub">Klik sensor endpoint atau IP pengirim log untuk membuka Execution Command Log, Kernel Syscall (`execve`/`ptrace`), dan Falcon Process Tree.</div>
+              <h3>Sensor Fleet &amp; Telemetry Sources</h3>
+              <div class="card-sub">Select an enrolled sensor or log source IP to inspect executed commands, kernel syscalls (execve/ptrace), and process tree.</div>
             </div>
-            <div style="display:flex; gap:8px">
+            <div class="flex gap-8">
               <button class="btn sm" onclick="go('edr', document.querySelector('[data-view=edr]'))">Open EDR &amp; Kernel</button>
               <button class="btn sm" onclick="go('automation', document.querySelector('[data-view=automation]'))">Heartbeat Watchdog</button>
             </div>
           </div>
-          <div id="ov-sensor-strip" class="sensor-grid" style="margin-bottom:10px"></div>
-          <div id="ov-sources" class="chips" style="margin-top:6px"></div>
-          <div id="ov-hb" style="font-size:11.5px; color:var(--muted); margin-top:8px"></div>
+          <div id="ov-sensor-strip" class="sensor-grid mb-10"></div>
+          <div id="ov-sources" class="chips mt-4"></div>
+          <div id="ov-hb" class="txt-sm muted mt-8"></div>
         </div>
 
         <div class="grid-2">
@@ -204,21 +215,21 @@
           <div class="chips" id="s-ip-chips"></div>
           <div class="tl-wrap">
             <div class="tl-hdr">
-              <span><b>Alert Volume Histogram</b> · Timezone: <span style="color:var(--rastro-sky)">WIB (Asia/Jakarta, UTC+7)</span></span>
+              <span><b>Alert Volume Histogram</b> · <span class="mono txt-sec">WIB (UTC+7)</span></span>
               <div class="tl-legend">
-                <span><span class="tl-dot" style="background:#F59E0B"></span>Critical</span>
+                <span><span class="tl-dot" style="background:#EF4444"></span>Critical</span>
                 <span><span class="tl-dot" style="background:#F59E0B"></span>High</span>
-                <span><span class="tl-dot" style="background:#2DD4BF"></span>Medium</span>
-                <span><span class="tl-dot" style="background:#64748B"></span>Low</span>
+                <span><span class="tl-dot" style="background:#38BDF8"></span>Medium</span>
+                <span><span class="tl-dot" style="background:#52525B"></span>Low</span>
               </div>
             </div>
-            <svg id="s-tl-svg" class="tl-svg" viewBox="0 0 920 155" preserveAspectRatio="none"></svg>
+            <svg id="s-tl-svg" class="tl-svg" viewBox="0 0 920 96" preserveAspectRatio="none"></svg>
             <div id="s-tl-tip" class="tl-tip"></div>
           </div>
         </div>
         <div class="card">
           <div class="card-hdr">
-            <h3>Search Results (Click Any Row for Slide-Over Forensic Drawer)</h3>
+            <h3>Telemetry Events</h3>
           </div>
           <div class="tbl-wrap">
             <table>
@@ -244,8 +255,8 @@
         <div id="corr-graph-tab" class="tab-pane active">
           <div class="card" style="padding:12px 14px; margin-bottom:12px">
             <div class="search-row">
-              <input id="graph-ip" type="text" placeholder="Filter Entity IP (blank = all)" style="width:185px" onkeydown="if(event.key==='Enter') loadGraph()" />
-              <input id="graph-host" type="text" placeholder="Filter Sensor / Host (optional)" style="width:185px" onkeydown="if(event.key==='Enter') loadGraph()" />
+              <input id="graph-ip" type="text" placeholder="Filter Entity IP (blank = all)" class="w-180" onkeydown="if(event.key==='Enter') loadGraph()" />
+              <input id="graph-host" type="text" placeholder="Filter Sensor / Host (optional)" class="w-180" onkeydown="if(event.key==='Enter') loadGraph()" />
               <select id="graph-range" onchange="loadGraph()">
                 <option value="24h">Last 24h</option>
                 <option value="7d">Last 7d</option>
@@ -265,7 +276,7 @@
           <div class="falcon-shell">
             <div class="falcon-rail">
               <div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div class="flex justify-between items-center mb-8">
                   <b style="font-size:12px; color:#fff">RBA Entity Leaderboard</b>
                   <button class="btn sm" onclick="loadEntityRisk()">Refresh</button>
                 </div>
@@ -304,9 +315,9 @@
             <div class="card-hdr">
               <div>
                 <h3>Correlated Incident Stories (Chronological WIB Chain)</h3>
-                <div class="card-sub" id="corr-scan-note">Menghubungkan alert lintas-sumber (NDR + Endpoint + Kernel) ke dalam cerita serangan berurutan WIB.</div>
+                <div class="card-sub" id="corr-scan-note">Correlating cross-source alerts (NDR + Endpoint + Kernel) into chronological WIB attack stories.</div>
               </div>
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <div class="flex flex-wrap gap-8 items-center">
                 <select id="corr-range">
                   <option value="24h">Last 24h</option>
                   <option value="7d">Last 7d</option>
@@ -326,7 +337,7 @@
           <div class="card">
             <div class="card-hdr">
               <h3>Detection-as-Code: Sigma YAML Importer &amp; 30d Historical Dry-Run</h3>
-              <div style="display:flex; gap:6px; flex-wrap:wrap">
+              <div class="flex flex-wrap gap-6">
                 <button class="btn sm" onclick="loadSampleSigma()">Load Sample Sigma</button>
                 <button class="btn sm" onclick="parseSigma()">Parse YAML</button>
                 <button class="btn sm primary" onclick="dryRunSigma()">Dry-Run vs 30d History</button>
@@ -352,7 +363,7 @@
             <div class="card">
               <div class="card-hdr"><h3>Add Custom Retrospection Rule</h3></div>
               <div class="field"><label>Rule Name</label><input id="cr-name" type="text" placeholder="e.g. C2 After Failed Login Burst" /></div>
-              <div class="grid-2" style="gap:10px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Rule Type</label>
                   <select id="cr-type">
                     <option value="threshold">Threshold (Frequency Burst)</option>
@@ -365,15 +376,15 @@
                   <select id="cr-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select>
                 </div>
               </div>
-              <div class="grid-2" style="gap:10px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Window (Minutes)</label><input id="cr-win" type="number" value="60" /></div>
                 <div class="field"><label>Min Events</label><input id="cr-min-ev" type="number" value="2" /></div>
               </div>
-              <div class="grid-2" style="gap:10px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Min Distinct Tactics</label><input id="cr-min-tac" type="number" value="1" /></div>
                 <div class="field"><label>Min Distinct Sources</label><input id="cr-min-src" type="number" value="1" /></div>
               </div>
-              <div class="grid-2" style="gap:10px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Match Sources (comma-sep)</label><input id="cr-sources" type="text" placeholder="ndr,endpoint" /></div>
                 <div class="field"><label>Match MITRE Tactics (comma-sep)</label><input id="cr-tactics" type="text" placeholder="TA0043,TA0011" /></div>
               </div>
@@ -415,10 +426,10 @@
           <div class="card">
             <div class="card-hdr">
               <div>
-                <h3>Enrolled EDR Sensors (Click Any Sensor Row to Inspect Commands &amp; Kernel Activity)</h3>
-                <div class="card-sub">Menampilkan sensor Windows/Linux/Core beserta versi EDR agent, RTR Core, OS build/kernel, dan status sinkronisasi policy.</div>
+                <h3>Enrolled EDR Sensors</h3>
+                <div class="card-sub">Windows/Linux sensors with EDR agent version, RTR capability, OS build/kernel, and policy sync status.</div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+              <div class="flex flex-wrap gap-8 items-center">
                 <button class="btn good" id="btn-check-versions" onclick="checkAllSensorVersions()">Check All Sensor Versions</button>
                 <button class="btn primary" onclick="loadEdr()">Refresh Fleet</button>
               </div>
@@ -436,9 +447,9 @@
             <div class="card-hdr">
               <div>
                 <h3 id="sd-title">Sensor Kernel &amp; Command Telemetry Inspector</h3>
-                <div class="card-sub" id="sd-subtitle">Pilih salah satu sensor di atas untuk memuat daftar command, syscall kernel (`execve`, `ptrace`, `setuid`, `Sysmon-EID1`), dan Falcon Process Tree.</div>
+                <div class="card-sub" id="sd-subtitle">Select a sensor above to inspect executed commands, kernel syscalls (execve, ptrace, setuid, Sysmon EID 1), and the process tree.</div>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">
+              <div class="flex flex-wrap gap-6 items-center">
                 <input id="sd-q" type="text" placeholder="Filter cmd / syscall (e.g. execve, sudo, curl)" style="width:210px" onkeydown="if(event.key==='Enter') refreshSensorDeepDive()" />
                 <select id="sd-range" onchange="refreshSensorDeepDive()">
                   <option value="1h">Last 1h</option>
@@ -477,10 +488,10 @@
           <div class="card" style="padding:14px 16px;">
             <div class="card-hdr" style="margin-bottom:10px;">
               <div>
-                <h3>Rastro Real Time Response (RTR) — Interactive Endpoint Console</h3>
-                <div class="card-sub">Kontrol sensor langsung dari browser via command line (`sysinfo`, `ps`, `netstat`, `ifconfig`, `packages`, `hotfixes`, `fim`, `history`, `ioa`, `ls`, `cat`, `kill`, `run`, `runscript`, `blockip`, `isolate`) dengan RBAC, Safe-Stop &amp; Audit Ledger WIB.</div>
+                <h3>Real Time Response (RTR) Console</h3>
+                <div class="card-sub">Direct endpoint shell control (sysinfo, ps, netstat, ifconfig, packages, hotfixes, fim, history, ioa, ls, cat, kill, run, runscript, blockip, isolate) enforced by RBAC, Safe-Stop, and the SHA-256 audit ledger.</div>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <div class="flex flex-wrap gap-6 items-center">
                 <select id="rtr-sensor-sel" style="min-width:210px"></select>
                 <button class="btn primary" onclick="connectRtrSession()">Connect Session</button>
                 <button class="btn danger" onclick="disconnectRtrSession()">Disconnect</button>
@@ -499,8 +510,8 @@
               <span class="pill" id="rtr-st-trans">Transport: -</span>
             </div>
             <div id="rtr-deploy-box" class="detail-box" style="display:none; margin-bottom:10px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <b style="color:var(--rastro-sky)">Enable Full Interactive OS Shell (`run`, `runscript`, `ls`, `cat`, `kill`) on Remote Endpoint</b>
+              <div class="flex justify-between items-center mb-6">
+                <b class="txt-accent">Enable Full Interactive OS Shell (`run`, `runscript`, `ls`, `cat`, `kill`) on Remote Endpoint</b>
                 <div style="display:flex; gap:6px;">
                   <select id="rtr-dep-os" onchange="loadRtrDeploySnippet()" style="padding:3px 8px; font-size:11.5px">
                     <option value="windows">Windows (PowerShell)</option>
@@ -509,11 +520,11 @@
                   <button class="btn sm primary" onclick="copyTextValue(document.getElementById('rtr-dep-cmd').value);alert('RTR snippet copied!')">Copy Snippet</button>
                 </div>
               </div>
-              <textarea id="rtr-dep-cmd" rows="3" class="mono" style="width:100%" readonly></textarea>
+              <textarea id="rtr-dep-cmd" rows="3" readonly class="mono w-full"></textarea>
               <div id="rtr-dep-note" style="font-size:11px; color:var(--muted); margin-top:4px;"></div>
             </div>
             <div class="chips" style="margin-top:0;">
-              <span style="font-size:11px; color:var(--muted)">Quick RTR:</span>
+              <span class="txt-sm muted">Quick RTR:</span>
               <span class="chip" onclick="sendRtrCommand('help')">help</span>
               <span class="chip" onclick="sendRtrCommand('sysinfo')">sysinfo</span>
               <span class="chip" onclick="sendRtrCommand('ps')">ps</span>
@@ -534,11 +545,11 @@
 
           <div class="rtr-terminal-wrap">
             <div id="rtr-screen" class="rtr-screen">
-              <div style="color:var(--muted)">Rastro Real Time Response (RTR) ready. Pilih sensor di atas lalu klik <b>Connect Session</b> atau klik chip perintah cepat.</div>
+              <div class="muted">RTR ready. Select a sensor above and click <b>Connect Session</b> or use a quick command chip.</div>
             </div>
             <div class="rtr-prompt-bar">
               <span class="rtr-prompt-lbl" id="rtr-prompt-lbl">rastro-rtr [disconnected] #</span>
-              <input id="rtr-input" type="text" class="rtr-prompt-inp" placeholder="Ketik perintah RTR (mis. help, sysinfo, ps, netstat, ls, run id, runscript triage-linux-quick)..." onkeydown="rtrKeyDown(event)" autocomplete="off" />
+              <input id="rtr-input" type="text" class="rtr-prompt-inp" placeholder="Type RTR command (e.g. help, sysinfo, ps, netstat, ls, run id, runscript triage-linux-quick)..." onkeydown="rtrKeyDown(event)" autocomplete="off" />
               <button class="btn sm primary" onclick="sendRtrCommand()">Execute</button>
             </div>
           </div>
@@ -549,13 +560,13 @@
                 <h3>RTR Cloud Scripts Library</h3>
                 <button class="btn sm" onclick="loadRtrScripts()">Refresh</button>
               </div>
-              <div class="tbl-wrap" style="margin-bottom:12px;">
+              <div class="tbl-wrap mb-12">
                 <table>
                   <thead><tr><th>Script / OS</th><th>Description</th><th>Action</th></tr></thead>
                   <tbody id="rtr-scripts-body"></tbody>
                 </table>
               </div>
-              <h4 style="margin:8px 0 6px; color:#fff">+ Add Custom Cloud Script</h4>
+              <h4 class="mt-8 mb-6 txt-hi">+ Add Custom Cloud Script</h4>
               <div class="grid-2" style="gap:8px;">
                 <input id="rtr-sc-name" type="text" placeholder="Script name (e.g. check-webshells)" />
                 <select id="rtr-sc-os"><option value="linux">linux</option><option value="windows">windows</option></select>
@@ -585,11 +596,11 @@
           <div class="card">
             <div class="card-hdr">
               <div>
-                <h3>Fleet-Wide Process, Command-Line &amp; Kernel Syscall Explorer (WIB)</h3>
-                <div class="card-sub">Setiap eksekusi binary, argumen command-line, PowerShell 4104, Sysmon, sudo &amp; auditd execve di seluruh sensor.</div>
+                <h3>Command &amp; Kernel Explorer</h3>
+                <div class="card-sub">Process executions, CLI arguments, PowerShell 4104, Sysmon, sudo, and auditd execve events across all sensors.</div>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center">
-                <input id="proc-q" type="text" placeholder="Filter cmd / proc / syscall" style="width:220px" onkeydown="if(event.key==='Enter') loadProcFeed()" />
+              <div class="flex flex-wrap gap-6 items-center">
+                <input id="proc-q" type="text" placeholder="Filter cmd / proc / syscall" class="w-220" onkeydown="if(event.key==='Enter') loadProcFeed()" />
                 <input id="proc-host" type="text" placeholder="Host / IP" style="width:130px" onkeydown="if(event.key==='Enter') loadProcFeed()" />
                 <select id="proc-range" onchange="loadProcFeed()">
                   <option value="24h">Last 24h</option>
@@ -614,7 +625,7 @@
             <div class="card">
               <div class="card-hdr">
                 <h3>Behavioral IOA Detections</h3>
-                <div style="display:flex; gap:6px">
+                <div class="flex gap-6">
                   <select id="ioa-range"><option value="24h">24h</option><option value="7d">7d</option><option value="30d" selected>30d</option></select>
                   <button class="btn primary" onclick="runIoaScan()">Scan IOAs</button>
                 </div>
@@ -629,22 +640,22 @@
             </div>
             <div class="card">
               <div class="card-hdr"><h3>IOA Catalog &amp; Custom IOA Builder</h3></div>
-              <div class="tbl-wrap" style="margin-bottom:12px">
+              <div class="tbl-wrap mb-12">
                 <table>
                   <thead><tr><th>ID / Tactic</th><th>IOA Name &amp; MITRE</th><th>Sev</th><th>Action</th></tr></thead>
                   <tbody id="ioa-rules-body"></tbody>
                 </table>
               </div>
-              <h4 style="margin:8px 0 6px; color:#fff">Add Custom Behavioral IOA Rule</h4>
-              <div class="grid-2" style="gap:8px">
+              <h4 class="mt-8 mb-6 txt-hi">Add Custom Behavioral IOA Rule</h4>
+              <div class="grid-2 gap-8">
                 <input id="ioa-new-name" type="text" placeholder="Rule Name (e.g. Mimikatz Invocation)" />
                 <input id="ioa-new-mitre" type="text" placeholder="MITRE ID (e.g. T1003.001)" value="T1059" />
               </div>
-              <div class="grid-2" style="gap:8px; margin-top:6px">
+              <div class="grid-2 gap-8 mt-8">
                 <select id="ioa-new-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select>
                 <input id="ioa-new-tactic" type="text" placeholder="Tactic" value="Execution" />
               </div>
-              <div class="field" style="margin-top:6px"><input id="ioa-new-pat" type="text" class="mono" placeholder="Regex pattern e.g. (?i)(certutil.*-urlcache|bitsadmin)" /></div>
+              <div class="field mt-8"><input id="ioa-new-pat" type="text" class="mono" placeholder="Regex pattern e.g. (?i)(certutil.*-urlcache|bitsadmin)" /></div>
               <button class="btn primary" onclick="saveIoaRule()">Save Behavioral IOA</button>
             </div>
           </div>
@@ -655,7 +666,7 @@
           <div class="grid-2">
             <div class="card">
               <div class="card-hdr"><h3>Configure 1-Click Sensor Package</h3></div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Target OS</label>
                   <select id="inst-os" onchange="buildInstallerCmd()">
                     <option value="windows">Windows Server / Workstation</option>
@@ -665,18 +676,18 @@
                 </div>
                 <div class="field"><label>Sensor Name (optional)</label><input id="inst-name" type="text" placeholder="Auto hostname if blank" oninput="buildInstallerCmd()" /></div>
               </div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>SIEM Server IP</label><input id="inst-srv" type="text" value="10.100.31.111" oninput="buildInstallerCmd()" /></div>
                 <div class="field"><label>Policy Group</label><input id="inst-grp" type="text" value="default" oninput="buildInstallerCmd()" /></div>
               </div>
-              <div class="field"><label><input id="inst-cap" type="checkbox" checked onchange="buildInstallerCmd()" style="width:auto;margin-right:6px" /> Auto-Install Kernel &amp; Command-Line Telemetry (Sysmon64 + 4688/4104 on Win · auditd execve/ptrace/module on Linux)</label></div>
+              <div class="field"><label><input id="inst-cap" type="checkbox" checked onchange="buildInstallerCmd()" class="w-auto" style="margin-right:6px" /> Auto-Install Kernel &amp; Command-Line Telemetry (Sysmon64 + 4688/4104 on Win · auditd execve/ptrace/module on Linux)</label></div>
             </div>
             <div class="card">
               <div class="card-hdr"><h3>Run Bootstrap Command on Endpoint</h3></div>
               <div class="field"><label>Copy-Paste Command (Run as Administrator / sudo):</label>
                 <textarea id="inst-cmd" rows="4" class="mono" readonly></textarea>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+              <div class="flex flex-wrap gap-8 items-center">
                 <button class="btn primary" onclick="copyInstallerCmd()">Copy Installer Command</button>
                 <a id="inst-dl" class="btn good" href="/rastro-assets/install-rastro-edr.ps1" download>Download Script</a>
                 <a class="btn" href="/rastro-assets/rastro-sysmon.xml" download>Download Sysmon XML</a>
@@ -685,20 +696,20 @@
             </div>
           </div>
 
-          <div class="card" style="margin-top:14px">
+          <div class="card mt-12">
             <div class="card-hdr">
               <div>
                 <h3>Rust Native RTR Agent (Zero Dependency — Linux &amp; Windows .exe)</h3>
-                <div class="card-sub">Single static binary Rust (&lt;10 MB RAM, tanpa Python/PowerShell) untuk eksekusi RTR real-time &lt;100ms.</div>
+                <div class="card-sub">Single static Rust binary (<10 MB RAM, zero Python/PowerShell dependencies) for sub-100ms RTR, Exposure, PQC CBOM, and CWPP.</div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <div class="flex flex-wrap gap-8">
                 <a class="btn good sm" href="/rastro-assets/rastro-agent-windows-amd64.exe" download>Download Windows .exe</a>
                 <a class="btn primary sm" href="/rastro-assets/rastro-agent-linux-amd64" download>Download Linux ELF</a>
               </div>
             </div>
-            <div class="grid-2" style="gap:8px">
+            <div class="grid-2 gap-8">
               <div class="field"><label>Rust Target OS</label><select id="rust-inst-os" onchange="loadRustAgentInstaller()"><option value="windows">Windows (.exe + ScheduledTask)</option><option value="linux">Linux (x86_64)</option><option value="kubernetes">Kubernetes (DaemonSet)</option></select></div>
-              <div class="field"><label>Map to Sensor ID (optional, mis. 001 untuk juju-wsvr22)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
+              <div class="field"><label>Map to Sensor ID (optional, e.g. 001)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
             </div>
             <div class="field"><label>1-Line Native Rust Agent Command</label><textarea id="rust-inst-cmd" rows="3" class="mono" readonly></textarea></div>
           </div>
@@ -710,10 +721,10 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Unified Exposure &amp; Vulnerability Management (Unified Rust Sensor + Defensive Probe)</h3>
+              <h3>Exposure &amp; Vulnerability Management</h3>
               <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), Post-Quantum Cryptography (PQC / CycloneDX 1.6 CBOM), Container CWPP, High-Profile CVE Watchlist, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <div class="flex flex-wrap gap-8">
               <button class="btn primary sm" onclick="triggerAgentExposureScan('')">Trigger Rust Agent Scan</button>
               <button class="btn sm" onclick="syncKevFeed()">Sync CISA KEV</button>
               <button class="btn sm" onclick="switchTab('exp','exp-pqc-tab',null);loadPqcAudit()">Quantum / PQC Audit</button>
@@ -724,11 +735,11 @@
           <div class="kpi-grid" style="grid-template-columns:repeat(5, minmax(0,1fr));">
             <div class="kpi warn"><div class="lbl">Avg Exposure Risk</div><div class="val" id="exp-k-risk">-</div><div class="sub">0–100 composite</div></div>
             <div class="kpi ok"><div class="lbl">Avg CIS Hardening</div><div class="val" id="exp-k-post">-</div><div class="sub" id="exp-k-pfail">0 failed checks</div></div>
-            <div class="kpi crit"><div class="lbl">CISA KEV Exploited</div><div class="val" id="exp-k-kev" style="color:#FCA5A5">0</div><div class="sub" id="exp-k-kevfeed">Feed: not synced</div></div>
+            <div class="kpi crit"><div class="lbl">CISA KEV Exploited</div><div id="exp-k-kev" class="val txt-crit">0</div><div class="sub" id="exp-k-kevfeed">Feed: not synced</div></div>
             <div class="kpi crit"><div class="lbl">Critical / High</div><div class="val" id="exp-k-ch">0</div><div class="sub" id="exp-k-open">0 open findings</div></div>
             <div class="kpi sky"><div class="lbl">Monitored Assets</div><div class="val" id="exp-k-assets">0</div><div class="sub" id="exp-k-ports">0 open ports</div></div>
           </div>
-          <div id="exp-action-banner" class="mono" style="display:none; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); margin-bottom:12px; font-size:12px"></div>
+          <div id="exp-action-banner" class="banner-info"></div>
           <div class="subtabs">
             <button class="subtab active" data-tab="exp-assets-tab" onclick="switchTab('exp','exp-assets-tab',this)">Assets &amp; Attack Surface</button>
             <button class="subtab" data-tab="exp-findings-tab" onclick="switchTab('exp','exp-findings-tab',this)">Prioritized CVEs &amp; Findings</button>
@@ -748,9 +759,9 @@
 
           <div id="exp-findings-tab" class="tab-pane">
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:end">
-              <div class="field" style="min-width:130px"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="pqc">Quantum / PQC</option><option value="cwpp">Container CWPP</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
-              <div class="field" style="min-width:120px"><label>Severity</label><select id="exp-f-sev" onchange="loadExposureFindings()"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
-              <div class="field" style="min-width:120px"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
+              <div class="field min-w-120"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="pqc">Quantum / PQC</option><option value="cwpp">Container CWPP</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
+              <div class="field min-w-120"><label>Severity</label><select id="exp-f-sev" onchange="loadExposureFindings()"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+              <div class="field min-w-120"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
               <div class="field" style="min-width:220px; flex:1"><label>Filter CVE / Package / Host</label><input id="exp-f-q" type="text" placeholder="CVE-2024-, openssl, ssh, rastrosoc..." oninput="loadExposureFindings()" /></div>
               <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-bottom:6px"><input id="exp-f-kev" type="checkbox" onchange="loadExposureFindings()" /> CISA KEV Only</label>
               <span id="exp-asset-filter-pill" style="display:none; align-items:center; gap:6px; padding-bottom:4px">
@@ -778,14 +789,14 @@
           <div id="exp-pqc-tab" class="tab-pane">
             <div class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0,1fr)); margin-bottom:12px">
               <div class="kpi sky"><div class="lbl">Avg Quantum Readiness</div><div class="val" id="pqc-k-score">-</div><div class="sub" id="pqc-k-total">0 crypto items</div></div>
-              <div class="kpi ok"><div class="lbl">Hybrid-PQC Ready</div><div class="val" id="pqc-k-ready" style="color:#6EE7B7">0</div><div class="sub" id="pqc-k-kex">0 ML-KEM / sntrup KEX</div></div>
-              <div class="kpi warn"><div class="lbl">HNDL High Risk</div><div class="val" id="pqc-k-hndl" style="color:#FCD34D">0</div><div class="sub" id="pqc-k-agile">0 crypto-agile</div></div>
-              <div class="kpi crit"><div class="lbl">Deprecated / Critical</div><div class="val" id="pqc-k-crit" style="color:#FCA5A5">0</div><div class="sub">NIST IR 8547 / FIPS 203</div></div>
+              <div class="kpi ok"><div class="lbl">Hybrid-PQC Ready</div><div id="pqc-k-ready" class="val txt-ok">0</div><div class="sub" id="pqc-k-kex">0 ML-KEM / sntrup KEX</div></div>
+              <div class="kpi warn"><div class="lbl">HNDL High Risk</div><div id="pqc-k-hndl" class="val txt-warn">0</div><div class="sub" id="pqc-k-agile">0 crypto-agile</div></div>
+              <div class="kpi crit"><div class="lbl">Deprecated / Critical</div><div id="pqc-k-crit" class="val txt-crit">0</div><div class="sub">NIST IR 8547 / FIPS 203</div></div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:12px">
-              <div class="field" style="min-width:200px"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
-              <div class="field" style="min-width:160px"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
-              <div class="field" style="min-width:150px"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
+              <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
+              <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
+              <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
               <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
               <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
               <button class="btn good sm" onclick="exportCycloneDxCbom()">Export CycloneDX 1.6 CBOM</button>
@@ -799,10 +810,10 @@
           </div>
 
           <div id="exp-probe-tab" class="tab-pane">
-            <div class="grid-2" style="gap:14px">
+            <div class="grid-2 gap-12">
               <div class="subcard">
                 <h4>Defensive Agentless Network / TLS / HTTP Probe</h4>
-                <div class="card-sub" style="margin-bottom:10px">TCP connect port discovery, SSH/service banner check, X.509 certificate inspection &amp; HTTP security header audit. Restricted to RFC1918/loopback scope (max /24, 64 hosts).</div>
+                <div class="card-sub mb-10">TCP connect port discovery, SSH/service banner check, X.509 certificate inspection &amp; HTTP security header audit. Restricted to RFC1918/loopback scope (max /24, 64 hosts).</div>
                 <div class="field"><label>Target IP or CIDR</label><input id="exp-probe-target" type="text" value="10.100.31.111" placeholder="10.100.31.111 or 10.100.31.0/24" /></div>
                 <div class="field"><label>Custom Ports (optional, comma-separated)</label><input id="exp-probe-ports" type="text" placeholder="Leave blank for 27 curated enterprise ports (22, 80, 443, 445, 3389, 8123...)" /></div>
                 <button class="btn primary sm" onclick="runNetworkProbeScan()">Run Defensive Probe</button>
@@ -810,8 +821,8 @@
               </div>
               <div class="subcard">
                 <h4>Import External Scanner Report (Nuclei / Trivy / SARIF)</h4>
-                <div class="card-sub" style="margin-bottom:10px">Paste output JSON/JSONL atau upload file dari Nuclei, Trivy, atau GitHub SARIF; otomatis di-enrich dengan CISA KEV &amp; EPSS.</div>
-                <div class="grid-2" style="gap:8px">
+                <div class="card-sub mb-10">Paste JSON/JSONL or upload Nuclei, Trivy, or SARIF 2.1.0 output; automatically enriched with CISA KEV &amp; EPSS.</div>
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Format</label><select id="exp-imp-fmt"><option value="auto">Auto Detect</option><option value="nuclei_jsonl">Nuclei JSONL</option><option value="trivy_json">Trivy JSON</option><option value="sarif">SARIF 2.1.0</option></select></div>
                   <div class="field"><label>Or Upload File</label><input type="file" id="exp-imp-file" accept=".json,.jsonl,.sarif,.txt" onchange="loadExposureImportFile(this)" /></div>
                 </div>
@@ -819,7 +830,7 @@
                 <button class="btn good sm" onclick="importExposureReport()">Import &amp; Enrich Report</button>
               </div>
             </div>
-            <div style="margin-top:14px">
+            <div class="mt-12">
               <h4>Recent Exposure Scans</h4>
               <div class="tbl-wrap">
                 <table>
@@ -837,10 +848,10 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>ExtraHop Reveal(x) NDR Detections</h3>
+              <h3>NDR Detections</h3>
               <div class="card-sub">Live CEF syslog detections with Sensor IP, Src/Dst IP &amp; MAC separation, MITRE ATT&amp;CK mapping (Click row to inspect)</div>
             </div>
-            <div style="display:flex; gap:8px">
+            <div class="flex gap-8">
               <button class="btn primary" onclick="loadNDR()">Refresh</button>
               <button class="btn" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Attack Graph</button>
             </div>
@@ -859,10 +870,10 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>MITRE ATT&amp;CK Enterprise Coverage Matrix (All 14 Tactics)</h3>
+              <h3>MITRE ATT&amp;CK Coverage Matrix (14 Tactics)</h3>
               <div class="card-sub">Click any highlighted technique cell to pivot directly into Fast Search telemetry.</div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center">
+            <div class="flex gap-8 items-center">
               <select id="mitre-range" onchange="loadMitre()">
                 <option value="24h">Last 24h</option>
                 <option value="7d">Last 7d</option>
@@ -882,18 +893,18 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Retroactive IOC Sweep &amp; Watchlist (STIX 2.1 / MISP / CSV)</h3>
-              <div class="card-sub">Import IP/domain/hash lalu sweep mundur ke seluruh log historis ClickHouse (30d / 90d).</div>
+              <h3>IOC Sweep &amp; Watchlist</h3>
+              <div class="card-sub">Import IPs, domains, or hashes and sweep backward across historical ClickHouse telemetry (30d / 90d).</div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
+            <div class="flex gap-8 items-center">
               <select id="ioc-sweep-range"><option value="24h">Last 24h</option><option value="7d">Last 7d</option><option value="30d" selected>Last 30d</option><option value="90d">Last 90d</option></select>
               <button class="btn primary" onclick="runIocSweepNow()">Run Retroactive Sweep</button>
             </div>
           </div>
           <div class="grid-2">
             <div>
-              <h4 style="margin:0 0 8px">Import IOCs (Plain / CSV / STIX / MISP JSON)</h4>
-              <div class="grid-2" style="gap:8px">
+              <h4 class="mt-0 mb-8">Import IOCs (Plain / CSV / STIX / MISP JSON)</h4>
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Feed Source</label><input id="ioc-feed" type="text" value="manual-feed" /></div>
                 <div class="field"><label>Severity</label><select id="ioc-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select></div>
               </div>
@@ -903,7 +914,7 @@
               <button class="btn primary" onclick="importIocs()">Import to Watchlist</button>
             </div>
             <div>
-              <h4 style="margin:0 0 8px">Retroactive Sweep Results</h4>
+              <h4 class="mt-0 mb-8">Retroactive Sweep Results</h4>
               <div id="ioc-sweep-out" class="detail-box" style="margin-top:0; min-height:175px">Click "Run Retroactive Sweep" to search historical telemetry for watchlist indicators.</div>
             </div>
           </div>
@@ -924,10 +935,10 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Incident Case Management, MTTA/MTTR SLA &amp; Branded HTML/PDF Reports</h3>
-              <div class="card-sub">Kelola investigasi insiden, tracking SLA, dan ekspor laporan resmi berlogo Rastro.</div>
+              <h3>Incident Cases &amp; SLA</h3>
+              <div class="card-sub">Manage incident investigations, MTTA/MTTR SLAs, and export standalone HTML/PDF reports.</div>
             </div>
-            <div style="display:flex; gap:8px">
+            <div class="flex gap-8">
               <button class="btn primary" onclick="createManualCase()">+ New Case</button>
               <button class="btn" onclick="loadCases()">Refresh Cases</button>
             </div>
@@ -947,8 +958,8 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Human-in-the-Loop (HITL) Approval Gate</h3>
-              <div class="card-sub">Setiap aksi write/containment (Host Isolation, Firewall Block) wajib disetujui human analyst.</div>
+              <h3>HITL Approval Gate</h3>
+              <div class="card-sub">All write/containment actions (Host Isolation, Firewall Block, Exposure Remediation) require human analyst approval.</div>
             </div>
             <button class="btn primary" onclick="loadApprovals()">Refresh Queue</button>
           </div>
@@ -974,18 +985,18 @@
             <div class="card">
               <div class="card-hdr">
                 <h3>Rastro AI Advisor (SOC Copilot)</h3>
-                <select id="chat-skill" style="width:auto"></select>
+                <select id="chat-skill" class="w-auto"></select>
               </div>
               <div class="chips" style="margin-bottom:8px; margin-top:0">
-                <span class="chip" onclick="sendChat('Ringkas semua deteksi ExtraHop dalam 24 jam terakhir dan ancaman utamanya')">Ringkas NDR 24h</span>
-                <span class="chip" onclick="sendChat('Analisis aktivitas host 10.100.22.35 beserta langkah mitigasi')">Analisis 10.100.22.35</span>
-                <span class="chip" onclick="sendChat('Apa prioritas incident response tim SOC sekarang?')">Prioritas SOC</span>
+                <span class="chip" onclick="sendChat('Summarize all NDR and endpoint detections over the past 24h and highlight primary threats')">Summarize NDR 24h</span>
+                <span class="chip" onclick="sendChat('Analyze host 10.100.22.35 activity and recommend containment steps')">Investigate 10.100.22.35</span>
+                <span class="chip" onclick="sendChat('What are the top priority incident response actions for the SOC right now?')">Top SOC Priorities</span>
               </div>
               <div id="chat-box" class="chat-box">
-                <div class="msg ai">Halo, saya Rastro AI Advisor. Pertanyaan Anda otomatis diperkaya telemetry ClickHouse + Seam Pull + SKILL.md, serta tercatat di FinOps &amp; Audit Ledger.</div>
+                <div class="msg ai">Rastro Agentic SOC ready. Queries are automatically enriched with ClickHouse telemetry, Pull Seams, and active SKILL.md playbooks, with FinOps &amp; audit logging.</div>
               </div>
               <div class="search-row">
-                <input id="chat-in" type="text" class="search-input" placeholder="Tanyakan analisis ancaman, host IP, atau rekomendasi..." onkeydown="if(event.key==='Enter') sendChat()" />
+                <input id="chat-in" type="text" class="search-input" placeholder="Ask about threats, host IPs, CVEs, PQC posture, or containment steps..." onkeydown="if(event.key==='Enter') sendChat()" />
                 <button class="btn primary" onclick="sendChat()">Ask AI</button>
               </div>
             </div>
@@ -998,8 +1009,8 @@
                   <button class="btn sm" onclick="openExecReport(true)">Download .html</button>
                 </div>
               </div>
-              <div id="exec-out" class="detail-box ai-rich" style="min-height:190px; max-height:360px; overflow-y:auto; margin-bottom:14px;">Klik "Generate 24h Briefing" atau buka laporan resmi berlogo Rastro.</div>
-              <h4 style="margin:8px 0 6px; color:#fff">Desktop AI Client MCP Config (19 Read-Only Tools)</h4>
+              <div id="exec-out" class="detail-box ai-rich" style="min-height:190px; max-height:360px; overflow-y:auto; margin-bottom:14px;">Click "Generate 24h Briefing" or open a standalone printable HTML report.</div>
+              <h4 class="mt-8 mb-6 txt-hi">Desktop AI Client MCP Config (26 Read-Only Tools)</h4>
               <div id="mcp-snippet" class="detail-box mono"></div>
             </div>
           </div>
@@ -1026,7 +1037,7 @@
             <div class="card">
               <div class="card-hdr"><h3>+ Create / Edit Custom AI Agent</h3></div>
               <input id="ag-id" type="hidden" />
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Agent Name</label><input id="ag-name" type="text" placeholder="e.g. Banking Fraud & EDR Agent" /></div>
                 <div class="field"><label>Model Slot</label>
                   <select id="ag-slot">
@@ -1036,16 +1047,16 @@
                   </select>
                 </div>
               </div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Tenant Scope (* = All)</label><input id="ag-tenant" type="text" value="*" /></div>
                 <div class="field"><label>Trigger Mode</label>
                   <select id="ag-trig"><option value="manual">Manual / On-Demand</option><option value="manual_and_alert">Manual + Alert Hook</option><option value="manual_and_scheduled">Manual + Scheduler</option></select>
                 </div>
               </div>
-              <div class="field"><label>Bound SKILL.md Playbooks</label><div id="ag-skills-box" class="chips" style="margin-top:2px"></div></div>
-              <div class="field"><label>Allowed Read-Only Tools</label><div id="ag-tools-box" class="chips" style="margin-top:2px"></div></div>
+              <div class="field"><label>Bound SKILL.md Playbooks</label><div id="ag-skills-box" class="chips mt-4"></div></div>
+              <div class="field"><label>Allowed Read-Only Tools</label><div id="ag-tools-box" class="chips mt-4"></div></div>
               <div class="field"><label>Agent System Prompt &amp; Persona</label><textarea id="ag-sys" rows="3" placeholder="Describe this agent's role, constraints, and escalation criteria..."></textarea></div>
-              <div style="display:flex; gap:8px">
+              <div class="flex gap-8">
                 <button class="btn primary" onclick="saveCustomAgent()">Save Custom Agent</button>
                 <button class="btn" onclick="resetAgentForm()">Clear Form</button>
               </div>
@@ -1058,26 +1069,26 @@
             <div class="card-hdr">
               <div>
                 <h3>SOC SOP Playbooks (SKILL.md Studio)</h3>
-                <div class="card-sub">Tambah SOP dari template atau upload file `.md`, lalu ikatkan ke Custom AI Agents &amp; Copilot.</div>
+                <div class="card-sub">Create SOPs from templates or upload .md files, then bind them to Custom AI Agents and Agentic SOC.</div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <div class="flex flex-wrap gap-8">
                 <select id="skill-edit-sel" onchange="loadSkillEditor()"></select>
                 <button class="btn primary" onclick="saveSkillEditor()">Save Skill</button>
                 <button class="btn danger" onclick="deleteSkillEditor()">Delete Skill</button>
               </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; padding:10px; background:var(--input-bg); border:1px solid var(--border); border-radius:7px;">
-              <input id="sk-new-name" type="text" placeholder="New skill name (e.g. ransomware-ir)" style="width:220px" />
-              <select id="sk-new-tpl" style="width:auto">
+              <input id="sk-new-name" type="text" placeholder="New skill name (e.g. ransomware-ir)" class="w-220" />
+              <select id="sk-new-tpl" class="w-auto">
                 <option value="triage">Template: Alert Triage SOP</option>
                 <option value="edr_hunt">Template: EDR &amp; IOA Hunt SOP</option>
                 <option value="ransomware_ir">Template: Ransomware Containment</option>
                 <option value="compliance_audit">Template: Compliance Audit SOP</option>
               </select>
               <button class="btn good" onclick="createNewSkill()">+ Create Skill</button>
-              <label class="btn" style="margin:0">Upload .md <input type="file" accept=".md,.txt" style="display:none" onchange="uploadSkillFile(this)" /></label>
+              <label class="btn m-0">Upload .md <input type="file" accept=".md,.txt" style="display:none" onchange="uploadSkillFile(this)" /></label>
             </div>
-            <textarea id="skill-editor" rows="12" class="mono" style="width:100%"></textarea>
+            <textarea id="skill-editor" rows="12" class="mono w-full"></textarea>
           </div>
         </div>
       </section>
@@ -1087,8 +1098,8 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Agentic SOC — Pull-Based Context Architecture (Seam Registry)</h3>
-              <div class="card-sub">Data tetap berada di sumbernya (NDR, EDR, Identity, CDR, Threat Intel). Agen menarik konteks on-demand saat investigasi.</div>
+              <h3>Seam Registry (Pull Context)</h3>
+              <div class="card-sub">Data stays at the source (NDR, EDR, Identity, CDR, Threat Intel). Agents pull context on demand during investigations.</div>
             </div>
           </div>
           <div class="seam-strip" id="seam-strip"></div>
@@ -1124,7 +1135,7 @@
               <div class="field"><label>Query Path</label><input id="sm-qpath" type="text" value="/api/v1/hosts?ip={indicator}" /></div>
               <div class="field"><label>API Key / Token</label><input id="sm-key" type="password" /></div>
             </div>
-            <div class="field"><label><input id="sm-en" type="checkbox" checked style="width:auto; margin-right:6px" /> Enable Seam for Agentic Pull</label></div>
+            <div class="field"><label><input id="sm-en" type="checkbox" checked class="w-auto" style="margin-right:6px" /> Enable Seam for Agentic Pull</label></div>
             <button class="btn primary" onclick="saveSeam()">Save Seam Connector</button>
           </div>
         </div>
@@ -1135,17 +1146,17 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Automation, SOAR Playbooks, Drift Alerting &amp; Cloud/K8s/Serverless</h3>
-              <div class="card-sub">Unified Rust Sensor v1.3.0 fleet control, Exposure Drift monitoring, SOAR playbooks + Ticketing, dan ingestion Kubernetes, Serverless &amp; Cloud/Identity.</div>
+              <h3>SOAR Playbooks, Drift &amp; CWPP</h3>
+              <div class="card-sub">Unified Rust Sensor v1.4.0 fleet control, Exposure Drift monitoring, SOAR playbooks + Ticketing, and Kubernetes/Serverless/Cloud connectors.</div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <div class="flex flex-wrap gap-8">
               <button class="btn primary sm" onclick="runHeartbeatNow()">Check Heartbeats</button>
               <button class="btn sm" onclick="checkDriftsNow()">Check Exposure Drifts</button>
               <button class="btn sm" onclick="triggerSelfUpdateAll(false)">Self-Update Fleet</button>
               <button class="btn sm" onclick="runRetroNow()">Auto-Retrospect</button>
             </div>
           </div>
-          <div id="auto-banner" class="mono" style="display:none; padding:9px 12px; border-radius:8px; border:1px solid var(--ok); background:var(--panel-2); margin-bottom:12px; font-size:12px"></div>
+          <div id="auto-banner" class="banner-info"></div>
           <div class="subtabs">
             <button class="subtab active" data-tab="auto-hb-tab" onclick="switchTab('auto','auto-hb-tab',this)">Heartbeats &amp; Fleet Update</button>
             <button class="subtab" data-tab="auto-soar-tab" onclick="switchTab('auto','auto-soar-tab',this)">SOAR Playbooks &amp; Ticketing</button>
@@ -1155,7 +1166,7 @@
 
           <div id="auto-hb-tab" class="tab-pane active">
             <div class="kpi-grid" id="auto-kpis"></div>
-            <div class="tbl-wrap" style="margin-bottom:12px">
+            <div class="tbl-wrap mb-12">
               <table>
                 <thead><tr><th>Sensor Source IP</th><th>Type</th><th>Status</th><th>Last Event (WIB)</th><th>Silence (Min)</th><th>1h Events</th><th>24h Events</th></tr></thead>
                 <tbody id="hb-body"></tbody>
@@ -1163,8 +1174,8 @@
             </div>
             <div class="subcard">
               <div class="card-hdr">
-                <div><h4>Rust Sensor v1.3.0 Manifest &amp; Remote Self-Update</h4><div class="card-sub">Single binary Rust dengan SHA-256 manifest verification, Native FIM &amp; Persistence Watcher.</div></div>
-                <div style="display:flex; gap:8px">
+                <div><h4>Rust Sensor v1.4.0 Manifest &amp; Remote Self-Update</h4><div class="card-sub">Single static Rust binary with SHA-256 manifest verification, Native FIM, Persistence Watcher, PQC CBOM, and CWPP.</div></div>
+                <div class="flex gap-8">
                   <button class="btn sm good" onclick="triggerSelfUpdateAll(false)">Push Self-Update</button>
                   <button class="btn sm warn" onclick="triggerSelfUpdateAll(true)">Force Re-Install Latest</button>
                 </div>
@@ -1174,7 +1185,7 @@
           </div>
 
           <div id="auto-soar-tab" class="tab-pane">
-            <div class="grid-2" style="gap:12px; margin-bottom:14px">
+            <div class="grid-2 gap-12 mb-12">
               <div class="subcard">
                 <h4>Configured SOAR Playbooks</h4>
                 <div class="tbl-wrap">
@@ -1187,19 +1198,19 @@
               <div class="subcard">
                 <h4>Create / Edit Playbook (YAML) &amp; Ticketing</h4>
                 <div class="field"><label>Playbook YAML Definition</label><textarea id="soar-pb-yaml" rows="4" class="mono" placeholder="id: PB-CUSTOM&#10;name: Custom High Alert Response&#10;trigger_sources: [kubernetes, serverless]&#10;min_level: 10&#10;actions: [open_case, notify_channels, create_ticket]"></textarea></div>
-                <button class="btn primary sm" onclick="savePlaybookYaml()" style="margin-bottom:12px">Save Playbook YAML</button>
+                <button onclick="savePlaybookYaml()" class="btn primary sm mb-12">Save Playbook YAML</button>
                 <hr style="border-color:var(--border); margin:10px 0" />
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Ticketing Provider</label><select id="tk-prov"><option value="jira">Jira</option><option value="servicenow">ServiceNow</option><option value="thehive">TheHive</option><option value="webhook">Webhook</option></select></div>
                   <div class="field"><label>Mode</label><select id="tk-mode"><option value="dry_run">Dry-Run (Simulated)</option><option value="live">Live Integration</option></select></div>
                 </div>
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Base URL</label><input id="tk-url" type="text" placeholder="https://jira.company.local" /></div>
                   <div class="field"><label>Project Key / User</label><input id="tk-proj" type="text" value="SEC" /></div>
                 </div>
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>API Token</label><input id="tk-tok" type="password" placeholder="Leave unchanged or paste token" /></div>
-                  <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="tk-en" type="checkbox" /> Enable External Ticketing</label>
+                  <label class="flex gap-6 items-center pt-8"><input id="tk-en" type="checkbox" /> Enable External Ticketing</label>
                 </div>
                 <button class="btn good sm" onclick="saveTicketingCfg()">Save Ticketing Config</button>
               </div>
@@ -1214,8 +1225,8 @@
           </div>
 
           <div id="auto-drift-tab" class="tab-pane">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">
-              <div class="card-sub">Deteksi otomatis port baru yang expose ke 0.0.0.0, CISA KEV baru, regresi CIS PASS-&gt;FAIL, dan sertifikat TLS mendekati expired.</div>
+            <div class="flex justify-between items-center mb-10">
+              <div class="card-sub">Automatically detects newly exposed ports, new CISA KEVs, CIS posture regressions (PASS->FAIL), and expiring TLS certificates.</div>
               <button class="btn primary sm" onclick="checkDriftsNow()">Run Drift Check Now</button>
             </div>
             <div class="tbl-wrap">
@@ -1227,46 +1238,46 @@
           </div>
 
           <div id="auto-cloud-tab" class="tab-pane">
-            <div class="grid-2" style="gap:12px; margin-bottom:12px">
+            <div class="grid-2 gap-12 mb-12">
               <div class="subcard">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px">
-                  <h4 style="margin:0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
+                <div class="flex justify-between items-center gap-8 mb-6">
+                  <h4 class="m-0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
                   <span class="pill ok">Hybrid Agent + Webhook</span>
                 </div>
-                <div class="card-sub" style="margin-bottom:8px">Node sensor DaemonSet memeriksa container runtime (<code>containerd</code>/<code>docker</code>, pod <code>privileged</code>, <code>hostPID</code>, root), FIM, &amp; PQC CBOM; Webhook mengaudit <code>kube-apiserver</code> RBAC &amp; exec.</div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+                <div class="card-sub mb-8">DaemonSet node sensor inspects container runtimes (containerd/docker, privileged, hostPID, root), FIM, &amp; PQC CBOM; Webhook audits kube-apiserver RBAC &amp; exec.</div>
+                <div class="flex flex-wrap gap-8 mb-10">
                   <button class="btn primary sm" onclick="copyK8sDaemonSetYaml()">Copy DaemonSet YAML</button>
                   <button class="btn sm" onclick="downloadK8sDaemonSetYaml()">Download YAML</button>
                   <button class="btn sm warn" onclick="sendCloudTest('k8s')">Test K8s Audit Event</button>
                 </div>
-                <div class="mono" style="font-size:11px; padding:8px; background:var(--panel); border-radius:6px; margin-bottom:8px; line-height:1.6">
+                <div class="mono code-strip">
                   <div>Deploy: <code>kubectl apply -f rastro-agent-daemonset.yaml</code></div>
                   <div>Audit Webhook: <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
                 </div>
-                <div class="field" style="margin-bottom:0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
+                <div class="field mb-0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
               </div>
               <div class="subcard">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px">
-                  <h4 style="margin:0">Serverless CWPP Extension &amp; Webhook</h4>
+                <div class="flex justify-between items-center gap-8 mb-6">
+                  <h4 class="m-0">Serverless CWPP Extension &amp; Webhook</h4>
                   <span class="pill info" id="sls-ext-badge">rastro-serverless-ext v1.4.0</span>
                 </div>
-                <div class="card-sub" style="margin-bottom:8px">Binary Rust ringan (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) tanpa ubah kode aplikasi — pantau <code>/tmp/</code> executable, IMDS, &amp; egress otomatis.</div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+                <div class="card-sub mb-8">Lightweight Rust binary (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) with zero code changes — monitors /tmp/ executables, IMDS, and egress.</div>
+                <div class="flex flex-wrap gap-8 mb-10">
                   <a class="btn primary sm" href="/rastro-assets/rastro-serverless-ext-linux-amd64" download="rastro-serverless-ext-linux-amd64">Download Serverless Ext</a>
                   <button class="btn sm" onclick="copyServerlessSnippet()">Copy Layer / Sidecar Env</button>
                   <button class="btn sm warn" onclick="sendCloudTest('serverless')">Test Serverless Event</button>
                 </div>
-                <div class="mono" id="sls-ext-meta" style="font-size:11px; padding:8px; background:var(--panel); border-radius:6px; line-height:1.6">
+                <div id="sls-ext-meta" class="mono code-strip">
                   <div>Endpoint: <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
                   <div>Build Lambda Layer ZIP: <code>deploy/serverless/build-lambda-layer.sh</code></div>
                 </div>
               </div>
             </div>
 
-            <div class="subcard" style="margin-bottom:12px">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap">
+            <div class="subcard mb-12">
+              <div class="flex justify-between items-center flex-wrap gap-8 mb-8">
                 <div>
-                  <h4 style="margin:0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
+                  <h4 class="m-0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
                   <div class="card-sub" id="cwpp-summary-line">Inspecting Kubernetes/Docker workloads across unified Rust sensors...</div>
                 </div>
                 <button class="btn sm" onclick="loadCwppCloud()">Refresh Workloads</button>
@@ -1280,23 +1291,23 @@
             </div>
 
             <div class="subcard">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px">
-                <h4 style="margin:0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
+              <div class="flex justify-between items-center gap-8 mb-8">
+                <h4 class="m-0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
                 <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
               </div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
                 <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
               </div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
-                <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+                <label class="flex gap-6 items-center pt-8"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
               </div>
-              <div class="grid-2" style="gap:8px">
+              <div class="grid-2 gap-8">
                 <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
-                <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-top:18px"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+                <label class="flex gap-6 items-center pt-8"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
               </div>
-              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+              <div class="flex flex-wrap gap-8 items-center">
                 <button class="btn primary sm" onclick="saveCloudCfg()">Save Cloud Poller Config</button>
                 <span class="mono muted" style="font-size:11px">CloudTrail Push: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></span>
               </div>
@@ -1318,12 +1329,12 @@
           <div class="card">
             <div class="card-hdr">
               <div>
-                <h3>Per-Company Policy &amp; Governance Customizer</h3>
-                <div class="card-sub">Sesuaikan framework regulasi, SLA, residensi AI data, batas containment, dan kontrol kustom tiap perusahaan/tenant.</div>
+                <h3>Tenant Policy &amp; Governance</h3>
+                <div class="card-sub">Configure compliance frameworks, SLAs, AI data residency, containment limits, and custom controls per tenant.</div>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+              <div class="flex flex-wrap gap-8 items-center">
                 <select id="gov-ten-sel" onchange="loadTenantGovernance()"></select>
-                <select id="gov-preset-sel" style="width:auto">
+                <select id="gov-preset-sel" class="w-auto">
                   <option value="fsi_banking">Preset: Banking &amp; FSI (OJK + PCI-DSS)</option>
                   <option value="government_bssn">Preset: Government / BSSN + UU PDP</option>
                   <option value="healthcare">Preset: Healthcare (HIPAA + UU PDP)</option>
@@ -1334,34 +1345,34 @@
             </div>
             <div class="grid-2">
               <div>
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Agentic Phase Mode</label><select id="gp-phase"><option value="phase1_assist">phase1_assist</option><option value="phase2_pilot">phase2_pilot (HITL)</option><option value="phase3_production">phase3_production</option></select></div>
                   <div class="field"><label>AI Data Residency</label><select id="gp-res"><option value="cloud_allowed">Cloud + Local Allowed</option><option value="local_only">Local Private Only (Air-Gapped)</option></select></div>
                 </div>
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Critical SLA (Minutes)</label><input id="gp-slac" type="number" value="60" /></div>
                   <div class="field"><label>High SLA (Minutes)</label><input id="gp-slah" type="number" value="120" /></div>
                 </div>
-                <div class="grid-2" style="gap:8px">
+                <div class="grid-2 gap-8">
                   <div class="field"><label>Max Containment / Hour</label><input id="gp-maxc" type="number" value="3" /></div>
                   <div class="field"><label>Daily AI Budget ($ USD)</label><input id="gp-budg" type="number" step="0.5" value="5.0" /></div>
                 </div>
                 <div class="field"><label>Protected Assets (Company IPs/CIDRs)</label><input id="gp-prot" type="text" placeholder="10.100.31.111, 10.200.1.0/24" /></div>
                 <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:10px; font-size:12px">
-                  <label><input id="gp-dual" type="checkbox" style="width:auto;margin-right:5px" /> Dual Approval (Tier 2)</label>
-                  <label><input id="gp-auto1" type="checkbox" style="width:auto;margin-right:5px" /> Auto-Approve Tier 1 (Phase 3)</label>
-                  <label><input id="gp-stop" type="checkbox" style="width:auto;margin-right:5px" /> Tenant Safe-Stop</label>
+                  <label><input id="gp-dual" type="checkbox" class="w-auto" style="margin-right:5px" /> Dual Approval (Tier 2)</label>
+                  <label><input id="gp-auto1" type="checkbox" class="w-auto" style="margin-right:5px" /> Auto-Approve Tier 1 (Phase 3)</label>
+                  <label><input id="gp-stop" type="checkbox" class="w-auto" style="margin-right:5px" /> Tenant Safe-Stop</label>
                 </div>
                 <button class="btn primary" onclick="saveTenantGovernance()">Save Company Policy &amp; Governance</button>
               </div>
               <div>
-                <div class="field"><label>Enabled Compliance Frameworks for Company</label><div id="gov-fws-box" class="chips" style="margin-top:4px"></div></div>
+                <div class="field"><label>Enabled Compliance Frameworks for Company</label><div id="gov-fws-box" class="chips mt-4"></div></div>
                 <h4 style="margin:10px 0 6px; color:#fff">Company Custom Governance Controls</h4>
                 <div class="grid-2" style="gap:6px">
                   <input id="gc-fw" type="text" placeholder="Framework (e.g. OJK POJK 11/2022)" />
                   <input id="gc-id" type="text" placeholder="Control ID (e.g. BANK-CTRL-01)" />
                 </div>
-                <div class="grid-2" style="gap:6px; margin-top:6px">
+                <div class="grid-2 gap-6 mt-8">
                   <input id="gc-title" type="text" placeholder="Control requirement title..." />
                   <select id="gc-chk">
                     <option value="audit_valid">Auto-Check: Audit Hash Valid</option>
@@ -1373,8 +1384,8 @@
                     <option value="manual_pass">Manual Attestation: PASS</option>
                   </select>
                 </div>
-                <button class="btn sm" style="margin-top:6px" onclick="addCustomControl()">+ Add Custom Control</button>
-                <table style="margin-top:8px"><thead><tr><th>Control</th><th>Check</th><th>Del</th></tr></thead><tbody id="gov-cust-body"></tbody></table>
+                <button onclick="addCustomControl()" class="btn sm mt-8">+ Add Custom Control</button>
+                <table class="mt-8"><thead><tr><th>Control</th><th>Check</th><th>Del</th></tr></thead><tbody id="gov-cust-body"></tbody></table>
               </div>
             </div>
           </div>
@@ -1401,7 +1412,7 @@
             <div class="card">
               <div class="card-hdr"><h3>Multi-Tenant MSSP Workspace</h3></div>
               <table><thead><tr><th>Tenant ID</th><th>Name</th><th>CIDRs</th><th>SLA (m)</th><th>Del</th></tr></thead><tbody id="ten-body"></tbody></table>
-              <div class="grid-2" style="gap:8px; margin-top:10px">
+              <div class="grid-2 gap-8 mt-8">
                 <input id="ten-name" type="text" placeholder="Tenant Name (e.g. Bank Client A)" />
                 <input id="ten-cidrs" type="text" placeholder="CIDRs (e.g. 10.200.0.0/16)" />
               </div>
@@ -1416,7 +1427,7 @@
                 <button class="btn sm good" onclick="go('settings'); setTimeout(()=>{ const b=document.querySelector('#v-settings .subtab[data-tab=set-users-tab]'); if(b) b.click(); }, 80)">+ Create / Manage Login Users</button>
               </div>
               <table><thead><tr><th>Username</th><th>Role</th><th>Tenants</th></tr></thead><tbody id="rbac-body"></tbody></table>
-              <div class="grid-2" style="gap:8px; margin-top:10px">
+              <div class="grid-2 gap-8 mt-8">
                 <input id="rb-user" type="text" placeholder="Username" />
                 <select id="rb-role">
                   <option value="tier1_analyst">tier1_analyst</option>
@@ -1450,7 +1461,7 @@
           <div class="card">
             <div class="card-hdr">
               <h3>Policy Gate, Threat Hunting &amp; Adversarial Validation</h3>
-              <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <div class="flex flex-wrap gap-8">
                 <button class="btn primary" onclick="runHunt()">Run Threat Hunt (24h)</button>
                 <button class="btn good" onclick="runValidation()">Run Adversarial Validation</button>
                 <button class="btn" onclick="verifyAudit()">Verify Audit Hash Chain</button>
@@ -1491,7 +1502,7 @@
               <span class="chip" onclick="presetAI('https://openrouter.ai/api/v1', 'openai/gpt-4o-mini')">OpenRouter</span>
               <span class="chip" onclick="presetAI('http://127.0.0.1:11434/v1', 'llama3.1')">Ollama Local</span>
             </div>
-            <div class="field"><label><input type="checkbox" id="s-ai-en" style="width:auto; margin-right:6px" /> Enable AI Advisor</label></div>
+            <div class="field"><label><input type="checkbox" id="s-ai-en" class="w-auto" style="margin-right:6px" /> Enable AI Advisor</label></div>
             <div class="field"><label>Default AI Base URL</label><input id="s-ai-base" type="text" /></div>
             <div class="field"><label>Default API Key</label><input id="s-ai-key" type="password" /></div>
             <div class="grid-2">
@@ -1502,13 +1513,13 @@
               <div class="field"><label>Language</label><select id="s-ai-lang"><option value="id">Indonesian (ID)</option><option value="en">English (EN)</option></select></div>
               <div class="field"><label>Auto-Triage Min Level</label><input id="s-ai-min" type="number" min="1" max="15" /></div>
             </div>
-            <div class="field"><label><input type="checkbox" id="s-ai-auto" style="width:auto; margin-right:6px" /> Auto-Triage live alerts (with dedup cache)</label></div>
-            <div class="field"><label><input type="checkbox" id="s-loc-en" style="width:auto; margin-right:6px" /> Enable Local Private Fallback (Ollama)</label></div>
+            <div class="field"><label><input type="checkbox" id="s-ai-auto" class="w-auto" style="margin-right:6px" /> Auto-Triage live alerts (with dedup cache)</label></div>
+            <div class="field"><label><input type="checkbox" id="s-loc-en" class="w-auto" style="margin-right:6px" /> Enable Local Private Fallback (Ollama)</label></div>
             <div class="grid-2">
               <div class="field"><label>Local Base URL</label><input id="s-loc-base" type="text" /></div>
               <div class="field"><label>Local Model</label><input id="s-loc-model" type="text" /></div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <div class="flex flex-wrap gap-8">
               <button class="btn primary" onclick="saveSettings()">Save Settings</button>
               <button class="btn" onclick="testAI()">Test AI Connection</button>
             </div>
@@ -1529,7 +1540,7 @@
             </div>
             <div class="field"><label>Protected Assets (comma-separated IPs/CIDRs)</label><input id="s-pol-prot" type="text" /></div>
             <div class="field"><label>Response Containment Webhook URL</label><input id="s-pol-wh" type="password" /></div>
-            <div class="field"><label>MCP Server Bearer Token</label><div style="display:flex; gap:6px"><input id="s-mcp-tok" type="text" readonly /><button class="btn" onclick="rotateMcp()">Rotate</button></div></div>
+            <div class="field"><label>MCP Server Bearer Token</label><div class="flex gap-6"><input id="s-mcp-tok" type="text" readonly /><button class="btn" onclick="rotateMcp()">Rotate</button></div></div>
             <hr style="border-color:var(--border); margin:12px 0" />
             <div class="grid-2">
               <div class="field"><label>VirusTotal API Key</label><input id="s-ti-vt" type="password" /></div>
@@ -1539,9 +1550,9 @@
               <div class="field"><label>Telegram Bot Token</label><input id="s-n-tg" type="password" /></div>
               <div class="field"><label>Telegram Chat ID</label><input id="s-n-chat" type="text" /></div>
             </div>
-            <div class="field"><label><input type="checkbox" id="s-n-en" style="width:auto; margin-right:6px" /> Enable Notifications</label></div>
+            <div class="field"><label><input type="checkbox" id="s-n-en" class="w-auto" style="margin-right:6px" /> Enable Notifications</label></div>
             <div class="field"><label>Slack / Teams Webhook URL</label><input id="s-n-slack" type="password" /></div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <div class="flex flex-wrap gap-8">
               <button class="btn primary" onclick="saveSettings()">Save Settings</button>
               <button class="btn" onclick="testNotify()">Test Notification</button>
             </div>
@@ -1553,8 +1564,8 @@
           <div class="card">
             <div class="card-hdr"><h3>Automation &amp; Interactive Telegram HITL</h3></div>
             <div class="grid-2">
-              <div class="field"><label><input type="checkbox" id="s-aut-ret" style="width:auto;margin-right:6px" /> Enable Scheduled Auto-Retrospection</label></div>
-              <div class="field"><label><input type="checkbox" id="s-aut-tghitl" style="width:auto;margin-right:6px" /> Send Telegram Inline Approve/Reject Cards</label></div>
+              <div class="field"><label><input type="checkbox" id="s-aut-ret" class="w-auto" style="margin-right:6px" /> Enable Scheduled Auto-Retrospection</label></div>
+              <div class="field"><label><input type="checkbox" id="s-aut-tghitl" class="w-auto" style="margin-right:6px" /> Send Telegram Inline Approve/Reject Cards</label></div>
             </div>
             <div class="grid-2">
               <div class="field"><label>Retrospection Interval (Minutes)</label><input id="s-aut-retm" type="number" /></div>
@@ -1565,8 +1576,8 @@
           <div class="card">
             <div class="card-hdr">
               <div>
-                <h3>Live Containment Connectors (Firewall / EDR / SOAR)</h3>
-                <div class="card-sub">Dipanggil otomatis setelah Human Analyst menyetujui aksi di HITL Queue (menghormati mode global `dry_run / live`).</div>
+                <h3>Live Containment Connectors</h3>
+                <div class="card-sub">Invoked automatically after a human analyst approves an action in the HITL Queue (respects global dry_run/live mode).</div>
               </div>
             </div>
             <div class="tbl-wrap">
@@ -1583,14 +1594,14 @@
             <div class="card">
               <div class="card-hdr">
                 <div>
-                  <h3>Create Login User (RastroSOC + RBAC)</h3>
-                  <div class="card-sub">Buat akun login baru sekaligus atur Role RBAC &amp; cakupan Tenant dalam satu langkah.</div>
+                  <h3>Create User (RBAC)</h3>
+                  <div class="card-sub">Create login accounts with RBAC roles and tenant scopes in a single step.</div>
                 </div>
               </div>
-              <div class="field"><label>Username</label><input id="usr-new-name" type="text" placeholder="e.g. analyst01 (3-32 karakter)" /></div>
+              <div class="field"><label>Username</label><input id="usr-new-name" type="text" placeholder="e.g. analyst01 (3-32 chars)" /></div>
               <div class="grid-2">
                 <div class="field"><label>Password</label><input id="usr-new-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
-                <div class="field"><label>Confirm Password</label><input id="usr-new-pass2" type="password" placeholder="Ulangi password" /></div>
+                <div class="field"><label>Confirm Password</label><input id="usr-new-pass2" type="password" placeholder="Repeat password" /></div>
               </div>
               <div class="grid-2">
                 <div class="field">
@@ -1601,11 +1612,11 @@
                     <option value="executive_readonly">executive_readonly (Executive Read-Only)</option>
                   </select>
                 </div>
-                <div class="field"><label>Tenants (comma or *)</label><input id="usr-new-ten" type="text" value="rastro-hq" placeholder="rastro-hq atau *" /></div>
+                <div class="field"><label>Tenants (comma or *)</label><input id="usr-new-ten" type="text" value="rastro-hq" placeholder="rastro-hq or *" /></div>
               </div>
               <div class="field"><label>Department / Notes</label><input id="usr-new-dept" type="text" value="SOC" placeholder="e.g. SOC Tier-1 / Incident Response" /></div>
-              <div style="font-size:11px; color:var(--muted); margin-bottom:10px">Hindari pola umum seperti <code>P@ssw0rd</code> atau <code>1234</code> — gunakan kombinasi acak min. 10 karakter.</div>
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+              <div style="font-size:11px; color:var(--muted); margin-bottom:10px">Avoid common patterns like P@ssw0rd or 1234 — use a random 10+ char passphrase.</div>
+              <div class="flex flex-wrap gap-8 items-center">
                 <button class="btn good" id="btn-create-usr" onclick="createRastroUser()">Create Login User</button>
                 <button class="btn" type="button" onclick="genStrongUserPass()">Generate Strong Password</button>
               </div>
@@ -1615,8 +1626,8 @@
             <div class="card">
               <div class="card-hdr">
                 <div>
-                  <h3>Active Login Accounts &amp; Access Control</h3>
-                  <div class="card-sub">Kelola role RBAC, tenant scope, reset password, atau hapus user non-sistem.</div>
+                  <h3>User Accounts &amp; Access</h3>
+                  <div class="card-sub">Manage RBAC roles, tenant scopes, password resets, or remove non-system accounts.</div>
                 </div>
                 <button class="btn sm primary" onclick="loadUsers()">Refresh Users</button>
               </div>
@@ -1627,8 +1638,8 @@
                 </table>
               </div>
               <div id="usr-edit-box" style="display:none; margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.6)">
-                <div class="card-hdr" style="margin-bottom:8px">
-                  <h4 style="margin:0; color:#fff">Edit / Reset Password: <span id="usr-ed-label" class="mono" style="color:var(--rastro-sky)"></span></h4>
+                <div class="card-hdr mb-8">
+                  <h4 style="margin:0; color:#fff">Edit / Reset Password: <span id="usr-ed-label" class="mono txt-accent"></span></h4>
                   <button class="btn sm" onclick="cancelEditUser()">Cancel</button>
                 </div>
                 <input id="usr-ed-name" type="hidden" />
@@ -1645,35 +1656,35 @@
                 </div>
                 <div class="grid-2">
                   <div class="field"><label>Department</label><input id="usr-ed-dept" type="text" /></div>
-                  <div class="field"><label>New Password (opsional, kosongkan jika tidak diubah)</label><input id="usr-ed-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                  <div class="field"><label>New Password (optional, leave blank to keep current)</label><input id="usr-ed-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
                 </div>
-                <div class="field"><label><input id="usr-ed-reset2fa" type="checkbox" style="width:auto;margin-right:6px" /> Reset / Nonaktifkan TOTP 2FA user ini</label></div>
-                <div style="display:flex; gap:8px; align-items:center">
+                <div class="field"><label><input id="usr-ed-reset2fa" type="checkbox" class="w-auto" style="margin-right:6px" /> Reset / Disable TOTP 2FA for this user</label></div>
+                <div class="flex gap-8 items-center">
                   <button class="btn primary" onclick="saveEditUser()">Save Changes</button>
-                  <span id="usr-ed-msg" class="mono" style="font-size:11.5px; color:var(--muted)"></span>
+                  <span id="usr-ed-msg" class="mono txt-sm muted"></span>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="grid-2" style="margin-top:14px">
+          <div class="grid-2 mt-12">
             <div class="card">
               <div class="card-hdr">
                 <div>
                   <h3>My Account Security &amp; TOTP 2FA</h3>
-                  <div class="card-sub">Aktifkan autentikasi 2-faktor (Google Authenticator / Bitwarden / Authy) untuk akun Anda.</div>
+                  <div class="card-sub">Enable 2-factor authentication (Google Authenticator / Bitwarden / Authy) for your account.</div>
                 </div>
                 <span class="pill" id="my-2fa-badge">2FA: ...</span>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px">
+              <div class="flex flex-wrap gap-8 mb-10">
                 <button class="btn good" id="btn-2fa-setup" onclick="setupMy2fa()">Setup 2FA (Authenticator)</button>
                 <button class="btn danger" id="btn-2fa-disable" onclick="disableMy2fa()" style="display:none">Disable 2FA</button>
               </div>
               <div id="my-2fa-box" style="display:none; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.55)">
                 <div id="my-2fa-qr" style="background:#fff; display:inline-block; padding:8px; border-radius:6px; margin-bottom:8px"></div>
-                <div class="mono" style="font-size:11.5px; margin-bottom:8px">Secret Key: <b id="my-2fa-secret" style="color:var(--rastro-sky)"></b></div>
-                <div style="display:flex; gap:8px; align-items:center">
-                  <input id="my-2fa-code" type="text" maxlength="6" placeholder="Kode 6-digit dari app" style="width:180px" />
+                <div class="mono" style="font-size:11.5px; margin-bottom:8px">Secret Key: <b id="my-2fa-secret" class="txt-accent"></b></div>
+                <div class="flex gap-8 items-center">
+                  <input id="my-2fa-code" type="text" maxlength="6" placeholder="6-digit code" style="width:180px" />
                   <button class="btn primary" onclick="enableMy2fa()">Verify &amp; Enable 2FA</button>
                 </div>
               </div>
@@ -1684,7 +1695,7 @@
               <div class="card-hdr">
                 <div>
                   <h3>Change My Password</h3>
-                  <div class="card-sub">Ganti password akun yang sedang login (termasuk akun built-in <code>admin</code>).</div>
+                  <div class="card-sub">Change password for the currently signed-in account (including built-in admin).</div>
                 </div>
               </div>
               <div class="field"><label>Current Password</label><input id="my-pw-cur" type="password" /></div>
@@ -1702,18 +1713,18 @@
       <!-- ==================== DOCS PORTAL ==================== -->
       <section id="v-docs" class="view">
         <div class="card" style="padding:12px 16px; margin-bottom:12px;">
-          <div class="card-hdr" style="margin-bottom:0">
+          <div class="card-hdr mb-0">
             <div>
-              <h3>RastroSOC Docs-as-Code Portal (MkDocs Material)</h3>
-              <div class="card-sub">Panduan pengguna, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOA, Custom Agents &amp; 19 MCP Tools.</div>
+              <h3>Docs Portal (MkDocs Material)</h3>
+              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 26 MCP Tools.</div>
             </div>
-            <div style="display:flex; gap:8px">
+            <div class="flex gap-8">
               <button class="btn" onclick="document.getElementById('docs-frame').src='/rastro-docs/'">Reload Docs</button>
               <a class="btn primary" href="/rastro-docs/" target="_blank">Open Fullscreen Tab</a>
             </div>
           </div>
         </div>
-        <iframe id="docs-frame" src="/rastro-docs/" style="width:100%; height:calc(100vh - 165px); border:1px solid var(--border); border-radius:8px; background:#090C12;"></iframe>
+        <iframe id="docs-frame" src="/rastro-docs/" class="docs-frame"></iframe>
       </section>
     </main>
   </div>
@@ -1798,11 +1809,11 @@
           <div class="kv-box"><div class="k">Sensor / Source IP</div><div class="v mono">${esc(srcIp)}</div></div>
           <div class="kv-box"><div class="k">Network Flow</div><div class="v mono">${esc(d.src_ip || '-')} -&gt; ${esc(d.dst_ip || '-')}</div></div>
           <div class="kv-box"><div class="k">Rule ID / Level</div><div class="v mono">${esc(d.rule_id || '-')} (L${esc(d.rule_level ?? '-')})</div></div>
-          <div class="kv-box" style="grid-column:span 2"><div class="k">Executable Image Path</div><div class="v mono">${esc(d.exe || d.kernel_exe || '-')}</div></div>
-          <div class="kv-box" style="grid-column:span 2"><div class="k">Working Directory (CWD)</div><div class="v mono">${esc(d.cwd || d.kernel_cwd || '-')}</div></div>
+          <div class="kv-box span-2"><div class="k">Executable Image Path</div><div class="v mono">${esc(d.exe || d.kernel_exe || '-')}</div></div>
+          <div class="kv-box span-2"><div class="k">Working Directory (CWD)</div><div class="v mono">${esc(d.cwd || d.kernel_cwd || '-')}</div></div>
         </div>
         ${cmd ? `
-          <div style="margin-bottom:12px;">
+          <div class="mb-12">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
               <span style="font-size:11px; text-transform:uppercase; color:var(--muted); font-weight:700">Executed Command Line</span>
               <button class="btn sm" onclick="copyTextValue(${JSON.stringify(cmd)})">Copy Command</button>
@@ -1810,9 +1821,9 @@
             <div class="detail-box mono" style="margin-top:0; color:#E0F2FE; border-color:var(--border-strong)">${esc(cmd)}</div>
           </div>` : ''}
         ${mitre.length ? `
-          <div style="margin-bottom:12px;">
+          <div class="mb-12">
             <div style="font-size:11px; text-transform:uppercase; color:var(--muted); font-weight:700; margin-bottom:5px;">MITRE ATT&amp;CK Techniques</div>
-            <div class="chips" style="margin-top:0">${mitre.map(m => `<span class="chip" onclick="closeFalconDrawer();jumpSearch('mitre:${esc(m)}')">${esc(m)}</span>`).join('')}</div>
+            <div class="chips mt-0">${mitre.map(m => `<span class="chip" onclick="closeFalconDrawer();jumpSearch('mitre:${esc(m)}')">${esc(m)}</span>`).join('')}</div>
           </div>` : ''}
         ${d.raw_preview || d.det_description || d.full_log ? `
           <div style="margin-bottom:14px;">
@@ -1928,23 +1939,23 @@
       });
 
       const accentColor = n => {
-        if (n.kind === 'ioa' || n.severity === 'critical') return '#F59E0B';
-        if (n.kind === 'sensor') return '#0F766E';
+        if (n.kind === 'ioa' || n.severity === 'critical') return '#EF4444';
+        if (n.kind === 'sensor') return '#0D9488';
         if (n.kind === 'mitre') return '#8B5CF6';
-        if (n.kind === 'kernel') return '#2DD4BF';
+        if (n.kind === 'kernel') return '#14B8A6';
         if (n.kind === 'ndr' || n.severity === 'high') return '#F59E0B';
         if (n.kind === 'network') return '#10B981';
-        return '#2DD4BF';
+        return '#38BDF8';
       };
 
       let svgParts = [
         `<svg width="${Math.round(W * zoomScale)}" height="${Math.round(H * zoomScale)}" viewBox="0 0 ${W} ${H}" style="display:block">`,
         `<defs>
           <marker id="arr-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34343B"/>
           </marker>
           <marker id="arr-crit-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B"/>
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#EF4444"/>
           </marker>
         </defs>`
       ];
@@ -1952,7 +1963,7 @@
       const colTitles = ['SENSOR HOST', 'PARENT / SOURCE', 'PROCESS / KERNEL / NDR', 'IOA / TARGET', 'MITRE ATT&CK'];
       colTitles.forEach((t, i) => {
         if (cols[i].length) {
-          svgParts.push(`<text x="${padX + i * colW}" y="16" fill="#637391" font-size="9.5" font-weight="700" letter-spacing="0.8">${t}</text>`);
+          svgParts.push(`<text x="${padX + i * colW}" y="16" fill="#71717A" font-size="9.5" font-weight="700" letter-spacing="0.8">${t}</text>`);
         }
       });
 
@@ -1963,11 +1974,11 @@
         const x2 = b.x - 2, y2 = b.cy;
         const mx = (x1 + x2) / 2;
         const isCrit = e.severity === 'critical';
-        const stroke = isCrit ? '#F59E0B' : (e.severity === 'high' ? '#F59E0B' : '#3B4C6B');
+        const stroke = isCrit ? '#EF4444' : (e.severity === 'high' ? '#F59E0B' : '#34343B');
         const marker = isCrit ? `url(#arr-crit-${containerId})` : `url(#arr-${containerId})`;
-        svgParts.push(`<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 2 : 1.5}" stroke-opacity="0.85" marker-end="${marker}"/>`);
+        svgParts.push(`<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 1.8 : 1.3}" stroke-opacity="0.9" marker-end="${marker}"/>`);
         if (e.label) {
-          svgParts.push(`<text x="${mx}" y="${((y1 + y2) / 2) - 4}" text-anchor="middle" fill="#7B8AA8" font-size="9.5" font-family="ui-monospace,monospace">${esc(e.label)}</text>`);
+          svgParts.push(`<text x="${mx}" y="${((y1 + y2) / 2) - 4}" text-anchor="middle" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace">${esc(e.label)}</text>`);
         }
       });
 
@@ -1977,16 +1988,13 @@
         const col = accentColor(n);
         const key = registerDrawerItem(n);
         const isCrit = n.severity === 'critical' || n.kind === 'ioa';
-        const strokeCol = isCrit ? '#F59E0B' : '#2C374E';
+        const strokeCol = isCrit ? '#EF4444' : '#242429';
         svgParts.push(`<g class="f-node" data-nid="${esc(n.id)}" onclick="selectFalconNode(this,'${key}')">`);
-        if (isCrit) {
-          svgParts.push(`<rect x="${p.x - 3}" y="${p.y - 3}" width="${nodeW + 6}" height="${nodeH + 6}" rx="10" fill="none" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="1.5"/>`);
-        }
-        svgParts.push(`<rect class="f-box" x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="7" fill="#141A26" stroke="${strokeCol}" stroke-width="1.3"/>`);
-        svgParts.push(`<rect x="${p.x}" y="${p.y}" width="4" height="${nodeH}" rx="2" fill="${col}"/>`);
-        svgParts.push(`<text x="${p.x + 12}" y="${p.y + 18}" fill="#99F6E4" font-size="9.5" font-weight="700" font-family="ui-monospace,monospace">${esc((n.badge || n.kind).toUpperCase())}${n.count > 1 ? ` · ×${n.count}` : ''}</text>`);
-        svgParts.push(`<text x="${p.x + 12}" y="${p.y + 36}" fill="#EEF2F8" font-size="12" font-weight="700">${esc(n.label.slice(0, 26))}</text>`);
-        svgParts.push(`<text x="${p.x + 12}" y="${p.y + 52}" fill="#7B8AA8" font-size="10" font-family="ui-monospace,monospace">${esc((n.sublabel || '').slice(0, 31))}</text>`);
+        svgParts.push(`<rect class="f-box" x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="4" fill="#18181B" stroke="${strokeCol}" stroke-width="1"/>`);
+        svgParts.push(`<rect x="${p.x}" y="${p.y}" width="3" height="${nodeH}" rx="1" fill="${col}"/>`);
+        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 18}" fill="#A1A1AA" font-size="9.5" font-weight="600" font-family="JetBrains Mono,monospace">${esc((n.badge || n.kind).toUpperCase())}${n.count > 1 ? ` · ×${n.count}` : ''}</text>`);
+        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 36}" fill="#E4E4E7" font-size="12" font-weight="600">${esc(n.label.slice(0, 26))}</text>`);
+        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 52}" fill="#71717A" font-size="10" font-family="JetBrains Mono,monospace">${esc((n.sublabel || '').slice(0, 31))}</text>`);
         svgParts.push(`</g>`);
       });
 
@@ -2014,7 +2022,7 @@
         svg.innerHTML = '<text x="460" y="80" text-anchor="middle" fill="#7B8AA8" font-size="12">No timeline buckets for current query</text>';
         return;
       }
-      const W = 920, H = 155, pad = { t: 12, r: 14, b: 26, l: 38 };
+      const W = 920, H = 96, pad = { t: 8, r: 12, b: 20, l: 34 };
       const plotW = W - pad.l - pad.r;
       const plotH = H - pad.t - pad.b;
       const maxVal = Math.max(4, ..._lastTimeline.map(b => Number(b.total ?? ((b.critical||0)+(b.high||0)+(b.medium||0)+(b.low||0)))));
@@ -2023,13 +2031,11 @@
       const bw = Math.max(4, Math.min(34, step - 4));
       let parts = [];
 
-      [0, 0.25, 0.5, 0.75, 1].forEach(f => {
+      [0, 0.5, 1].forEach(f => {
         const y = pad.t + plotH * (1 - f);
         const val = Math.round(maxVal * f);
-        parts.push(`<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#1E2738" stroke-dasharray="3,3" stroke-width="1"/>`);
-        if (f === 0 || f === 0.5 || f === 1) {
-          parts.push(`<text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" fill="#7B8AA8" font-size="10">${val}</text>`);
-        }
+        parts.push(`<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#242429" stroke-dasharray="3,3" stroke-width="1"/>`);
+        parts.push(`<text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" fill="#71717A" font-size="9.5" font-family="JetBrains Mono,monospace">${val}</text>`);
       });
 
       const labelEvery = Math.max(1, Math.ceil(n / 8));
@@ -2038,9 +2044,9 @@
         const crit = Number(b.critical || 0), high = Number(b.high || 0), med = Number(b.medium || 0), low = Number(b.low || 0);
         const tot = Number(b.total ?? (crit + high + med + low));
         let curY = pad.t + plotH;
-        const segs = [{ v: low, c: '#64748B' }, { v: med, c: '#2DD4BF' }, { v: high, c: '#F59E0B' }, { v: crit, c: '#EF4444' }];
+        const segs = [{ v: low, c: '#52525B' }, { v: med, c: '#38BDF8' }, { v: high, c: '#F59E0B' }, { v: crit, c: '#EF4444' }];
         if (tot === 0) {
-          parts.push(`<rect x="${x.toFixed(1)}" y="${(curY - 2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" rx="1" fill="#1E2738"/>`);
+          parts.push(`<rect x="${x.toFixed(1)}" y="${(curY - 2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" rx="1" fill="#242429"/>`);
         } else {
           segs.forEach(sg => {
             if (sg.v > 0) {
@@ -2052,7 +2058,7 @@
         }
         if (i % labelEvery === 0 || i === n - 1) {
           const lx = pad.l + i * step + step / 2;
-          parts.push(`<text x="${lx.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#7B8AA8" font-size="10">${esc(b.label || '')}</text>`);
+          parts.push(`<text x="${lx.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#71717A" font-size="9.5" font-family="JetBrains Mono,monospace">${esc(b.label || '')}</text>`);
         }
         parts.push(`<rect x="${(pad.l + i * step).toFixed(1)}" y="${pad.t}" width="${step.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair" onmouseenter="showTlTip(evt,${i})" onmouseleave="hideTlTip()"/>`);
       });
@@ -2063,13 +2069,43 @@
       const b = _lastTimeline[idx];
       const tip = document.getElementById('s-tl-tip'), wrap = document.querySelector('.tl-wrap');
       if (!b || !tip || !wrap) return;
-      tip.innerHTML = `<b>${esc(b.bucket_wib || b.label)}</b><br/>Total: <b>${b.total}</b> · <span style="color:#FCA5A5">Crit:${b.critical||0}</span> <span style="color:#FCD34D">High:${b.high||0}</span> <span style="color:#7DD3FC">Med:${b.medium||0}</span> <span style="color:#CBD5E1">Low:${b.low||0}</span>`;
+      tip.innerHTML = `<b>${esc(b.bucket_wib || b.label)}</b><br/>Total: <b>${b.total}</b> · <span class="txt-crit">Crit:${b.critical||0}</span> <span class="txt-warn">High:${b.high||0}</span> <span style="color:#7DD3FC">Med:${b.medium||0}</span> <span style="color:#CBD5E1">Low:${b.low||0}</span>`;
       tip.style.display = 'block';
       const rect = wrap.getBoundingClientRect();
       tip.style.left = Math.min(rect.width - 260, Math.max(8, evt.clientX - rect.left + 10)) + 'px';
       tip.style.top = '8px';
     }
     function hideTlTip() { const tip = document.getElementById('s-tl-tip'); if (tip) tip.style.display = 'none'; }
+
+    function toggleSidebar() {
+      const sb = document.getElementById('main-sidebar');
+      const btn = document.getElementById('rail-toggle');
+      if (!sb) return;
+      sb.classList.toggle('collapsed');
+      const isCol = sb.classList.contains('collapsed');
+      if (btn) btn.textContent = isCol ? '›' : '‹';
+      try { localStorage.setItem('rastro_rail_collapsed', isCol ? '1' : '0'); } catch (e) {}
+    }
+    try {
+      if (localStorage.getItem('rastro_rail_collapsed') === '1') {
+        document.getElementById('main-sidebar')?.classList.add('collapsed');
+        const b = document.getElementById('rail-toggle'); if (b) b.textContent = '›';
+      }
+    } catch (e) {}
+
+    function goShortcut(kind, el) {
+      if (kind === 'cwpp') {
+        go('automation', el);
+        switchTab('auto', 'auto-cloud-tab', null);
+        document.getElementById('view-title').textContent = 'Exposure, CWPP & PQC — Cloud & Kubernetes CWPP';
+        loadCwppCloud();
+      } else if (kind === 'pqc') {
+        go('exposure', el);
+        switchTab('exp', 'exp-pqc-tab', null);
+        document.getElementById('view-title').textContent = 'Exposure, CWPP & PQC — PQC Audit (CBOM)';
+        loadPqcAudit();
+      }
+    }
 
     function go(view, el) {
       document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -2081,22 +2117,22 @@
       }
       document.getElementById('v-' + view).classList.add('active');
       const titles = {
-        overview: 'Command Center — Overview',
-        search: 'Command Center — ClickHouse Fast Search',
-        correlations: 'Command Center — Falcon Threat Graph & Correlations',
-        edr: 'Detection & Endpoints — EDR Fleet & Kernel Telemetry',
-        exposure: 'Detection & Endpoints — Unified Exposure & Vulnerability Management',
-        ndr: 'Detection & Endpoints — ExtraHop NDR Detections',
-        mitre: 'Detection & Endpoints — MITRE ATT&CK Coverage',
-        iocs: 'Detection & Endpoints — Threat Intel Watchlist & Sweep',
-        cases: 'Operations & AI — Incident Cases, SLA & HTML Reports',
-        approvals: 'Operations & AI — Human-in-the-Loop Approvals',
-        advisor: 'Operations & AI — AI Advisor, Agents & SKILL.md Studio',
-        seams: 'Operations & AI — Agentic Seam Registry (Pull Model)',
-        automation: 'Platform — Automation & Sensor Watchdog',
-        governance: 'Platform — Governance, Compliance & MSSP',
+        overview: 'Command & Agentic SOC — Overview',
+        search: 'SIEM & Threat Intel — Log Explorer',
+        correlations: 'SIEM & Threat Intel — Attack Graph & Rules',
+        edr: 'EDR & Active Response — Fleet & RTR',
+        exposure: 'Exposure, CWPP & PQC — Vulnerability Management',
+        ndr: 'SIEM & Threat Intel — NDR Detections',
+        mitre: 'SIEM & Threat Intel — MITRE ATT&CK',
+        iocs: 'SIEM & Threat Intel — IOC Sweep & TI',
+        cases: 'Command & Agentic SOC — Incident Cases',
+        approvals: 'Command & Agentic SOC — HITL Approvals',
+        advisor: 'Command & Agentic SOC — Agentic SOC',
+        seams: 'Platform — Seam Registry (Pull)',
+        automation: 'Platform — SOAR, Drift & CWPP',
+        governance: 'Platform — Governance & FinOps',
         settings: 'Platform — Settings & Connectors',
-        docs: 'Platform — Docs-as-Code Portal'
+        docs: 'Platform — Docs Portal'
       };
       document.getElementById('view-title').textContent = titles[view] || 'RastroSOC';
       if (view === 'overview') loadOverview();
@@ -2141,7 +2177,10 @@
       const ai = document.getElementById('st-ai');
       ai.textContent = d.ai_enabled ? `AI: ${d.ai_model}` : 'AI: Pilot/Local';
       ai.className = 't-metric ' + (d.ai_enabled ? 'ok' : 'warn');
-      document.getElementById('nav-apr-cnt').textContent = d.pending_approvals || 0;
+      const aprEl = document.getElementById('nav-apr-cnt');
+      const aprN = d.pending_approvals || 0;
+      aprEl.textContent = aprN;
+      aprEl.className = aprN > 0 ? 'pill crit' : 'pill';
       if (document.getElementById('nav-case-cnt')) document.getElementById('nav-case-cnt').textContent = d.open_cases || 0;
       if (d.rbac && document.getElementById('st-role')) document.getElementById('st-role').textContent = d.rbac.role;
       if (d.tenants && document.getElementById('active-tenant')) {
@@ -2160,7 +2199,10 @@
       ss.className = currentSafeStop ? 'btn sm danger' : 'btn sm';
       fetch('/rastro-api/exposure/summary').then(r=>r.ok?r.json():null).then(es => {
         if (es && document.getElementById('nav-exp-cnt')) {
-          document.getElementById('nav-exp-cnt').textContent = (es.critical_open || 0) + (es.high_open || 0);
+          const cnt = (es.critical_open || 0) + (es.high_open || 0);
+          const el = document.getElementById('nav-exp-cnt');
+          el.textContent = cnt;
+          el.className = (es.critical_open || 0) > 0 ? 'pill crit' : 'pill';
         }
       }).catch(()=>{});
     }
@@ -2210,7 +2252,7 @@
             </span>
           </div>
         </div>
-      `).join('') || '<div style="color:var(--muted)">No enrolled sensors</div>';
+      `).join('') || '<div class="muted">No enrolled sensors</div>';
 
       document.getElementById('ov-sources').innerHTML = '<span style="font-size:11px;color:var(--muted)">Stream IPs (click to inspect):</span> ' + (s.top_source_ips||[]).map(x =>
         `<span class="chip" onclick="openSensorFromAnywhere('${esc(x.source_ip)}')"><b>${esc(x.source_ip)}</b> (${esc(x.source)}) · ${x.cnt}</span>`
@@ -2223,11 +2265,11 @@
 
       document.getElementById('ov-rba-body').innerHTML = (rba.entities||[]).slice(0,5).map(e => `
         <tr class="clickable" onclick="document.getElementById('graph-ip').value='${esc(e.entity_ip)}';go('correlations',document.querySelector('[data-view=correlations]'))">
-          <td class="mono" style="color:var(--rastro-sky)"><b>${esc(e.entity_ip)}</b></td>
+          <td class="mono txt-accent"><b>${esc(e.entity_ip)}</b></td>
           <td><span class="lvl ${e.risk_tier==='CRITICAL'?'crit':(e.risk_tier==='HIGH'?'high':'med')}">${e.rba_score}</span></td>
           <td>${e.alert_count}</td>
           <td class="mono">${esc(e.last_seen_wib)}</td>
-        </tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">No scored entities</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="4" class="muted">No scored entities</td></tr>';
 
       document.getElementById('ov-ndr-body').innerHTML = (ndr.hits||[]).map(x => {
         const k = registerDrawerItem(x);
@@ -2238,9 +2280,9 @@
           <td class="mono">${esc(x.src_ip||x.src_mac||'-')} -&gt; ${esc(x.dst_ip||x.dst_mac||'-')}</td>
           <td><span class="lvl ${x.det_risk_score>=80?'crit':'high'}">${x.det_risk_score||'-'}</span></td>
         </tr>`;
-      }).join('') || '<tr><td colspan="5" style="color:var(--muted)">No NDR detections yet</td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">No NDR detections yet</td></tr>';
 
-      document.getElementById('ov-adv-body').innerHTML = (a.advisories||[]).map(x => `<tr><td class="mono">${esc(x.ts_wib ? x.ts_wib.slice(11) : fmtWIB(x.ts, true))}</td><td>${esc(x.title)}</td><td><span class="pill ok">${esc(x.verdict)} (${x.confidence}%)</span></td><td class="mono">${esc(x.model_used)}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">No advisories yet</td></tr>';
+      document.getElementById('ov-adv-body').innerHTML = (a.advisories||[]).map(x => `<tr><td class="mono">${esc(x.ts_wib ? x.ts_wib.slice(11) : fmtWIB(x.ts, true))}</td><td>${esc(x.title)}</td><td><span class="pill ok">${esc(x.verdict)} (${x.confidence}%)</span></td><td class="mono">${esc(x.model_used)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No advisories yet</td></tr>';
     }
 
     function jumpSearch(q) {
@@ -2266,7 +2308,7 @@
           <td class="mono">${esc(h.ts_wib || fmtWIB(h.ts))}</td>
           <td><span class="lvl ${lvlClass(h.rule_level)}">${h.rule_level}</span></td>
           <td><b>${esc(h.source_ip || '-')}</b><br/><span class="pill">${esc(h.source)}</span> <span class="mono">${esc(h.rule_id)}</span></td>
-          <td><b>${esc(h.det_title||h.rule_description)}</b>${h.det_category?`<br/><span class="mono" style="color:var(--muted)">${esc(h.det_category)}</span>`:''}${h.ai_advisory?`<br/><span class="pill ok">${esc(h.ai_advisory.verdict)} (${h.ai_advisory.confidence}%)</span>`:''}</td>
+          <td><b>${esc(h.det_title||h.rule_description)}</b>${h.det_category?`<br/><span class="mono muted">${esc(h.det_category)}</span>`:''}${h.ai_advisory?`<br/><span class="pill ok">${esc(h.ai_advisory.verdict)} (${h.ai_advisory.confidence}%)</span>`:''}</td>
           <td class="mono">${esc(h.src_ip||h.src_mac||'-')}<br/>-&gt; ${esc(h.dst_ip||h.dst_mac||'-')}</td>
           <td class="mono">${h.det_risk_score?'Risk '+h.det_risk_score:'-'}${h.mitre_ids&&h.mitre_ids.length?'<br/>'+esc(h.mitre_ids.join(',')):''}</td>
           <td onclick="event.stopPropagation()">
@@ -2300,7 +2342,7 @@
           <td class="mono">${esc(h.ts_wib || fmtWIB(h.ts))}</td>
           <td><span class="lvl ${lvlClass(h.rule_level)}">${h.rule_level}</span></td>
           <td class="mono"><b>${esc(h.source_ip||'-')}</b></td>
-          <td><b>${esc(h.det_title||h.rule_description)}</b><br/><span class="mono" style="color:var(--muted)">${esc(h.det_category)}</span><div id="nd-${i}" class="detail-box" style="display:none">${esc(h.det_description)}</div></td>
+          <td><b>${esc(h.det_title||h.rule_description)}</b><br/><span class="mono muted">${esc(h.det_category)}</span><div id="nd-${i}" class="detail-box" style="display:none">${esc(h.det_description)}</div></td>
           <td class="mono">${h.det_risk_score||'-'}</td>
           <td class="mono">${esc(h.src_ip||h.src_mac||'-')}</td>
           <td class="mono">${esc(h.dst_ip||h.dst_mac||'-')}</td>
@@ -2317,8 +2359,8 @@
       document.getElementById('nav-mitre').textContent = `${s.active_tactics||0}/14`;
       document.getElementById('mitre-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Active Tactics</div><div class="val">${s.active_tactics} / ${s.total_tactics}</div></div>
-        <div class="kpi sky"><div class="lbl">Active Techniques</div><div class="val" style="color:var(--rastro-sky)">${s.active_techniques}</div></div>
-        <div class="kpi ok"><div class="lbl">Mapped Alerts</div><div class="val" style="color:#6EE7B7">${s.total_mapped_events}</div></div>
+        <div class="kpi sky"><div class="lbl">Active Techniques</div><div class="val txt-accent">${s.active_techniques}</div></div>
+        <div class="kpi ok"><div class="lbl">Mapped Alerts</div><div class="val txt-ok">${s.total_mapped_events}</div></div>
         <div class="kpi"><div class="lbl">Sensor IPs Covered</div><div class="val mono" style="font-size:13px; margin-top:7px">${(s.sensor_ips||[]).map(esc).join(', ') || '-'}</div></div>`;
 
       document.getElementById('mitre-matrix').innerHTML = (d.tactics||[]).map(t => `
@@ -2355,9 +2397,9 @@
       const critStories = incidents.filter(x => x.severity === 'critical').length;
       document.getElementById('corr-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Correlated Incident Stories</div><div class="val">${incidents.length}</div></div>
-        <div class="kpi crit"><div class="lbl">Critical Stories</div><div class="val" style="color:#FCA5A5">${critStories}</div></div>
-        <div class="kpi warn"><div class="lbl">Real-Time Triggers</div><div class="val" style="color:#FCD34D">${rt.length}</div></div>
-        <div class="kpi sky"><div class="lbl">Active Rules (RT + Retro)</div><div class="val" style="color:var(--rastro-sky)">${(rulesData.realtime_rules||[]).length} + ${enabledRules}</div></div>`;
+        <div class="kpi crit"><div class="lbl">Critical Stories</div><div class="val txt-crit">${critStories}</div></div>
+        <div class="kpi warn"><div class="lbl">Real-Time Triggers</div><div class="val txt-warn">${rt.length}</div></div>
+        <div class="kpi sky"><div class="lbl">Active Rules (RT + Retro)</div><div class="val txt-accent">${(rulesData.realtime_rules||[]).length} + ${enabledRules}</div></div>`;
 
       renderCorrelatedIncidents(incidents);
       renderCorrelationRules(rules);
@@ -2371,7 +2413,7 @@
         <td><span class="pill">${esc(x.source)}</span></td>
         <td class="mono">${esc(x.src_ip || '-')}</td>
         <td>${esc(x.rule_description)}</td>
-      </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted)">No real-time correlation rules 101060–101068 triggered yet</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="6" class="muted">No real-time correlation rules 101060–101068 triggered yet</td></tr>';
     }
 
     async function loadGraph(eipOverride, incId='') {
@@ -2386,12 +2428,12 @@
       document.getElementById('falcon-steps-list').innerHTML = (d.timeline||[]).map(st => `
         <div class="step-item" onclick="focusGraphNode('${esc(st.node_id)}')">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="mono" style="color:var(--rastro-sky)">#${st.step} ${esc((st.ts_wib||'').slice(11,19))} WIB</span>
+            <span class="mono txt-accent">#${st.step} ${esc((st.ts_wib||'').slice(11,19))} WIB</span>
             <span class="lvl ${sevBadgeClass(st.severity)}">${esc(st.severity)}</span>
           </div>
           <div style="margin-top:3px; color:#fff; font-weight:600">${esc(st.title)}</div>
         </div>
-      `).join('') || '<div style="color:var(--muted)">No timeline steps</div>';
+      `).join('') || '<div class="muted">No timeline steps</div>';
     }
 
     function focusGraphNode(nid) {
@@ -2406,10 +2448,10 @@
       const d = await fetch('/rastro-api/entities/risk?range=30d').then(r=>r.json());
       document.getElementById('corr-rba-body').innerHTML = (d.entities||[]).slice(0, 10).map(e => `
         <tr class="clickable" onclick="document.getElementById('graph-ip').value='${esc(e.entity_ip)}';loadGraph('${esc(e.entity_ip)}')">
-          <td class="mono" style="color:var(--rastro-sky)"><b>${esc(e.entity_ip)}</b></td>
+          <td class="mono txt-accent"><b>${esc(e.entity_ip)}</b></td>
           <td><b>${e.rba_score}</b></td>
           <td><span class="lvl ${e.risk_tier==='CRITICAL'?'crit':(e.risk_tier==='HIGH'?'high':'med')}">${esc(e.risk_tier)}</span></td>
-        </tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">No entities</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="3" class="muted">No entities</td></tr>';
     }
 
     function renderCorrelatedIncidents(incidents) {
@@ -2445,11 +2487,11 @@
           <div class="inc-steps">
             ${(inc.timeline||[]).map(st => `
               <div class="inc-step">
-                <span class="mono" style="color:var(--rastro-sky)">${esc(st.ts_wib || fmtWIB(st.ts))}</span>
+                <span class="mono txt-accent">${esc(st.ts_wib || fmtWIB(st.ts))}</span>
                 <span class="pill">${esc((st.source||'').toUpperCase())}</span>
                 <span class="lvl ${lvlClass(st.rule_level)}" style="margin:0 4px">L${st.rule_level}</span>
                 <b>${esc(st.title)}</b>
-                <span class="mono" style="color:var(--muted)"> [${esc(st.entity_ip)}${(st.mitre_ids&&st.mitre_ids.length)?' | '+esc(st.mitre_ids.join(',')):''}]</span>
+                <span class="mono muted"> [${esc(st.entity_ip)}${(st.mitre_ids&&st.mitre_ids.length)?' | '+esc(st.mitre_ids.join(',')):''}]</span>
               </div>
             `).join('')}
           </div>
@@ -2461,7 +2503,7 @@
     function renderCorrelationRules(rules) {
       document.getElementById('corr-rules-body').innerHTML = rules.map(r => `
         <tr>
-          <td><b>${esc(r.name)}</b><br/><span style="color:var(--muted);font-size:11.5px">${esc(r.description||'')}</span><br/><span class="mono" style="color:var(--rastro-sky);font-size:11px">srcs:${(r.match_sources||[]).join(',')||'any'} | min_ev:${r.min_events} | tactics>=${r.min_distinct_tactics}</span></td>
+          <td><b>${esc(r.name)}</b><br/><span class="muted txt-sm">${esc(r.description||'')}</span><br/><span class="mono" style="color:var(--rastro-sky);font-size:11px">srcs:${(r.match_sources||[]).join(',')||'any'} | min_ev:${r.min_events} | tactics>=${r.min_distinct_tactics}</span></td>
           <td class="mono">${esc(r.rule_type)}<br/>${r.window_minutes}m · <span class="lvl ${r.severity==='critical'?'crit':'high'}">${esc(r.severity)}</span></td>
           <td><span class="pill ${r.enabled?'ok':'warn'}">${r.enabled?'Enabled':'Disabled'}</span></td>
           <td>
@@ -2565,23 +2607,23 @@
       const upAll = (s.total||0) > 0 && (s.up_to_date||0) === (s.total||0);
       document.getElementById('edr-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Enrolled Sensors</div><div class="val">${s.total||0}</div><div class="sub">${s.windows||0} Win · ${s.linux||0} Linux/Core</div></div>
-        <div class="kpi ok"><div class="lbl">Active Online</div><div class="val" style="color:#6EE7B7">${s.active||0}</div><div class="sub">${s.disconnected||0} Disconnected</div></div>
+        <div class="kpi ok"><div class="lbl">Active Online</div><div class="val txt-ok">${s.active||0}</div><div class="sub">${s.disconnected||0} Disconnected</div></div>
         <div class="kpi ${upAll?'ok':'warn'}"><div class="lbl">Agent Up-to-Date</div><div class="val" style="color:${upAll?'#6EE7B7':'#FCD34D'}">${s.up_to_date||0}/${s.total||0}</div><div class="sub mono">${esc(b.latest_agent_version||'Rastro EDR v4.14.10')}</div></div>
-        <div class="kpi sky"><div class="lbl">Policy Synced</div><div class="val" style="color:var(--rastro-sky)">${s.policy_synced||0}/${s.total||0}</div><div class="sub mono">MD5 ${esc((b.latest_merged_sum||'-').slice(0,8))}</div></div>
+        <div class="kpi sky"><div class="lbl">Policy Synced</div><div class="val txt-accent">${s.policy_synced||0}/${s.total||0}</div><div class="sub mono">MD5 ${esc((b.latest_merged_sum||'-').slice(0,8))}</div></div>
         <div class="kpi ${(s.rtr_ready||0)>0?'ok':'warn'}"><div class="lbl">RTR Live Ready</div><div class="val" style="color:${(s.rtr_ready||0)>0?'#6EE7B7':'#FCD34D'}">${s.rtr_ready||0}/${s.total||0}</div><div class="sub mono">RTR Core v${esc(b.latest_rtr_version||'2.0.0')}</div></div>`;
 
       const baseEl = document.getElementById('edr-version-baseline');
       if (baseEl) {
         const md5Short = b.latest_merged_sum ? `${b.latest_merged_sum.slice(0,12)}...` : 'unavailable';
-        const chkTxt = checkedAtWib ? ` · Checked Live: <b style="color:#6EE7B7">${esc(checkedAtWib)}</b>` : '';
-        baseEl.innerHTML = `Baseline → Agent: <b style="color:var(--rastro-sky)">${esc(b.latest_agent_version||'-')}</b> · RTR Core: <b style="color:#6EE7B7">v${esc(b.latest_rtr_version||'2.0.0')}</b> · Policy Bundle MD5: <b>${esc(md5Short)}</b>${chkTxt}`;
+        const chkTxt = checkedAtWib ? ` · Checked Live: <b class="txt-ok">${esc(checkedAtWib)}</b>` : '';
+        baseEl.innerHTML = `Baseline → Agent: <b class="txt-accent">${esc(b.latest_agent_version||'-')}</b> · RTR Core: <b class="txt-ok">v${esc(b.latest_rtr_version||'2.0.0')}</b> · Policy Bundle MD5: <b>${esc(md5Short)}</b>${chkTxt}`;
       }
 
       document.getElementById('edr-agents-body').innerHTML = (d.sensors||[]).map(x => {
         const hashShort = x.is_core ? 'core-src' : ((x.merged_sum||'-').slice(0,8));
         return `<tr class="clickable ${x.id===_activeSensorId?'selected-row':''}" onclick="openSensorDeepDive('${esc(x.id)}')">
-          <td class="mono"><span class="dot ${x.status==='active'?'on':'off'}" style="margin-right:6px"></span><b>#${esc(x.id)}</b> · ${esc(x.name)}<br/><span style="color:var(--muted);font-size:11px">grp: ${esc((x.groups||[]).join(','))}</span></td>
-          <td class="mono">${esc(x.ip)}<br/><span style="color:var(--muted);font-size:11px">${esc(x.os)}</span><br/><span style="color:var(--rastro-sky);font-size:10.5px">Build/Kernel: ${esc(x.os_build||'-')} (${esc(x.os_arch||'-')})</span></td>
+          <td class="mono"><span class="dot ${x.status==='active'?'on':'off'}" style="margin-right:6px"></span><b>#${esc(x.id)}</b> · ${esc(x.name)}<br/><span class="muted txt-sm">grp: ${esc((x.groups||[]).join(','))}</span></td>
+          <td class="mono">${esc(x.ip)}<br/><span class="muted txt-sm">${esc(x.os)}</span><br/><span style="color:var(--rastro-sky);font-size:10.5px">Build/Kernel: ${esc(x.os_build||'-')} (${esc(x.os_arch||'-')})</span></td>
           <td class="mono">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
               <b>${esc(x.version)}</b>
@@ -2607,7 +2649,7 @@
             </div>
           </td>
         </tr>`;
-      }).join('') || '<tr><td colspan="6" style="color:var(--muted)">No sensors enrolled</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="muted">No sensors enrolled</td></tr>';
     }
 
     async function loadEdrFleet() {
@@ -2628,7 +2670,7 @@
         }).then(r=>r.json());
         renderEdrFleetData(d, d.checked_at_wib || '');
       } catch (e) {
-        if (baseEl) baseEl.innerHTML = `<span style="color:#FCA5A5">Version check failed: ${esc(e.message || e)}</span>`;
+        if (baseEl) baseEl.innerHTML = `<span class="txt-crit">Version check failed: ${esc(e.message || e)}</span>`;
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = 'Check All Sensor Versions'; }
       }
@@ -2650,7 +2692,7 @@
       const sn = d.sensor || {};
       const sm = d.summary || {};
 
-      document.getElementById('sd-title').innerHTML = `Sensor Inspector: <span style="color:var(--rastro-sky)">${esc(sn.name || aid)}</span> <span class="pill ${sn.status==='active'?'ok':'crit'}">${esc(sn.status || 'active')}</span>`;
+      document.getElementById('sd-title').innerHTML = `Sensor Inspector: <span class="txt-accent">${esc(sn.name || aid)}</span> <span class="pill ${sn.status==='active'?'ok':'crit'}">${esc(sn.status || 'active')}</span>`;
       document.getElementById('sd-subtitle').textContent = `ID: #${sn.id || '-'} · IP: ${sn.ip || '-'} · OS: ${sn.os || '-'} · Agent: ${sn.version || '-'} · Build: ${sn.os_build || '-'} · Policy: ${sn.policy_sync_status || '-'} · Last Keepalive: ${sn.last_keepalive_wib || '-'}`;
       const isoBtn = document.getElementById('sd-iso-btn');
       if (isoBtn) isoBtn.style.display = (sn.is_core || sn.platform === 'network') ? 'none' : 'inline-flex';
@@ -2658,10 +2700,10 @@
       const topSc = (sm.top_syscalls || []).slice(0, 4).map(x => `${x.name}(${x.count})`).join(', ') || '-';
       document.getElementById('sd-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Events Captured</div><div class="val">${sm.total_events || 0}</div></div>
-        <div class="kpi sky"><div class="lbl">Executed Commands</div><div class="val" style="color:var(--rastro-sky)">${sm.commands_count || 0}</div></div>
-        <div class="kpi ok"><div class="lbl">Kernel Syscalls</div><div class="val" style="color:#6EE7B7">${sm.kernel_syscalls_count || 0}</div><div class="sub mono">${esc(topSc)}</div></div>
-        <div class="kpi crit"><div class="lbl">IOA Matches</div><div class="val" style="color:#FCA5A5">${sm.ioa_hits || 0}</div></div>
-        <div class="kpi warn"><div class="lbl">Unique Binaries</div><div class="val" style="color:#FCD34D">${sm.unique_binaries || 0}</div></div>`;
+        <div class="kpi sky"><div class="lbl">Executed Commands</div><div class="val txt-accent">${sm.commands_count || 0}</div></div>
+        <div class="kpi ok"><div class="lbl">Kernel Syscalls</div><div class="val txt-ok">${sm.kernel_syscalls_count || 0}</div><div class="sub mono">${esc(topSc)}</div></div>
+        <div class="kpi crit"><div class="lbl">IOA Matches</div><div class="val txt-crit">${sm.ioa_hits || 0}</div></div>
+        <div class="kpi warn"><div class="lbl">Unique Binaries</div><div class="val txt-warn">${sm.unique_binaries || 0}</div></div>`;
 
       renderFalconSvgTree('sensor-tree-canvas', d.tree, 1.0);
 
@@ -2670,13 +2712,13 @@
         return `<tr class="clickable" onclick="openFalconDrawerByKey('${k}')">
           <td class="mono">${esc(ev.ts_wib)}</td>
           <td><span class="pill sky">${esc(ev.kernel_syscall)}</span><br/><span class="lvl ${lvlClass(ev.rule_level)}" style="margin-top:3px">R${esc(ev.rule_id)}</span></td>
-          <td class="mono">${esc(ev.proc_pid)}<br/><span style="color:var(--muted)">PPID ${esc(ev.kernel_ppid)}</span></td>
-          <td class="mono">${esc(ev.kernel_uid)}<br/><span style="color:var(--muted)">${esc(ev.proc_user)}</span></td>
+          <td class="mono">${esc(ev.proc_pid)}<br/><span class="muted">PPID ${esc(ev.kernel_ppid)}</span></td>
+          <td class="mono">${esc(ev.kernel_uid)}<br/><span class="muted">${esc(ev.proc_user)}</span></td>
           <td class="mono"><b>${esc(ev.proc_name)}</b><br/><span style="color:var(--muted); font-size:10.5px">${esc(ev.kernel_cwd !== '-' ? ev.kernel_cwd : ev.kernel_exe)}</span></td>
           <td class="mono" style="max-width:420px; word-break:break-all; color:#E0F2FE">${esc(ev.proc_cmd)}</td>
           <td class="mono">${ev.ioa_id ? `<span class="lvl crit">${esc(ev.ioa_id)}</span><br/>` : ''}${esc((ev.mitre_ids||[]).join(','))}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="7" style="color:var(--muted)">No commands or kernel syscall events found for this sensor in selected window.</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="muted">No commands or kernel syscall events found for this sensor in selected window.</td></tr>';
     }
 
     async function isolateCurrentSensor() {
@@ -2789,7 +2831,7 @@
     function appendRtrBanner(text) {
       const scr = document.getElementById('rtr-screen');
       if (!scr) return;
-      scr.innerHTML += `<div class="rtr-entry" style="color:var(--rastro-sky)">[RTR] ${esc(text)}</div>`;
+      scr.innerHTML += `<div class="rtr-entry txt-accent">[RTR] ${esc(text)}</div>`;
       scr.scrollTop = scr.scrollHeight;
     }
 
@@ -2844,7 +2886,7 @@
         <div class="rtr-entry-hdr">
           <span class="rtr-cmd-line">&gt; ${esc(res.command)}</span>
           <span style="display:flex;gap:6px;align-items:center">
-            <span class="mono" style="color:var(--muted);font-size:11px">${esc(res.ts_wib)}</span>
+            <span class="mono muted txt-sm">${esc(res.ts_wib)}</span>
             <span class="pill ${badgeCls}">${esc(res.transport)} · exit ${res.exit_code} · ${res.duration_ms}ms${res.policy_decision!=='ALLOW'?' · '+esc(res.policy_decision):''}</span>
           </span>
         </div>
@@ -2937,10 +2979,10 @@
       tb.innerHTML = (d.commands || []).map(c => `
         <tr class="clickable" onclick="sendRtrCommand(${JSON.stringify(c.command)})" title="Click to re-run command">
           <td class="mono">${esc(c.ts_wib)}</td>
-          <td class="mono"><b>${esc(c.operator)}</b><br/><span style="color:var(--muted)">#${esc(c.sensor_id)} ${esc(c.sensor_name)}</span></td>
-          <td class="mono" style="color:var(--rastro-sky)">${esc(c.command)}<br/><span style="color:var(--muted); font-size:10.5px">${esc((c.stdout||c.stderr||'').slice(0,75))}</span></td>
+          <td class="mono"><b>${esc(c.operator)}</b><br/><span class="muted">#${esc(c.sensor_id)} ${esc(c.sensor_name)}</span></td>
+          <td class="mono txt-accent">${esc(c.command)}<br/><span style="color:var(--muted); font-size:10.5px">${esc((c.stdout||c.stderr||'').slice(0,75))}</span></td>
           <td><span class="pill ${c.policy_decision==='ALLOW'&&c.exit_code===0?'ok':'crit'}">${esc(c.tier)} · ${c.exit_code}</span></td>
-        </tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">No RTR commands logged yet.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="4" class="muted">No RTR commands logged yet.</td></tr>';
     }
 
     async function buildInstallerCmd() {
@@ -2989,19 +3031,19 @@
         const k = registerDrawerItem(p);
         return `<tr class="clickable" onclick="openFalconDrawerByKey('${k}')">
           <td class="mono">${esc(p.ts_wib)}</td>
-          <td class="mono"><b>${esc(p.host)}</b><br/><span style="color:var(--muted)">${esc(p.source_ip)}</span></td>
-          <td class="mono"><span class="pill sky">${esc(p.kernel_syscall || '-')}</span><br/><span style="color:var(--muted)">${esc(p.proc_user)}</span></td>
-          <td class="mono"><b>${esc(p.proc_name)}</b><br/><span style="color:var(--muted)">PID ${esc(p.proc_pid)} · PPID ${esc(p.kernel_ppid)}</span></td>
+          <td class="mono"><b>${esc(p.host)}</b><br/><span class="muted">${esc(p.source_ip)}</span></td>
+          <td class="mono"><span class="pill sky">${esc(p.kernel_syscall || '-')}</span><br/><span class="muted">${esc(p.proc_user)}</span></td>
+          <td class="mono"><b>${esc(p.proc_name)}</b><br/><span class="muted">PID ${esc(p.proc_pid)} · PPID ${esc(p.kernel_ppid)}</span></td>
           <td class="mono" style="max-width:420px; word-break:break-all; color:#E0F2FE">${esc(p.proc_cmd)}</td>
           <td class="mono">${p.ioa_id?`<span class="lvl crit">${esc(p.ioa_id)}</span><br/>`:''}${esc((p.mitre_ids||[]).join(','))}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="6" style="color:var(--muted)">No process command-line events in window.</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="muted">No process command-line events in window.</td></tr>';
     }
     async function loadIoaRules() {
       const d = await fetch('/rastro-api/ioa/rules').then(r=>r.json());
       document.getElementById('ioa-rules-body').innerHTML = (d.rules||[]).map(r => `
         <tr>
-          <td class="mono"><b>${esc(r.id)}</b><br/><span style="color:var(--muted)">${esc(r.tactic)}</span></td>
+          <td class="mono"><b>${esc(r.id)}</b><br/><span class="muted">${esc(r.tactic)}</span></td>
           <td><b>${esc(r.name)}</b><br/><span class="mono" style="color:var(--rastro-sky);font-size:11px">${esc(r.mitre_id)} · ${esc(r.pattern.slice(0,48))}</span></td>
           <td><span class="lvl ${r.severity==='critical'?'crit':(r.severity==='high'?'high':'med')}">${esc(r.severity)}</span></td>
           <td><button class="btn sm danger" onclick="delIoaRule('${esc(r.id)}')">Del</button></td>
@@ -3015,11 +3057,11 @@
         const k = registerDrawerItem(x);
         return `<tr class="clickable" onclick="openFalconDrawerByKey('${k}')">
           <td class="mono">${esc(x.ts_wib)}</td>
-          <td><span class="lvl ${x.severity==='critical'?'crit':'high'}">${esc(x.ioa_id)}</span> <b>${esc(x.ioa_name)}</b><br/><span class="mono" style="color:var(--muted)">${esc(x.tactic)} · ${esc(x.mitre_id)}</span></td>
-          <td class="mono">${esc(x.host)}<br/><span style="color:var(--muted)">${esc(x.source_ip)}</span></td>
+          <td><span class="lvl ${x.severity==='critical'?'crit':'high'}">${esc(x.ioa_id)}</span> <b>${esc(x.ioa_name)}</b><br/><span class="mono muted">${esc(x.tactic)} · ${esc(x.mitre_id)}</span></td>
+          <td class="mono">${esc(x.host)}<br/><span class="muted">${esc(x.source_ip)}</span></td>
           <td class="mono" style="word-break:break-all">${esc(x.proc_cmd)}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="4" style="color:var(--muted)">No behavioral IOAs matched in window.</td></tr>';
+      }).join('') || '<tr><td colspan="4" class="muted">No behavioral IOAs matched in window.</td></tr>';
     }
     async function saveIoaRule() {
       const name = document.getElementById('ioa-new-name').value.trim();
@@ -3048,8 +3090,8 @@
       }).join('');
       document.getElementById('seams-body').innerHTML = seams.map(s => `
         <tr>
-          <td><span class="pill">${esc(s.category)}</span> <b>${esc(s.name)}</b><br/><span class="mono" style="color:var(--muted)">${esc(s.notes)}</span></td>
-          <td class="mono">${esc(s.ip||'-')}<br/><span style="color:var(--muted)">${esc(s.base_url||'-')}</span></td>
+          <td><span class="pill">${esc(s.category)}</span> <b>${esc(s.name)}</b><br/><span class="mono muted">${esc(s.notes)}</span></td>
+          <td class="mono">${esc(s.ip||'-')}<br/><span class="muted">${esc(s.base_url||'-')}</span></td>
           <td class="mono">${esc(s.protocol)}</td>
           <td><span class="pill ${s.enabled?'ok':'warn'}">${s.enabled?'Enabled':'Disabled'}</span></td>
           <td>
@@ -3148,8 +3190,8 @@
       _agentsCache = d.agents || []; _toolsAvail = d.available_tools || [];
       document.getElementById('ag-body').innerHTML = _agentsCache.map(a => `
         <tr>
-          <td><b>${esc(a.name)}</b><br/><span class="mono" style="color:var(--rastro-sky)">${esc(a.model_slot)} · ${esc(a.trigger_mode)}</span></td>
-          <td class="mono" style="font-size:11px">Skills: ${esc((a.skills||[]).join(',')||'-')}<br/>Tools: ${esc((a.tools||[]).join(','))}</td>
+          <td><b>${esc(a.name)}</b><br/><span class="mono txt-accent">${esc(a.model_slot)} · ${esc(a.trigger_mode)}</span></td>
+          <td class="mono txt-sm">Skills: ${esc((a.skills||[]).join(',')||'-')}<br/>Tools: ${esc((a.tools||[]).join(','))}</td>
           <td class="mono">${esc(a.tenant_id||'*')}</td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap">
@@ -3236,7 +3278,7 @@
           <td><b>${x.hit_count}</b></td>
           <td class="mono">${esc(x.last_swept_wib || '-')}</td>
           <td><button class="btn sm danger" onclick="delIoc('${esc(x.ioc_value)}')">Del</button></td>
-        </tr>`).join('') || '<tr><td colspan="8" style="color:var(--muted)">Watchlist empty.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="8" class="muted">Watchlist empty.</td></tr>';
     }
     async function importIocs() {
       const payload = document.getElementById('ioc-payload').value.trim(); if (!payload) return;
@@ -3260,14 +3302,14 @@
       document.getElementById('nav-case-cnt').textContent = k.open || 0;
       document.getElementById('case-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Total Cases</div><div class="val">${k.total||0}</div></div>
-        <div class="kpi warn"><div class="lbl">Open Cases</div><div class="val" style="color:#FCD34D">${k.open||0}</div></div>
-        <div class="kpi ok"><div class="lbl">Resolved Cases</div><div class="val" style="color:#6EE7B7">${k.resolved||0}</div></div>
-        <div class="kpi sky"><div class="lbl">Avg MTTA / MTTR</div><div class="val" style="color:var(--rastro-sky)">${k.avg_mtta_min||0}m / ${k.avg_mttr_min||0}m</div></div>`;
+        <div class="kpi warn"><div class="lbl">Open Cases</div><div class="val txt-warn">${k.open||0}</div></div>
+        <div class="kpi ok"><div class="lbl">Resolved Cases</div><div class="val txt-ok">${k.resolved||0}</div></div>
+        <div class="kpi sky"><div class="lbl">Avg MTTA / MTTR</div><div class="val txt-accent">${k.avg_mtta_min||0}m / ${k.avg_mttr_min||0}m</div></div>`;
       document.getElementById('cases-body').innerHTML = (d.cases||[]).map(c => `
         <tr>
           <td class="mono"><b>${esc(c.case_id)}</b><br/>${esc(c.created_at_wib)}</td>
-          <td><b>${esc(c.title)}</b><br/><span class="mono" style="color:var(--muted)">Entity: ${esc(c.entity_ip||'-')} · Tenant: ${esc(c.tenant_id)}</span></td>
-          <td><span class="lvl ${c.severity==='critical'?'crit':'high'}">${esc(c.severity.toUpperCase())}</span><br/><span class="pill ${c.sla_status==='BREACHED'?'crit':'ok'}">${esc(c.sla_status)} (${c.sla_minutes}m)</span><br/><span class="mono" style="font-size:11px">MTTA:${c.mtta_minutes??'-'}m MTTR:${c.mttr_minutes??'-'}m</span></td>
+          <td><b>${esc(c.title)}</b><br/><span class="mono muted">Entity: ${esc(c.entity_ip||'-')} · Tenant: ${esc(c.tenant_id)}</span></td>
+          <td><span class="lvl ${c.severity==='critical'?'crit':'high'}">${esc(c.severity.toUpperCase())}</span><br/><span class="pill ${c.sla_status==='BREACHED'?'crit':'ok'}">${esc(c.sla_status)} (${c.sla_minutes}m)</span><br/><span class="mono txt-sm">MTTA:${c.mtta_minutes??'-'}m MTTR:${c.mttr_minutes??'-'}m</span></td>
           <td>
             <select onchange="updateCaseStatus('${esc(c.case_id)}', this.value)" style="width:140px; padding:4px 6px; font-size:12px">
               ${['OPEN','INVESTIGATING','CONTAINED','RESOLVED'].map(st => `<option value="${st}" ${c.status===st?'selected':''}>${st}</option>`).join('')}
@@ -3280,9 +3322,9 @@
               <a class="btn sm" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html?download=1">Download</a>
               <button class="btn sm" onclick="addCaseNote('${esc(c.case_id)}')">+ Note</button>
             </div>
-            <div class="mono" style="font-size:11px; color:var(--muted)">${(c.notes||[]).slice(-1).map(n=>`[${esc(n.ts_wib)}] ${esc(n.note)}`).join('')}</div>
+            <div class="mono txt-sm muted">${(c.notes||[]).slice(-1).map(n=>`[${esc(n.ts_wib)}] ${esc(n.note)}`).join('')}</div>
           </td>
-        </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No incident cases yet.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="5" class="muted">No incident cases yet.</td></tr>';
     }
     async function createManualCase() {
       const title = prompt('Case Title:', 'Suspicious Multi-Stage Intrusion Investigation'); if (!title) return;
@@ -3312,8 +3354,8 @@
       { label: 'Attack Graph & Correlations', hint: 'Falcon tree & RBA entities', run: () => go('correlations') },
       { label: 'EDR Fleet & Kernel Telemetry', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
       { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, PQC CBOM', run: () => go('exposure') },
-      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => { go('exposure'); switchTab('exp','exp-pqc-tab',null); loadPqcAudit(); } },
-      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => { go('automation'); switchTab('auto','auto-cloud-tab',null); loadCwppCloud(); } },
+      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => goShortcut('pqc', document.querySelector('[data-shortcut=pqc]')) },
+      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => goShortcut('cwpp', document.querySelector('[data-shortcut=cwpp]')) },
       { label: 'NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
       { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
       { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
@@ -3387,31 +3429,31 @@
       ]);
       const sensors = d.sensors || [], st = d.scheduler_state || {}, ret = st.last_retrospect_summary || {};
       document.getElementById('auto-kpis').innerHTML = `
-        <div class="kpi ok"><div class="lbl">Sensors Online</div><div class="val" style="color:#6EE7B7">${sensors.filter(s=>s.status==='ONLINE').length}</div></div>
-        <div class="kpi crit"><div class="lbl">Degraded / Silent</div><div class="val" style="color:#FCA5A5">${sensors.filter(s=>s.status!=='ONLINE').length}</div></div>
+        <div class="kpi ok"><div class="lbl">Sensors Online</div><div class="val txt-ok">${sensors.filter(s=>s.status==='ONLINE').length}</div></div>
+        <div class="kpi crit"><div class="lbl">Degraded / Silent</div><div class="val txt-crit">${sensors.filter(s=>s.status!=='ONLINE').length}</div></div>
         <div class="kpi"><div class="lbl">Last Auto-Retrospect</div><div class="val" style="font-size:13px;margin-top:8px">${esc(ret.ran_at_wib || 'Pending cycle')}</div></div>
-        <div class="kpi sky"><div class="lbl">Auto-Retrospect Hits</div><div class="val" style="color:var(--rastro-sky)">${ret.incidents_found ?? 0}</div></div>`;
+        <div class="kpi sky"><div class="lbl">Auto-Retrospect Hits</div><div class="val txt-accent">${ret.incidents_found ?? 0}</div></div>`;
       document.getElementById('hb-body').innerHTML = sensors.map(s => `
         <tr class="clickable" onclick="openSensorFromAnywhere('${esc(s.source_ip)}')">
-          <td class="mono" style="color:var(--rastro-sky)"><b>${esc(s.source_ip)}</b></td>
+          <td class="mono txt-accent"><b>${esc(s.source_ip)}</b></td>
           <td><span class="pill">${esc((s.source_type||'').toUpperCase())}</span></td>
           <td><span class="pill ${s.status==='ONLINE'?'ok':(s.status==='DEGRADED'?'warn':'crit')}">${esc(s.status)}</span></td>
           <td class="mono">${esc(s.last_event_wib)}</td>
           <td class="mono">${s.silence_minutes}m</td>
           <td>${s.events_1h}</td>
           <td>${s.events_24h}</td>
-        </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted)">No sensors discovered yet</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="7" class="muted">No sensors discovered yet</td></tr>';
       if (document.getElementById('auto-manifest-box')) document.getElementById('auto-manifest-box').textContent = JSON.stringify(man, null, 2);
 
       const pbList = pbs.playbooks || [];
       document.getElementById('soar-pb-tb').innerHTML = pbList.map(p => `<tr>
-        <td><strong>${esc(p.id)}</strong><div class="muted" style="font-size:11px">${esc(p.name)}</div></td>
-        <td class="mono" style="font-size:11px">${esc((p.trigger_sources||[]).join(', ') || '*')} (lvl&gt;=${p.min_level||0})</td>
-        <td class="mono" style="font-size:11px">${esc((p.actions||[]).join(', '))}</td>
+        <td><strong>${esc(p.id)}</strong><div class="muted txt-sm">${esc(p.name)}</div></td>
+        <td class="mono txt-sm">${esc((p.trigger_sources||[]).join(', ') || '*')} (lvl&gt;=${p.min_level||0})</td>
+        <td class="mono txt-sm">${esc((p.actions||[]).join(', '))}</td>
         <td><button class="btn sm" onclick="runPlaybookNow('${esc(p.id)}', true)">Dry-Run</button> <button class="btn sm primary" onclick="runPlaybookNow('${esc(p.id)}', false)">Run</button></td>
       </tr>`).join('');
       document.getElementById('soar-runs-tb').innerHTML = (runs.runs || []).map(r => `<tr>
-        <td class="mono" style="font-size:11px">${esc(r.ts_wib)}</td>
+        <td class="mono txt-sm">${esc(r.ts_wib)}</td>
         <td class="mono">${esc(r.playbook_id)}</td>
         <td>${esc(r.trigger_source)}</td>
         <td><span class="pill ${r.status==='completed'?'ok':'info'}">${esc(r.status)}</span></td>
@@ -3420,7 +3462,7 @@
         <td>${esc(r.actor)}</td>
       </tr>`).join('') || '<tr><td colspan="7" class="muted">No SOAR runs yet.</td></tr>';
       document.getElementById('drift-tb').innerHTML = (drifts.drifts || []).map(dr => `<tr>
-        <td class="mono" style="font-size:11px">${esc(dr.ts_wib)}</td>
+        <td class="mono txt-sm">${esc(dr.ts_wib)}</td>
         <td><strong>${esc(dr.hostname)}</strong> <span class="muted mono">${esc(dr.ip)}</span></td>
         <td><span class="pill warn">${esc(dr.drift_type)}</span></td>
         <td><span class="pill ${dr.severity==='critical'?'crit':'warn'}">${esc(dr.severity)}</span></td>
@@ -3476,13 +3518,13 @@
             const flags = (w.risk_flags || []).map(f => `<span class="pill ${f==='privileged'||f==='runtime_socket_mounted'?'crit':'warn'}">${esc(f)}</span>`).join(' ') || '<span class="pill ok">hardened</span>';
             const rCls = w.risk_score >= 60 ? 'crit' : (w.risk_score >= 25 ? 'warn' : 'ok');
             return `<tr>
-              <td><strong>${esc(w.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(w.ip)}</div></td>
-              <td><strong>${esc(w.container_name)}</strong><div class="muted mono" style="font-size:11px">${esc(w.pod_name)}</div></td>
+              <td><strong>${esc(w.hostname)}</strong><div class="muted mono txt-sm">${esc(w.ip)}</div></td>
+              <td><strong>${esc(w.container_name)}</strong><div class="muted mono txt-sm">${esc(w.pod_name)}</div></td>
               <td>${esc(w.namespace)} <span class="pill">${esc(w.runtime)}</span></td>
-              <td class="mono" style="font-size:11px">${esc(w.image)}</td>
+              <td class="mono txt-sm">${esc(w.image)}</td>
               <td>${flags}</td>
               <td><span class="pill ${rCls}">${w.risk_score}/100</span></td>
-              <td class="mono" style="font-size:11px">${esc(w.scanned_wib||'-')}</td>
+              <td class="mono txt-sm">${esc(w.scanned_wib||'-')}</td>
             </tr>`;
           }).join('') : '<tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr>';
         }
@@ -3572,18 +3614,18 @@
             <option value="Benign">Verdict: Benign</option>
           </select>
           <input id="hn-${i}" type="text" placeholder="Optional note..." style="width:100%; margin-bottom:6px" />
-          <div style="display:flex; gap:6px">
+          <div class="flex gap-6">
             <button class="btn sm good" onclick="decide('${esc(a.id)}','approve',${i})">Approve</button>
             <button class="btn sm danger" onclick="decide('${esc(a.id)}','reject',${i})">Reject</button>
           </div>` : `<div class="mono">${esc(a.decided_by)}<br/>Human: ${esc(a.human_verdict||'-')}<br/>${esc(a.execution_result||a.decision_note)}</div>`;
         return `<tr>
           <td class="mono">${esc(a.created_at_wib || fmtWIB(a.created_at))}<br/><span class="pill ${badgeCls}">${esc(a.status)}</span></td>
-          <td><b>${esc(a.title)}</b><br/><span class="mono" style="color:var(--muted)">${esc(a.cited_evidence)}</span></td>
+          <td><b>${esc(a.title)}</b><br/><span class="mono muted">${esc(a.cited_evidence)}</span></td>
           <td class="mono">Tier ${a.action_tier}: <b>${esc(a.action_type)}</b><br/>Target: ${esc(a.target)}</td>
-          <td><span class="pill">${esc(a.ai_verdict)} (${a.ai_confidence}%)</span><br/><div style="margin-top:4px">${esc(a.ai_summary)}</div></td>
+          <td><span class="pill">${esc(a.ai_verdict)} (${a.ai_confidence}%)</span><br/><div class="mt-4">${esc(a.ai_summary)}</div></td>
           <td style="min-width:190px">${controls}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="5" style="color:var(--muted)">No items in HITL Approval Queue yet.</td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">No items in HITL Approval Queue yet.</td></tr>';
     }
     async function decide(id, decision, i) {
       const hv = document.getElementById('hv-' + i).value, note = document.getElementById('hn-' + i).value;
@@ -3619,7 +3661,7 @@
       document.getElementById('comp-body').innerHTML = (comp.controls||[]).map(c => `
         <tr>
           <td class="mono">${esc(c.framework)}</td>
-          <td><b>${esc(c.control_id)}</b>${c.custom?' <span class="pill">CUSTOM</span>':''}<br/><span style="color:var(--muted);font-size:11.5px">${esc(c.title)}</span></td>
+          <td><b>${esc(c.control_id)}</b>${c.custom?' <span class="pill">CUSTOM</span>':''}<br/><span class="muted txt-sm">${esc(c.title)}</span></td>
           <td><span class="pill ${c.status==='PASS'?'ok':(c.status==='WARN'?'warn':'crit')}">${esc(c.status)}</span></td>
           <td class="mono">${esc(c.evidence)}</td>
         </tr>`).join('');
@@ -3634,13 +3676,13 @@
       const bar = document.getElementById('fin-bar');
       bar.style.width = `${Math.min(100, b.budget_pct||0)}%`;
       bar.className = 'bar-fill ' + ((b.warn_active||b.breaker_active)?'warn':'');
-      document.getElementById('fin-agents').innerHTML = (fin.by_agent||[]).map(x=>`<tr><td class="mono">${esc(x.agent_name)}</td><td>${x.calls}</td><td>${x.tokens}</td><td>$${x.cost_usd}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">No LLM calls yet</td></tr>';
+      document.getElementById('fin-agents').innerHTML = (fin.by_agent||[]).map(x=>`<tr><td class="mono">${esc(x.agent_name)}</td><td>${x.calls}</td><td>${x.tokens}</td><td>$${x.cost_usd}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No LLM calls yet</td></tr>';
 
       document.getElementById('eval-kpis').innerHTML = `
         <div class="kpi"><div class="lbl">Scored Cases</div><div class="val">${ev.total_scored}</div></div>
-        <div class="kpi ok"><div class="lbl">AI-Human Agreement</div><div class="val" style="color:#6EE7B7">${ev.agreement_pct}%</div></div>
-        <div class="kpi crit"><div class="lbl">False Negatives</div><div class="val" style="color:#FCA5A5">${ev.false_negatives}</div></div>`;
-      document.getElementById('eval-body').innerHTML = (ev.recent||[]).map(x=>`<tr><td class="mono">${esc(x.ts_wib ? x.ts_wib.slice(11) : fmtWIB(x.ts, true))}</td><td>${esc(x.title)}</td><td>${esc(x.ai_verdict)}</td><td>${esc(x.human_verdict)}</td><td>${x.agreed?'YES':'NO'}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">Score cases via HITL Approvals</td></tr>';
+        <div class="kpi ok"><div class="lbl">AI-Human Agreement</div><div class="val txt-ok">${ev.agreement_pct}%</div></div>
+        <div class="kpi crit"><div class="lbl">False Negatives</div><div class="val txt-crit">${ev.false_negatives}</div></div>`;
+      document.getElementById('eval-body').innerHTML = (ev.recent||[]).map(x=>`<tr><td class="mono">${esc(x.ts_wib ? x.ts_wib.slice(11) : fmtWIB(x.ts, true))}</td><td>${esc(x.title)}</td><td>${esc(x.ai_verdict)}</td><td>${esc(x.human_verdict)}</td><td>${x.agreed?'YES':'NO'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Score cases via HITL Approvals</td></tr>';
       document.getElementById('aud-body').innerHTML = (aud.entries||[]).map(x=>`<tr><td class="mono">${x.seq}</td><td class="mono">${esc(x.ts_wib || fmtWIB(x.ts))}</td><td class="mono">${esc(x.event_type)}</td><td class="mono">${esc(x.actor)} / ${esc(x.agent_name)}</td><td class="mono">${esc(x.action)} -&gt; ${esc(x.target)}</td><td><span class="pill">${esc(x.policy_decision)}</span></td><td class="mono">${esc((x.entry_hash||'').slice(0,12))}...</td></tr>`).join('');
     }
     async function runHunt() { const el = document.getElementById('gov-out'); el.style.display='block'; el.textContent='Running Threat Hunt...'; const d=await fetch('/rastro-api/harness/hunt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({range:'24h'})}).then(r=>r.json()); el.textContent=d.report+'\n\nTop Offenders:\n'+JSON.stringify(d.offenders,null,2); loadGovernance(); }
@@ -3666,7 +3708,7 @@
       renderCustomCtrlsTable();
     }
     function renderCustomCtrlsTable() {
-      document.getElementById('gov-cust-body').innerHTML = _curCustomCtrls.map((c, idx) => `<tr><td><b>${esc(c.id)}</b> · ${esc(c.framework)}<br/><span style="color:var(--muted);font-size:11px">${esc(c.title)}</span></td><td class="mono">${esc(c.check_type)}</td><td><button class="btn sm danger" onclick="_curCustomCtrls.splice(${idx},1);renderCustomCtrlsTable()">Del</button></td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">No custom company controls added</td></tr>';
+      document.getElementById('gov-cust-body').innerHTML = _curCustomCtrls.map((c, idx) => `<tr><td><b>${esc(c.id)}</b> · ${esc(c.framework)}<br/><span class="muted txt-sm">${esc(c.title)}</span></td><td class="mono">${esc(c.check_type)}</td><td><button class="btn sm danger" onclick="_curCustomCtrls.splice(${idx},1);renderCustomCtrlsTable()">Del</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No custom company controls added</td></tr>';
     }
     function addCustomControl() {
       const framework = document.getElementById('gc-fw').value.trim() || 'ISO/IEC 27001:2022';
@@ -3681,7 +3723,7 @@
       populateTenantGovForm(prof);
       const fws = comp.frameworks || {};
       document.getElementById('comp-kpis').innerHTML = Object.entries(fws).map(([name, info]) => `<div class="kpi ${info.score_pct>=80?'ok':'warn'}"><div class="lbl">${esc(name)}</div><div class="val" style="color:${info.score_pct>=80?'#6EE7B7':'#FCD34D'}">${info.score_pct}%</div><div class="sub">${info.pass} Pass · ${info.warn} Warn · ${info.gap} Gap</div></div>`).join('');
-      document.getElementById('comp-body').innerHTML = (comp.controls||[]).map(c => `<tr><td class="mono">${esc(c.framework)}</td><td><b>${esc(c.control_id)}</b>${c.custom?' <span class="pill">CUSTOM</span>':''}<br/><span style="color:var(--muted);font-size:11.5px">${esc(c.title)}</span></td><td><span class="pill ${c.status==='PASS'?'ok':(c.status==='WARN'?'warn':'crit')}">${esc(c.status)}</span></td><td class="mono">${esc(c.evidence)}</td></tr>`).join('');
+      document.getElementById('comp-body').innerHTML = (comp.controls||[]).map(c => `<tr><td class="mono">${esc(c.framework)}</td><td><b>${esc(c.control_id)}</b>${c.custom?' <span class="pill">CUSTOM</span>':''}<br/><span class="muted txt-sm">${esc(c.title)}</span></td><td><span class="pill ${c.status==='PASS'?'ok':(c.status==='WARN'?'warn':'crit')}">${esc(c.status)}</span></td><td class="mono">${esc(c.evidence)}</td></tr>`).join('');
     }
     async function applyIndustryPreset() {
       const tid = document.getElementById('gov-ten-sel').value || 'rastro-hq', preset = document.getElementById('gov-preset-sel').value;
@@ -3728,10 +3770,10 @@
       if (document.getElementById('conn-body')) {
         document.getElementById('conn-body').innerHTML = (cd.connectors||[]).map((c, i) => `
           <tr>
-            <td><b>${esc(c.name)}</b><br/><span style="color:var(--muted);font-size:11px">${esc(c.notes)}</span></td>
+            <td><b>${esc(c.name)}</b><br/><span class="muted txt-sm">${esc(c.notes)}</span></td>
             <td class="mono">${esc(c.type)}</td>
             <td><input id="cn-url-${i}" type="text" value="${esc(c.base_url)}" placeholder="https://..." style="margin-bottom:4px" /><input id="cn-key-${i}" type="password" value="${esc(c.api_key)}" placeholder="API Key / Bearer" /></td>
-            <td><label style="font-size:11.5px"><input id="cn-en-${i}" type="checkbox" ${c.enabled?'checked':''} style="width:auto" /> Enabled</label><br/><select id="cn-md-${i}" style="margin-top:4px; padding:3px 6px; font-size:11.5px"><option value="dry_run" ${c.mode==='dry_run'?'selected':''}>dry_run</option><option value="live" ${c.mode==='live'?'selected':''}>live</option></select></td>
+            <td><label style="font-size:11.5px"><input id="cn-en-${i}" type="checkbox" ${c.enabled?'checked':''} class="w-auto" /> Enabled</label><br/><select id="cn-md-${i}" style="margin-top:4px; padding:3px 6px; font-size:11.5px"><option value="dry_run" ${c.mode==='dry_run'?'selected':''}>dry_run</option><option value="live" ${c.mode==='live'?'selected':''}>live</option></select></td>
             <td><button class="btn sm primary" onclick="saveConnector('${esc(c.id)}',${i})">Save</button> <button class="btn sm" onclick="testConnector('${esc(c.id)}')">Test</button></td>
           </tr>`).join('');
       }
@@ -3770,12 +3812,12 @@
       const msg = document.getElementById('my-2fa-msg');
       const r = await fetch('/rastro-api/auth/2fa/setup', {method:'POST'});
       const d = await r.json();
-      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      if (!r.ok) { if (msg) msg.innerHTML = `<span class="txt-crit">${esc(d.error||'Failed')}</span>`; return; }
       document.getElementById('my-2fa-box').style.display = 'block';
       document.getElementById('my-2fa-secret').textContent = d.secret || '';
       document.getElementById('my-2fa-qr').innerHTML = d.qr_svg || '<span style="color:#0f172a;font-size:11px">Scan URI / masukkan secret key manual di Authenticator app</span>';
       document.getElementById('my-2fa-code').value = '';
-      if (msg) msg.innerHTML = '<span style="color:var(--rastro-sky)">Scan QR atau masukkan secret ke Google Authenticator, lalu masukkan kode 6-digit.</span>';
+      if (msg) msg.innerHTML = '<span class="txt-accent">Scan QR atau masukkan secret ke Google Authenticator, lalu masukkan kode 6-digit.</span>';
     }
 
     async function enableMy2fa() {
@@ -3783,9 +3825,9 @@
       const code = document.getElementById('my-2fa-code').value.trim();
       const r = await fetch('/rastro-api/auth/2fa/enable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({code})});
       const d = await r.json();
-      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      if (!r.ok) { if (msg) msg.innerHTML = `<span class="txt-crit">${esc(d.error||'Failed')}</span>`; return; }
       document.getElementById('my-2fa-box').style.display = 'none';
-      if (msg) msg.innerHTML = '<span style="color:#6EE7B7">TOTP 2FA berhasil diaktifkan!</span>';
+      if (msg) msg.innerHTML = '<span class="txt-ok">TOTP 2FA berhasil diaktifkan!</span>';
       await Promise.all([loadMyAuthInfo(), loadUsers()]);
     }
 
@@ -3795,8 +3837,8 @@
       const msg = document.getElementById('my-2fa-msg');
       const r = await fetch('/rastro-api/auth/2fa/disable', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password: pw})});
       const d = await r.json();
-      if (!r.ok) { if (msg) msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
-      if (msg) msg.innerHTML = '<span style="color:#FCD34D">TOTP 2FA dinonaktifkan.</span>';
+      if (!r.ok) { if (msg) msg.innerHTML = `<span class="txt-crit">${esc(d.error||'Failed')}</span>`; return; }
+      if (msg) msg.innerHTML = '<span class="txt-warn">TOTP 2FA dinonaktifkan.</span>';
       await Promise.all([loadMyAuthInfo(), loadUsers()]);
     }
 
@@ -3805,15 +3847,15 @@
       const cur = document.getElementById('my-pw-cur').value;
       const nw = document.getElementById('my-pw-new').value;
       const nw2 = document.getElementById('my-pw-new2').value;
-      if (!cur || !nw) { msg.innerHTML = '<span style="color:#FCA5A5">Lengkapi semua field password.</span>'; return; }
-      if (nw !== nw2) { msg.innerHTML = '<span style="color:#FCA5A5">Konfirmasi password baru tidak cocok.</span>'; return; }
+      if (!cur || !nw) { msg.innerHTML = '<span class="txt-crit">Lengkapi semua field password.</span>'; return; }
+      if (nw !== nw2) { msg.innerHTML = '<span class="txt-crit">Konfirmasi password baru tidak cocok.</span>'; return; }
       const r = await fetch('/rastro-api/auth/change-password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({current_password: cur, new_password: nw})});
       const d = await r.json();
-      if (!r.ok) { msg.innerHTML = `<span style="color:#FCA5A5">${esc(d.error||'Failed')}</span>`; return; }
+      if (!r.ok) { msg.innerHTML = `<span class="txt-crit">${esc(d.error||'Failed')}</span>`; return; }
       document.getElementById('my-pw-cur').value = '';
       document.getElementById('my-pw-new').value = '';
       document.getElementById('my-pw-new2').value = '';
-      msg.innerHTML = '<span style="color:#6EE7B7">Password berhasil diperbarui!</span>';
+      msg.innerHTML = '<span class="txt-ok">Password berhasil diperbarui!</span>';
     }
 
     let _rastroUsers = [];
@@ -3824,11 +3866,11 @@
         const r = await fetch('/rastro-api/users');
         const d = await r.json();
         if (r.status === 403) {
-          tb.innerHTML = '<tr><td colspan="5" style="color:#FCD34D">Hanya role <b>containment_approver</b> (Admin) yang dapat melihat &amp; mengelola akun login.</td></tr>';
+          tb.innerHTML = '<tr><td colspan="5" class="txt-warn">Hanya role <b>containment_approver</b> (Admin) yang dapat melihat &amp; mengelola akun login.</td></tr>';
           return;
         }
         if (!r.ok) {
-          tb.innerHTML = `<tr><td colspan="5" style="color:#FCA5A5">${esc(d.error || 'Gagal memuat daftar user')}</td></tr>`;
+          tb.innerHTML = `<tr><td colspan="5" class="txt-crit">${esc(d.error || 'Gagal memuat daftar user')}</td></tr>`;
           return;
         }
         _rastroUsers = d.users || [];
@@ -3844,9 +3886,9 @@
                 ${u.can_delete ? `<button class="btn sm danger" onclick="deleteRastroUser('${esc(u.username)}')">Delete</button>` : ''}
               </div>
             </td>
-          </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted)">No login users found</td></tr>';
+          </tr>`).join('') || '<tr><td colspan="5" class="muted">No login users found</td></tr>';
       } catch (e) {
-        tb.innerHTML = `<tr><td colspan="5" style="color:#FCA5A5">${esc(e.message || e)}</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="5" class="txt-crit">${esc(e.message || e)}</td></tr>`;
       }
     }
 
@@ -3865,7 +3907,7 @@
       document.getElementById('usr-new-pass').value = pw;
       document.getElementById('usr-new-pass2').value = pw;
       const msgEl = document.getElementById('usr-msg');
-      if (msgEl) msgEl.innerHTML = `<span style="color:var(--rastro-sky)">Generated Password (simpan dulu): <b>${esc(pw)}</b></span>`;
+      if (msgEl) msgEl.innerHTML = `<span class="txt-accent">Generated Password (simpan dulu): <b>${esc(pw)}</b></span>`;
     }
 
     async function createRastroUser() {
@@ -3879,15 +3921,15 @@
       const department = document.getElementById('usr-new-dept').value.trim() || 'SOC';
 
       if (!username || !password) {
-        if (msgEl) msgEl.innerHTML = '<span style="color:#FCA5A5">Username dan Password wajib diisi.</span>';
+        if (msgEl) msgEl.innerHTML = '<span class="txt-crit">Username dan Password wajib diisi.</span>';
         return;
       }
       if (password !== password2) {
-        if (msgEl) msgEl.innerHTML = '<span style="color:#FCA5A5">Konfirmasi password tidak cocok.</span>';
+        if (msgEl) msgEl.innerHTML = '<span class="txt-crit">Konfirmasi password tidak cocok.</span>';
         return;
       }
       if (btn) btn.disabled = true;
-      if (msgEl) msgEl.innerHTML = '<span style="color:var(--rastro-sky)">Membuat akun login...</span>';
+      if (msgEl) msgEl.innerHTML = '<span class="txt-accent">Creating login account...</span>';
       try {
         const r = await fetch('/rastro-api/users', {
           method: 'POST',
@@ -3898,16 +3940,16 @@
         let d = {};
         try { d = JSON.parse(txt); } catch { d = {error: `HTTP ${r.status}`}; }
         if (!r.ok) {
-          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Error: ${esc(d.error || ('HTTP ' + r.status))}</span>`;
+          if (msgEl) msgEl.innerHTML = `<span class="txt-crit">Error: ${esc(d.error || ('HTTP ' + r.status))}</span>`;
           return;
         }
-        if (msgEl) msgEl.innerHTML = `<span style="color:#6EE7B7">User <b>${esc(d.username)}</b> (${esc(d.role)}) berhasil dibuat dan siap login di /rastro/login.</span>`;
+        if (msgEl) msgEl.innerHTML = `<span class="txt-ok">User <b>${esc(d.username)}</b> (${esc(d.role)}) berhasil dibuat dan siap login di /rastro/login.</span>`;
         document.getElementById('usr-new-name').value = '';
         document.getElementById('usr-new-pass').value = '';
         document.getElementById('usr-new-pass2').value = '';
         await Promise.all([loadUsers(), loadGovernance()]);
       } catch (e) {
-        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Request error: ${esc(e.message || e)}</span>`;
+        if (msgEl) msgEl.innerHTML = `<span class="txt-crit">Request error: ${esc(e.message || e)}</span>`;
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -3958,13 +4000,13 @@
         let d = {};
         try { d = JSON.parse(txt); } catch { d = {error: `HTTP ${r.status}`}; }
         if (!r.ok) {
-          if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">${esc(d.error || 'Update gagal')}</span>`;
+          if (msgEl) msgEl.innerHTML = `<span class="txt-crit">${esc(d.error || 'Update gagal')}</span>`;
           return;
         }
         cancelEditUser();
         await Promise.all([loadUsers(), loadGovernance()]);
       } catch (e) {
-        if (msgEl) msgEl.innerHTML = `<span style="color:#FCA5A5">Request error: ${esc(e.message || e)}</span>`;
+        if (msgEl) msgEl.innerHTML = `<span class="txt-crit">Request error: ${esc(e.message || e)}</span>`;
       }
     }
 
@@ -4054,14 +4096,14 @@
         const srcBadge = a.source === 'rust_agent' ? '<span class="pill ok">Unified Sensor</span>' : (a.source === 'network_probe' ? '<span class="pill info">Net Probe</span>' : `<span class="pill">${esc(a.source)}</span>`);
         const scanBtn = a.sensor_id ? `<button class="btn sm" onclick="triggerAgentExposureScan('${esc(a.sensor_id)}')">Scan</button> <button class="btn sm" onclick="openSensorFromAnywhere('${esc(a.sensor_id)}')">EDR/RTR</button>` : '';
         return `<tr>
-          <td><strong>${esc(a.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(a.ip)}</div></td>
+          <td><strong>${esc(a.hostname)}</strong><div class="muted mono txt-sm">${esc(a.ip)}</div></td>
           <td>${srcBadge}</td>
-          <td>${esc(a.os_name)}<div class="muted" style="font-size:11px">${a.packages_count || 0} pkgs</div></td>
+          <td>${esc(a.os_name)}<div class="muted txt-sm">${a.packages_count || 0} pkgs</div></td>
           <td>${portsHtml || '<span class="muted">-</span>'}</td>
-          <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${postCls}" style="width:${Math.min(100,a.posture_score||0)}%"></div></div><span class="mono">${a.posture_score}%</span></div><div class="muted" style="font-size:10.5px">${a.posture_pass}/${(a.posture_pass||0)+(a.posture_fail||0)} checks</div></td>
+          <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${postCls}" style="width:${Math.min(100,a.posture_score||0)}%"></div></div><span class="mono">${a.posture_score}%</span></div><div class="muted txt-xs">${a.posture_pass}/${(a.posture_pass||0)+(a.posture_fail||0)} checks</div></td>
           <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${riskCls}" style="width:${Math.min(100,a.exposure_score||0)}%"></div></div><span class="pill ${riskCls}">${a.exposure_score}/100</span></div></td>
           <td><span class="pill crit">KEV:${a.kev_count||0}</span> C:${a.cve_critical||0} H:${a.cve_high||0}</td>
-          <td class="mono" style="font-size:11px">${esc(a.scanned_at_wib || '-')}</td>
+          <td class="mono txt-sm">${esc(a.scanned_at_wib || '-')}</td>
           <td><button class="btn sm primary" onclick="_expSelectedAsset='${esc(a.asset_id)}';switchTab('exp','exp-findings-tab',null);loadExposureFindings()">Inspect</button> ${scanBtn}</td>
         </tr>`;
       }).join('') : '<tr><td colspan="9" class="muted">No exposure assets scanned yet. Click Trigger Rust Agent Scan or Run Network/TLS Probe.</td></tr>';
@@ -4069,7 +4111,7 @@
       const scans = scansRes.scans || [];
       const stb = document.getElementById('exp-scans-tb');
       stb.innerHTML = scans.length ? scans.map(s => `<tr>
-        <td class="mono" style="font-size:11px">${esc(s.started_at_wib)}</td>
+        <td class="mono txt-sm">${esc(s.started_at_wib)}</td>
         <td><span class="pill">${esc(s.scan_type)}</span></td>
         <td class="mono">${esc(s.target)}</td>
         <td>${esc(s.triggered_by)}</td>
@@ -4109,13 +4151,13 @@
           tb.innerHTML = rows.length ? rows.map(r => {
             const scCls = r.readiness_score >= 85 ? 'ok' : (r.readiness_score >= 55 ? 'warn' : 'crit');
             return `<tr>
-              <td><strong>${esc(r.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(r.ip)} (${esc(r.target_key)})</div></td>
+              <td><strong>${esc(r.hostname)}</strong><div class="muted mono txt-sm">${esc(r.ip)} (${esc(r.target_key)})</div></td>
               <td><span class="pill">${esc(r.audit_kind)}</span></td>
-              <td class="mono" style="font-size:11.5px"><strong>${esc(r.protocol)}</strong><div>${esc(r.kex_algorithm)}</div></td>
-              <td class="mono" style="font-size:11.5px">${esc(r.cipher_suite)} (${r.symmetric_bits}b)<div class="muted">${esc(r.public_key_algo)}</div></td>
+              <td class="mono txt-sm"><strong>${esc(r.protocol)}</strong><div>${esc(r.kex_algorithm)}</div></td>
+              <td class="mono txt-sm">${esc(r.cipher_suite)} (${r.symmetric_bits}b)<div class="muted">${esc(r.public_key_algo)}</div></td>
               <td>${pqcGradeBadge(r.quantum_grade)}</td>
               <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${scCls}" style="width:${Math.min(100,r.readiness_score||0)}%"></div></div><span class="mono">${r.readiness_score}%</span></div></td>
-              <td style="max-width:290px; white-space:normal"><div class="mono" style="font-size:10.5px; color:var(--rastro-sky)">${esc(r.nist_reference)}</div><div class="muted" style="font-size:11px">${esc(r.remediation)}</div></td>
+              <td style="max-width:290px; white-space:normal"><div class="mono txt-xs txt-accent">${esc(r.nist_reference)}</div><div class="muted txt-sm">${esc(r.remediation)}</div></td>
             </tr>`;
           }).join('') : '<tr><td colspan="7" class="muted">No PQC audit data yet. Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan.</td></tr>';
         }
@@ -4164,12 +4206,12 @@
         const fixBtn = f.remediation_cmd && f.sensor_id ? `<button class="btn sm warn" onclick="queueExposureRemediation('${esc(f.asset_id)}','${esc(f.finding_id)}','${esc(f.sensor_id)}','${esc(f.ip)}',${JSON.stringify(f.remediation_cmd)},${JSON.stringify(f.title)})">HITL Fix</button>` : '';
         return `<tr>
           <td><strong class="mono">${f.priority_score}</strong>/100</td>
-          <td><strong>${esc(f.hostname)}</strong><div class="muted mono" style="font-size:11px">${esc(f.ip)}</div></td>
-          <td class="mono">${esc(f.cve_id)}<div class="muted" style="font-size:11px">${esc(f.category)}</div></td>
-          <td>${esc(f.title)}<div class="muted mono" style="font-size:11px">${esc(f.package_name)} ${esc(f.installed_version)} ${f.fixed_version ? '-> ' + esc(f.fixed_version) : ''}</div></td>
+          <td><strong>${esc(f.hostname)}</strong><div class="muted mono txt-sm">${esc(f.ip)}</div></td>
+          <td class="mono">${esc(f.cve_id)}<div class="muted txt-sm">${esc(f.category)}</div></td>
+          <td>${esc(f.title)}<div class="muted mono txt-sm">${esc(f.package_name)} ${esc(f.installed_version)} ${f.fixed_version ? '-> ' + esc(f.fixed_version) : ''}</div></td>
           <td>${tiBadges}</td>
           <td class="mono" style="font-size:11px; max-width:260px; white-space:normal">${esc(f.evidence)}</td>
-          <td style="white-space:nowrap">${fixBtn} <button class="btn sm ok" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','remediated')">Remediated</button> <button class="btn sm" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','accepted_risk')">Accept</button></td>
+          <td class="nowrap">${fixBtn} <button class="btn sm ok" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','remediated')">Remediated</button> <button class="btn sm" onclick="setExposureFindingStatus('${esc(f.asset_id)}','${esc(f.finding_id)}','accepted_risk')">Accept</button></td>
         </tr>`;
       }).join('') : '<tr><td colspan="7" class="muted">No matching exposure findings.</td></tr>';
     }
@@ -4186,7 +4228,7 @@
           <td class="mono">${esc(f.cve_id)}</td>
           <td><span class="pill ${isPass ? 'ok' : 'crit'}">${isPass ? 'PASS' : 'FAIL'}</span></td>
           <td>${expSevPill(f.severity)}</td>
-          <td>${esc(f.title)}<div class="muted mono" style="font-size:11px">${esc(f.evidence)}</div></td>
+          <td>${esc(f.title)}<div class="muted mono txt-sm">${esc(f.evidence)}</div></td>
           <td class="mono" style="font-size:11px; max-width:260px; white-space:normal">${esc(f.remediation_cmd || '-')}</td>
           <td>${fixBtn}</td>
         </tr>`;
