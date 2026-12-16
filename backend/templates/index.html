@@ -1053,13 +1053,16 @@
                 <select id="rtr-sensor-sel" style="min-width:210px"></select>
                 <button class="btn primary" onclick="connectRtrSession()">Connect Session</button>
                 <button class="btn danger" onclick="disconnectRtrSession()">Disconnect</button>
-                <button class="btn" onclick="toggleRtrDeploy()">Enable Live Shell (Remote)</button>
+                <button class="btn" onclick="probeCurrentRtr()">Probe Live Shell</button>
+                <button class="btn" onclick="pushRtrCoreSync()">Push Core Sync (1514/TCP)</button>
+                <button class="btn" id="rtr-dep-toggle-btn" onclick="toggleRtrDeploy()">Legacy 1-Time Bootstrap</button>
                 <button class="btn" onclick="clearRtrScreen()">Clear</button>
                 <button class="btn" onclick="exportRtrLog()">Export .txt</button>
               </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
               <span class="pill" id="rtr-st-sess">Session: Disconnected</span>
+              <span class="pill" id="rtr-st-ready">RTR Capability: Checking...</span>
               <span class="pill sky" id="rtr-st-host">Target: -</span>
               <span class="pill ok" id="rtr-st-cwd">CWD: -</span>
               <span class="pill" id="rtr-st-trans">Transport: -</span>
@@ -1092,6 +1095,7 @@
               <span class="chip" onclick="sendRtrCommand('ioa')">ioa</span>
               <span class="chip" onclick="sendRtrCommand('whoami')">whoami</span>
               <span class="chip" onclick="sendRtrCommand('ls')">ls</span>
+              <span class="chip" onclick="sendRtrCommand('self-update')">self-update</span>
               <select id="rtr-script-sel" style="width:auto; padding:4px 8px; font-size:11.5px; margin-left:auto;"></select>
               <button class="btn sm good" onclick="runSelectedRtrScript()">Run Script</button>
             </div>
@@ -2322,7 +2326,10 @@
         <div class="sensor-card" onclick="openSensorFromAnywhere('${esc(sn.id)}')">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <span style="display:flex; align-items:center; gap:7px; font-weight:700; color:#fff;"><span class="dot ${sn.status==='active'?'on':'off'}"></span>${esc(sn.name)}</span>
-            <span class="pill sky">#${esc(sn.id)}</span>
+            <span style="display:flex; gap:4px; align-items:center;">
+              <span class="pill ${sn.rtr_ready?'ok':'warn'}">${sn.rtr_ready ? `RTR v${esc(sn.rtr_version||'2.0')}` : 'Telemetry+AR'}</span>
+              <span class="pill sky">#${esc(sn.id)}</span>
+            </span>
           </div>
           <div class="mono" style="color:var(--virtus-sky); font-size:11px; margin-top:6px;">${esc(sn.ip)} · ${esc(sn.os)}</div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; font-size:11px; color:var(--muted);">
@@ -2694,7 +2701,13 @@
         <tr class="clickable ${x.id===_activeSensorId?'selected-row':''}" onclick="openSensorDeepDive('${esc(x.id)}')">
           <td class="mono"><span class="dot ${x.status==='active'?'on':'off'}" style="margin-right:6px"></span><b>#${esc(x.id)}</b> · ${esc(x.name)}<br/><span style="color:var(--muted);font-size:11px">${esc((x.groups||[]).join(','))}</span></td>
           <td class="mono">${esc(x.ip)}<br/><span style="color:var(--muted);font-size:11px">${esc(x.os)}</span></td>
-          <td><span class="pill ${x.status==='active'?'ok':'crit'}">${esc(x.status)}</span></td>
+          <td>
+            <span class="pill ${x.status==='active'?'ok':'crit'}">${esc(x.status)}</span>
+            <div style="margin-top:4px; display:flex; gap:4px; flex-wrap:wrap">
+              <span class="pill ${x.rtr_ready?'ok':'warn'}">${x.rtr_ready ? `RTR Ready v${esc(x.rtr_version||'2.0')}` : 'Telemetry + AR'}</span>
+              ${x.group_config_status==='synced'?'<span class="pill sky">1514 Synced</span>':''}
+            </div>
+          </td>
           <td class="mono">${esc(x.last_keepalive_wib || '-')}</td>
           <td onclick="event.stopPropagation()">
             <div style="display:flex;gap:5px;flex-wrap:wrap">
@@ -2760,7 +2773,7 @@
     let _rtrCmdHist = [];
     let _rtrHistIdx = -1;
     let _rtrSensorsCache = [];
-    const _rtrVerbs = ['help','clear','sysinfo','uname','ps','netstat','ifconfig','ipconfig','packages','software','hotfixes','fim','history','commands','ioa','whoami','pwd','ls','cat','hash','env','cd','kill','blockip','unblockip','route-null','restart-sensor','isolate','run','shell','runscript'];
+    const _rtrVerbs = ['help','clear','sysinfo','uname','ps','netstat','ifconfig','ipconfig','packages','software','hotfixes','fim','history','commands','ioa','whoami','pwd','ls','cat','hash','env','cd','kill','blockip','unblockip','route-null','self-update','restart-sensor','isolate','run','shell','runscript'];
 
     async function openRtrForSensor(aid) {
       _activeSensorId = aid || '000';
@@ -2789,23 +2802,53 @@
 
     function updateRtrStatusBar(sess) {
       const sEl = document.getElementById('rtr-st-sess');
+      const rEl = document.getElementById('rtr-st-ready');
       const hEl = document.getElementById('rtr-st-host');
       const cEl = document.getElementById('rtr-st-cwd');
       const tEl = document.getElementById('rtr-st-trans');
       const pEl = document.getElementById('rtr-prompt-lbl');
+      const depBtn = document.getElementById('rtr-dep-toggle-btn');
       if (!sess || sess.session_status === 'CLOSED') {
         sEl.textContent = 'Session: Disconnected'; sEl.className = 'pill warn';
+        if (rEl) { rEl.textContent = 'RTR Capability: -'; rEl.className = 'pill'; }
         hEl.textContent = 'Target: -';
         cEl.textContent = 'CWD: -';
         tEl.textContent = 'Transport: -';
         pEl.textContent = 'virtus-rtr [disconnected] #';
         return;
       }
+      const meta = _rtrSensorsCache.find(x => x.id === sess.sensor_id);
+      const isReady = sess.is_core || (meta && meta.rtr_ready);
+      if (rEl) {
+        rEl.textContent = isReady ? `RTR Ready v${meta?.rtr_version || '2.0.0'} (${meta?.rtr_core_source || 'auto-sync'})` : 'Telemetry + AR (Needs 1-Time Legacy Bootstrap)';
+        rEl.className = 'pill ' + (isReady ? 'ok' : 'warn');
+      }
+      if (depBtn) depBtn.style.display = sess.is_core ? 'none' : 'inline-flex';
       sEl.textContent = `Session: ${sess.session_id} (${sess.session_status})`; sEl.className = 'pill ok';
       hEl.textContent = `#${sess.sensor_id} ${sess.sensor_name} (${sess.sensor_ip} · ${sess.platform})`;
       cEl.textContent = `CWD: ${sess.cwd || '/'}`;
-      tEl.textContent = sess.is_core ? 'Transport: Local Core + Live Telemetry' : 'Transport: Active Response + Live Telemetry';
+      tEl.textContent = sess.is_core ? 'Transport: Local Core + 1514 Shared' : 'Transport: Active Response + 1514 Auto-Sync';
       pEl.textContent = `virtus-rtr [${sess.operator}@${sess.sensor_name}:${sess.cwd || '/'}] #`;
+    }
+
+    async function probeCurrentRtr() {
+      const sid = _rtrSession?.sensor_id || document.getElementById('rtr-sensor-sel')?.value || '000';
+      appendRtrBanner(`Probing Live RTR Shell capability on sensor #${sid}...`);
+      const d = await fetch(`/virtus-api/rtr/probe/${encodeURIComponent(sid)}`, { method:'POST' }).then(r=>r.json());
+      if (d.rtr_ready) {
+        appendRtrBanner(`Sensor #${sid} (${d.sensor_name}) is RTR READY v${d.rtr_version} (${d.core_source}): ${d.pong || 'OK'}`);
+      } else {
+        appendRtrBanner(`Sensor #${sid} (${d.sensor_name || sid}) is currently Telemetry+AR only. Click "Legacy 1-Time Bootstrap" above to enable Live Shell + hourly Self-Updater.`);
+      }
+      const fleet = await fetch('/virtus-api/edr/agents').then(r=>r.json());
+      _rtrSensorsCache = fleet.sensors || [];
+      updateRtrStatusBar(_rtrSession);
+      loadEdrFleet();
+    }
+
+    async function pushRtrCoreSync() {
+      const d = await fetch('/virtus-api/rtr/sync-core', { method:'POST' }).then(r=>r.json());
+      appendRtrBanner(`Synced RTR Core v${d.rtr_version} into 1514/TCP shared/default (${(d.synced_files||[]).join(', ')}). Connected endpoints receive updates automatically.`);
     }
 
     async function connectRtrSession(sensorOverride='') {

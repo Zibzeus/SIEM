@@ -69,8 +69,15 @@ fi
 
 mkdir -p /var/ossec/active-response/bin
 curl -skL "https://${SERVER_IP}/virtus-assets/virtus-rtr.sh" -o /var/ossec/active-response/bin/virtus-rtr || true
-chmod 750 /var/ossec/active-response/bin/virtus-rtr 2>/dev/null || true
-chown root:wazuh /var/ossec/active-response/bin/virtus-rtr 2>/dev/null || true
+curl -skL "https://${SERVER_IP}/virtus-assets/virtus-rtr-core.py" -o /var/ossec/active-response/bin/virtus-rtr-core.py || true
+curl -skL "https://${SERVER_IP}/virtus-assets/virtus-self-update.sh" -o /var/ossec/active-response/bin/virtus-self-update.sh || true
+curl -skL "https://${SERVER_IP}/virtus-assets/virtus-rtr-manifest.json" -o /var/ossec/active-response/bin/virtus-rtr-manifest.json || true
+chmod 750 /var/ossec/active-response/bin/virtus-rtr /var/ossec/active-response/bin/virtus-rtr-core.py /var/ossec/active-response/bin/virtus-self-update.sh 2>/dev/null || true
+chown root:wazuh /var/ossec/active-response/bin/virtus-rtr /var/ossec/active-response/bin/virtus-rtr-core.py 2>/dev/null || true
+if [[ -d /etc/cron.hourly ]]; then
+  printf '#!/usr/bin/env bash\n/var/ossec/active-response/bin/virtus-self-update.sh --server %s >/dev/null 2>&1 || true\n' "${SERVER_IP}" > /etc/cron.hourly/virtus-edr-update
+  chmod 755 /etc/cron.hourly/virtus-edr-update
+fi
 
 systemctl daemon-reload
 systemctl enable wazuh-agent >/dev/null 2>&1 || true

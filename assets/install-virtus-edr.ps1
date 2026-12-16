@@ -62,14 +62,20 @@ if (-not $SkipSysmon) {
   }
 }
 
-# 4. Install Virtus RTR Remote Response Responder
+# 4. Install Virtus RTR Remote Response Responder + Hourly Auto-Updater
 $ArBin = "C:\Program Files (x86)\ossec-agent\active-response\bin"
 if (Test-Path $ArBin) {
   try {
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.ps1" -OutFile "$ArBin\virtus-rtr.ps1" -UseBasicParsing
     Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.cmd" -OutFile "$ArBin\virtus-rtr.cmd" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr-core.ps1" -OutFile "$ArBin\virtus-rtr-core.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.ps1" -OutFile "$ArBin\virtus-rtr.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-self-update.ps1" -OutFile "$ArBin\virtus-self-update.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr-manifest.json" -OutFile "$ArBin\virtus-rtr-manifest.json" -UseBasicParsing
+    $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ArBin\virtus-self-update.ps1`" -ServerIP $ServerIP"
+    $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 1)
+    Register-ScheduledTask -TaskName "VirtusEdrAutoUpdate" -Action $act -Trigger $trg -User "SYSTEM" -RunLevel Highest -Force | Out-Null
   } catch {
-    Write-Warning "Virtus RTR responder download skipped ($_)"
+    Write-Warning "Virtus RTR responder setup skipped ($_)"
   }
 }
 

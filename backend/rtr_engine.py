@@ -2,10 +2,12 @@
 """Virtus RTR (CrowdStrike Falcon Real Time Response) Engine:
 Interactive endpoint command shell, live inventory/telemetry triage, cloud scripts & RBAC/Audit."""
 import base64
+import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 import uuid
@@ -17,8 +19,12 @@ from correlation_engine import utc_str_to_wib
 from edr_ioa import DEFAULT_IOA_RULES, get_sensor_telemetry, list_edr_agents, scan_behavioral_ioas
 from mitre_seams import _get_endpoint_jwt
 
+RTR_VERSION = "2.0.0"
 RTR_SESSIONS_DIR = "/var/lib/virtus-siem/rtr_sessions"
 RTR_JOBS_DIR = "/var/lib/virtus-siem/rtr_jobs"
+RTR_STATUS_PATH = "/var/lib/virtus-siem/rtr_status.json"
+SHARED_DEFAULT_DIR = "/var/ossec/etc/shared/default"
+VIRTUS_ASSETS_DIR = "/var/www/virtus-assets"
 
 DEFAULT_RTR_SCRIPTS = [
     {
@@ -82,7 +88,7 @@ READ_VERBS = {
     "packages", "software", "hotfixes", "fim", "history", "commands", "ioa",
     "whoami", "pwd", "ls", "dir", "cat", "type", "hash", "env", "cd",
 }
-ACTIVE_VERBS = {"kill", "blockip", "unblockip", "route-null", "restart-sensor", "isolate"}
+ACTIVE_VERBS = {"kill", "blockip", "unblockip", "route-null", "restart-sensor", "isolate", "self-update"}
 ADMIN_VERBS = {"run", "shell", "exec", "runscript"}
 
 RTR_COMMANDS_META = sorted(list(READ_VERBS | ACTIVE_VERBS | ADMIN_VERBS))
@@ -101,6 +107,31 @@ def _utc_now_ms():
 def _ensure_dirs():
     os.makedirs(RTR_SESSIONS_DIR, exist_ok=True)
     os.makedirs(RTR_JOBS_DIR, exist_ok=True)
+
+
+def load_rtr_status_map():
+    if not os.path.exists(RTR_STATUS_PATH):
+        return {}
+    try:
+        with open(RTR_STATUS_PATH, "r") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
+def update_sensor_rtr_status(sensor_id, info):
+    sid = str(sensor_id or "").strip()
+    if not sid:
+        return
+    _ensure_dirs()
+    st_map = load_rtr_status_map()
+    prev = st_map.get(sid) or {}
+    prev.update(info or {})
+    st_map[sid] = prev
+    tmp = RTR_STATUS_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st_map, f, indent=2)
+    os.replace(tmp, RTR_STATUS_PATH)
 
 
 def _session_path(sid):
@@ -140,6 +171,17 @@ def record_rtr_callback(job_id, payload):
     with open(tmp, "w") as f:
         json.dump(payload, f)
     os.replace(tmp, p)
+    sid = str((payload or {}).get("sensor_id") or "").strip()
+    if sid:
+        update_sensor_rtr_status(
+            sid,
+            {
+                "rtr_ready": True,
+                "rtr_version": str((payload or {}).get("rtr_version") or RTR_VERSION),
+                "core_source": str((payload or {}).get("core_source") or "remote"),
+                "last_seen_wib": utc_str_to_wib(_utc_now_ms()),
+            },
+        )
 
 
 def wait_rtr_job(job_id, timeout_sec=8.5):
@@ -298,21 +340,121 @@ def build_rtr_deploy_snippet(os_type="windows", server_ip="10.100.31.111"):
     if "win" in ok:
         cmd = (
             f"[Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
-            f"$d=\"C:\\Program Files (x86)\\ossec-agent\\active-response\\bin\"; "
-            f"Invoke-WebRequest -Uri \"https://{srv}/virtus-assets/virtus-rtr.ps1\" -OutFile \"$d\\virtus-rtr.ps1\" -UseBasicParsing; "
-            f"Invoke-WebRequest -Uri \"https://{srv}/virtus-assets/virtus-rtr.cmd\" -OutFile \"$d\\virtus-rtr.cmd\" -UseBasicParsing; "
-            f"Write-Host \"[OK] Virtus RTR Live Shell enabled on $env:COMPUTERNAME\""
+            f"$u=\"$env:TEMP\\virtus-self-update.ps1\"; "
+            f"Invoke-WebRequest -Uri \"https://{srv}/virtus-assets/virtus-self-update.ps1\" -OutFile $u -UseBasicParsing; "
+            f"& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $u -ServerIP \"{srv}\""
         )
-        notes = "Run in elevated PowerShell on the target Windows sensor to enable arbitrary `run` / `runscript` / `ls` / `kill` shell commands."
+        notes = "1-Time Legacy Bootstrap: installs thin launcher + RTR Core v2.0 + hourly Auto-Updater task (self-updates whenever server is reachable)."
     else:
-        cmd = (
-            f"curl -skL 'https://{srv}/virtus-assets/virtus-rtr.sh' -o /var/ossec/active-response/bin/virtus-rtr && "
-            f"chmod 750 /var/ossec/active-response/bin/virtus-rtr && "
-            f"chown root:wazuh /var/ossec/active-response/bin/virtus-rtr && "
-            f"echo '[OK] Virtus RTR Live Shell enabled!'"
-        )
-        notes = "Run via sudo on target Linux/macOS sensor to enable arbitrary remote OS shell commands."
+        cmd = f"curl -skL 'https://{srv}/virtus-assets/virtus-self-update.sh' | sudo bash -s -- --server {srv}"
+        notes = "1-Time Legacy Bootstrap: installs thin launcher + RTR Core v2.0 + hourly cron auto-updater on legacy Linux/macOS sensors."
     return {"os": "windows" if "win" in ok else "linux", "server_ip": srv, "command": cmd, "notes": notes}
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(65536)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def sync_rtr_core_to_shared(cfg):
+    """Build manifest & push RTR Core scripts into /var/ossec/etc/shared/default/ (1514/TCP auto-sync)."""
+    ps1_src = os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-core.ps1")
+    py_src = os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-core.py")
+    sha_ps1 = _sha256_file(ps1_src) if os.path.exists(ps1_src) else ""
+    sha_py = _sha256_file(py_src) if os.path.exists(py_src) else ""
+    manifest = {
+        "rtr_version": RTR_VERSION,
+        "sha256_ps1": sha_ps1,
+        "sha256_py": sha_py,
+        "updated_at_wib": utc_str_to_wib(_utc_now_ms()),
+    }
+    man_json = json.dumps(manifest, indent=2)
+
+    synced = []
+    if os.path.isdir(VIRTUS_ASSETS_DIR):
+        with open(os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-manifest.json"), "w") as f:
+            f.write(man_json)
+        synced.append("virtus-rtr-manifest.json (https)")
+
+    if os.path.isdir(SHARED_DEFAULT_DIR):
+        for fname in ("virtus-rtr-core.ps1", "virtus-rtr-core.py"):
+            src_f = os.path.join(VIRTUS_ASSETS_DIR, fname)
+            dst_f = os.path.join(SHARED_DEFAULT_DIR, fname)
+            if os.path.exists(src_f):
+                shutil.copy2(src_f, dst_f)
+                os.chmod(dst_f, 0o660)
+                synced.append(f"{fname} (shared/default)")
+        dst_man = os.path.join(SHARED_DEFAULT_DIR, "virtus-rtr-manifest.json")
+        with open(dst_man, "w") as f:
+            f.write(man_json)
+        os.chmod(dst_man, 0o660)
+        synced.append("virtus-rtr-manifest.json (shared/default)")
+
+    return {"ok": True, "rtr_version": RTR_VERSION, "synced_files": synced, **manifest}
+
+
+def probe_sensor_rtr(cfg, sensor_id):
+    """Probe whether an endpoint has Live RTR Shell ready and update persisted status."""
+    sensor = _resolve_sensor(cfg, sensor_id)
+    aid = sensor["id"]
+    now_wib = utc_str_to_wib(_utc_now_ms())
+    if sensor.get("is_core"):
+        info = {
+            "rtr_ready": True,
+            "rtr_version": RTR_VERSION,
+            "core_source": "local-core+shared",
+            "last_seen_wib": now_wib,
+        }
+        update_sensor_rtr_status(aid, info)
+        return {"ok": True, "sensor_id": aid, "sensor_name": _clean_rtr_output(sensor["name"]), "status": "RTR Ready", **info}
+
+    is_win = "win" in str(sensor.get("platform") or sensor.get("os") or "").lower()
+    job_id = "probe-" + uuid.uuid4().hex[:10]
+    ar_cmd = "!virtus-rtr.cmd" if is_win else "!virtus-rtr"
+    siem_ip = "10.100.31.111"
+    for s in (cfg.get("seams") or []):
+        if s.get("id") == "edr-virtus" and s.get("ip"):
+            siem_ip = s["ip"]
+            break
+    rtr_payload = {
+        "action": "ping",
+        "job_id": job_id,
+        "sensor_id": aid,
+        "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
+        "token": cfg.get("rtr_callback_token", ""),
+    }
+    try:
+        _controller_put_ar(cfg, aid, ar_cmd, alert_data={"rtr": rtr_payload})
+        res = wait_rtr_job(job_id, timeout_sec=5.5)
+    except Exception as e:
+        return {"ok": False, "sensor_id": aid, "rtr_ready": False, "status": "Probe Error", "error": str(e)}
+
+    if res is not None and int(res.get("exit_code", 1)) == 0:
+        info = {
+            "rtr_ready": True,
+            "rtr_version": str(res.get("rtr_version") or RTR_VERSION),
+            "core_source": str(res.get("core_source") or "remote"),
+            "last_seen_wib": now_wib,
+        }
+        update_sensor_rtr_status(aid, info)
+        return {"ok": True, "sensor_id": aid, "sensor_name": _clean_rtr_output(sensor["name"]), "status": "RTR Ready", "pong": res.get("stdout", ""), **info}
+
+    info = {"rtr_ready": False, "rtr_version": "", "core_source": "telemetry-only", "last_probe_wib": now_wib}
+    update_sensor_rtr_status(aid, info)
+    return {
+        "ok": True,
+        "sensor_id": aid,
+        "sensor_name": _clean_rtr_output(sensor["name"]),
+        "status": "Telemetry + AR (Needs 1-Time Legacy Bootstrap)",
+        "deploy_snippet": build_rtr_deploy_snippet("windows" if is_win else "linux", siem_ip),
+        **info,
+    }
 
 
 def _controller_get(cfg, path):
@@ -407,6 +549,7 @@ def _help_text(sensor):
         "  blockip <ip>              Block IP via endpoint firewall / route-null\n"
         "  unblockip <ip>            Remove IP firewall block\n"
         "  isolate                   Enqueue HITL Host Isolation approval\n"
+        "  self-update               Sync RTR Core & pull latest responder updates\n"
         "  restart-sensor            Restart endpoint sensor daemon\n"
         "  clear                     Clear terminal output"
     )
@@ -560,6 +703,32 @@ def _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append
             return 126, "policy-gate", "", "Refusing to restart Core SIEM Manager from RTR terminal."
         res = _controller_put_ar(cfg, aid, "restart-wazuh0")
         return 0, "active-response", f"Sensor #{aid} restart command dispatched: {res.get('message','OK')}", ""
+
+    if verb == "self-update":
+        siem_ip = "10.100.31.111"
+        for s in (cfg.get("seams") or []):
+            if s.get("id") == "edr-virtus" and s.get("ip"):
+                siem_ip = s["ip"]
+                break
+        if sensor.get("is_core"):
+            sync_res = sync_rtr_core_to_shared(cfg)
+            return 0, "local-core+shared", f"Core RTR v{RTR_VERSION} synced to 1514/TCP shared/default:\n" + "\n".join(f"- {f}" for f in sync_res.get("synced_files", [])), ""
+        job_id = "upd-" + uuid.uuid4().hex[:10]
+        ar_cmd = "!virtus-rtr.cmd" if is_win else "!virtus-rtr"
+        rtr_payload = {
+            "action": "self_update",
+            "job_id": job_id,
+            "sensor_id": aid,
+            "server_ip": siem_ip,
+            "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
+            "token": cfg.get("rtr_callback_token", ""),
+        }
+        _controller_put_ar(cfg, aid, ar_cmd, alert_data={"rtr": rtr_payload})
+        res = wait_rtr_job(job_id, timeout_sec=12.0)
+        if res is not None:
+            return int(res.get("exit_code", 0)), "self-updater", str(res.get("stdout") or "Updated"), str(res.get("stderr") or "")
+        snip = build_rtr_deploy_snippet("windows" if is_win else "linux", siem_ip)
+        return 124, "remote-timeout", "", f"Endpoint has not installed the self-updater yet. Run once on target host:\n  {snip['command']}"
 
     if verb == "isolate":
         target = sensor["ip"] if sensor["ip"] not in ("-", "127.0.0.1", "any") else sensor["name"]
@@ -719,7 +888,9 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
                             siem_ip = s["ip"]
                             break
                     rtr_payload = {
+                        "action": "exec",
                         "job_id": job_id,
+                        "sensor_id": sensor["id"],
                         "cmd_b64": base64.b64encode(os_cmd.encode("utf-8")).decode("ascii"),
                         "cwd": sess.get("cwd") or ("C:\\" if is_win else "/root"),
                         "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
@@ -734,7 +905,16 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
                         err = str(res.get("stderr") or "")
                         if res.get("cwd"):
                             sess["cwd"] = str(res["cwd"])
-                        trans = "remote-shell"
+                        trans = f"remote-shell ({res.get('core_source','remote')})"
+                        update_sensor_rtr_status(
+                            sensor["id"],
+                            {
+                                "rtr_ready": True,
+                                "rtr_version": str(res.get("rtr_version") or RTR_VERSION),
+                                "core_source": str(res.get("core_source") or "remote"),
+                                "last_seen_wib": utc_str_to_wib(_utc_now_ms()),
+                            },
+                        )
                     else:
                         snip = build_rtr_deploy_snippet("windows" if is_win else "linux", siem_ip)
                         rc = 124

@@ -55,7 +55,9 @@ from rtr_engine import (
     list_all_rtr_scripts,
     list_rtr_history,
     list_rtr_sessions,
+    probe_sensor_rtr,
     record_rtr_callback,
+    sync_rtr_core_to_shared,
 )
 from soc_platform import (
     DEFAULT_CONNECTORS,
@@ -3103,6 +3105,26 @@ def rtr_callback_endpoint():
         return jsonify({"error": "job_id required"}), 400
     record_rtr_callback(jid, body)
     return jsonify({"ok": True})
+
+
+@app.route("/virtus-api/rtr/probe/<path:aid>", methods=["POST"])
+@require_auth(is_api=True)
+def rtr_probe_endpoint(aid):
+    cfg = load_config()
+    res = probe_sensor_rtr(cfg, aid)
+    append_audit("rtr_probe", request.virtus_user, "virtus_rtr", "probe_rtr", target=str(aid), policy_decision="ALLOW" if res.get("rtr_ready") else "TELEMETRY_ONLY")
+    return jsonify(res)
+
+
+@app.route("/virtus-api/rtr/sync-core", methods=["POST"])
+@require_auth(is_api=True)
+def rtr_sync_core_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    res = sync_rtr_core_to_shared(cfg)
+    append_audit("rtr_sync", request.virtus_user, "virtus_rtr", "sync_core_shared", target="shared/default", policy_decision="ALLOW", details=res)
+    return jsonify(res)
 
 
 @app.route("/virtus-api/ioa/rules", methods=["GET", "POST"])

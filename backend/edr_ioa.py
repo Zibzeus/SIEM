@@ -160,11 +160,22 @@ def _clean_dict(d):
     return out
 
 
+def _load_rtr_status_map():
+    p = "/var/lib/virtus-siem/rtr_status.json"
+    try:
+        with open(p, "r") as f:
+            import json
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
 def list_edr_agents(cfg):
     """Fetch enrolled endpoint sensors via local controller API and return white-labeled WIB fleet inventory."""
     seams = cfg.get("seams") or []
     edr_seam = next((s for s in seams if s.get("id") == "edr-virtus"), None)
     base_url = (edr_seam or {}).get("base_url") or "https://127.0.0.1:55000"
+    rtr_map = _load_rtr_status_map()
 
     agents_raw = []
     api_ok = False
@@ -195,6 +206,8 @@ def list_edr_agents(cfg):
         ).strip() or os_plat
         ver = str(a.get("version") or "").replace("Wazuh", "Virtus EDR")
         status_raw = str(a.get("status") or "unknown").lower()
+        is_core = aid == "000"
+        rst = rtr_map.get(aid) or {}
         sensors.append(
             {
                 "id": aid,
@@ -208,7 +221,12 @@ def list_edr_agents(cfg):
                 "last_keepalive": a.get("lastKeepAlive") or "",
                 "last_keepalive_wib": utc_str_to_wib(a.get("lastKeepAlive")),
                 "registered_wib": utc_str_to_wib(a.get("dateAdd")),
-                "is_core": aid == "000",
+                "is_core": is_core,
+                "rtr_ready": True if is_core else bool(rst.get("rtr_ready")),
+                "rtr_version": "2.0.0" if is_core else str(rst.get("rtr_version") or ""),
+                "rtr_core_source": "local-core+shared" if is_core else str(rst.get("core_source") or "telemetry-only"),
+                "rtr_last_seen_wib": str(rst.get("last_seen_wib") or ""),
+                "group_config_status": str(a.get("group_config_status") or "synced"),
             }
         )
 
