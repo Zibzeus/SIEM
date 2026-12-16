@@ -1,0 +1,150 @@
+<!--
+  ==========================================================================
+  ExtraHop -> Wazuh 4.14.10  ::  DECODERS
+  Target: /var/ossec/etc/decoders/00-extrahop_decoders.xml
+
+  Menangani DUA format yang TERBUKTI hidup bersamaan di sensor yang sama
+  (diukur dari archives.json: 421.611 + 39.188 + 92 event):
+
+  A. format lama  CEF:0|ExtraHop|Reveal(x)|<fw>|<sig>|...|
+     msg = JSON BERSARANG  (record.client.*, record.server.*)
+
+  B. format baru  CEF:0|ExtraHop|RevealX|<fw>|<sig>|...|
+     sig = nama event huruf kecil (dns_request, dns_response, ssl_open,
+     ssl_close, ssl_alert, http, flow)
+     ext = cs1=<sig> cs1Label=recordType   (flow: cs1Label=direction)
+     msg = {event, timestamp, record:{...RATA...}, direction?}
+
+  PERBEDAAN YANG WAJIB DIKETAHUI (diukur, bukan asumsi):
+    - RevealX memakai field RATA   : record.qname, record.clientAddr,
+                                     record.serverAddr, record.clientIsExternal
+    - format lama memakai BERSARANG: record.client.senderAddr, record.server.*
+    - RevealX flow menaruh "direction" di TOP LEVEL msg, bukan di record.
+    - RevealX TIDAK mengirim record.hostname / device name / flowId.
+  Karena decoder tidak memetakan ulang apa pun, kedua bentuk masuk apa adanya
+  dan dibedakan lewat field "record.event" + nama decoder.
+
+  ==========================================================================
+  ATURAN HASIL EKSPERIMEN (Wazuh 4.14.10, diverifikasi runtime)
+  ==========================================================================
+
+  1. DECODER PERTAMA YANG MATCH MENANG; sisanya tidak dievaluasi. Urutan
+     ditentukan nama file (alfabetis) lalu urutan dalam file. Karena itu:
+       - file ini berprefix "00-" agar menang atas ods-cef_decoders.xml
+       - eh-detection HARUS di atas semua decoder recordstore
+       - eh-revealx-escaped HARUS di atas eh-revealx (lihat poin 7)
+
+  2. PREDECODER BUTUH MILIDETIK PADA TIMESTAMP.
+     "2026-11-12T00:00:00Z ..."  -> program_name TIDAK di-set -> decoder
+     ber-<program_name> tidak pernah match, event jatuh ke ods-cef.
+     "2026-11-12T00:00:00.000Z ..." -> program_name=CEF -> match.
+     Ini jebakan saat menguji dengan sampel sintetis. Data ExtraHop asli
+     selalu memakai milidetik, jadi aman untuk produksi.
+
+  3. JANGAN PAKAI <parent>/<child>. Hanya child PERTAMA dieksekusi.
+
+  4. <regex> DAN <plugin_decoder> TIDAK BISA DIGABUNG dalam satu decoder
+     -> ERROR (2111) + ERROR (7311).
+
+  5. JSON_Decoder hanya menerima offset="after_prematch" / "after_regex".
+
+  6. BATAS KERAS REGEX ~1024 KARAKTER -> ERROR (1104) -> ERROR (2107) ->
+     analysisd GAGAL START. JSON_Decoder tidak punya batas ini (sampel
+     2.520 byte ter-decode penuh).
+
+  7. CEF ESCAPING MEMBUAT SEBAGIAN JSON TIDAK VALID (terbukti di data live:
+     14 dari 97.548 record RevealX = 0,014%). Dua pola perusaknya:
+        - "\\=" di query string  (cup2key\=ML-DSA-44-10:...)
+        - "\\"" di nested JSON   (data:"{\"dv3\":0}")
+     JSON_Decoder tidak melakukan CEF-unescape, gagal parse, dan menghasilkan
+     NOL field TANPA error (event tetap match decoder, rule tetap jalan).
+     Wazuh tidak mau lanjut ke decoder berikutnya setelah satu decoder match,
+     jadi fallback berbasis regex dipasang DI DEPAN dengan prematch yang
+     mensyaratkan adanya backslash. Diukur: 0 dari 14 record ber-backslash
+     yang JSON-nya masih valid, sehingga tidak ada record sehat yang direbut.
+
+  8. NAMA FIELD BERTITIK diterima dan muncul sebagai JSON bersarang
+     (data.record.qname di indexer). ARRAY juga sampai (record.answers
+     muncul sebagai list of dict di data).
+
+  9. Field "null" JSON menjadi STRING 'null', bukan field kosong. Rule yang
+     menguji ketiadaan nilai harus memakai ^null$ atau negasi, bukan
+     menganggap field absen.
+  ==========================================================================
+-->
+
+<!-- ==========================================================================
+     1. DETECTIONS  (signature id = "1", ekstensi key=value, BUKAN JSON)
+     Ditempatkan paling atas karena signature "1" tidak boleh jatuh ke
+     decoder recordstore yang mengharapkan JSON.
+     ========================================================================== -->
+<decoder name="eh-detection">
+  <program_name>^CEF$</program_name>
+  <prematch type="pcre2">\|ExtraHop\|(?:Reveal\(x\)|RevealX)\|[^|]*\|1\|</prematch>
+  <regex type="pcre2">^\d+\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|([^|]*)\|([^|]*)\|(?:(?=.*\bcn2=(\d+)))?(?:(?=.*\bcs1=([^\s]+)))?(?:(?=.*\bcs2=([^\s]+)))?(?:(?=.*\bcs3=(\d+)))?(?:(?=.*\bstart=([^\s]+)))?(?:(?=.*\bend=([^\s]+)))?(?:(?=.*\b(?:src\.ipaddr|src)=(\d+\.\d+\.\d+\.\d+)\b))?(?:(?=.*\b(?:dst\.ipaddr|dst)=(\d+\.\d+\.\d+\.\d+)\b))?(?:(?=.*\b(?:src\.device\.macaddr|src)=((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\b))?(?:(?=.*\b(?:dst\.device\.macaddr|dst)=((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\b))?(?:(?=.*\bsrc\.hostname=([^\s]+)))?(?:(?=.*\bdst\.hostname=([^\s]+)))?(?:(?=.*\bmsg=(.*)$))?</regex>
+  <order>detection.title,detection.cef_severity,detection.risk_score,detection.url,detection.category,detection.id,detection.start,detection.end,detection.src_ip,detection.dst_ip,detection.src_mac,detection.dst_mac,detection.src_host,detection.dst_host,detection.description</order>
+</decoder>
+
+<!-- Fallback detection tanpa milidetik di timestamp syslog -->
+<decoder name="eh-detection">
+  <prematch type="pcre2">CEF:\d+\|ExtraHop\|(?:Reveal\(x\)|RevealX)\|[^|]*\|1\|</prematch>
+  <regex type="pcre2">CEF:\d+\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|([^|]*)\|([^|]*)\|(?:(?=.*\bcn2=(\d+)))?(?:(?=.*\bcs1=([^\s]+)))?(?:(?=.*\bcs2=([^\s]+)))?(?:(?=.*\bcs3=(\d+)))?(?:(?=.*\bstart=([^\s]+)))?(?:(?=.*\bend=([^\s]+)))?(?:(?=.*\b(?:src\.ipaddr|src)=(\d+\.\d+\.\d+\.\d+)\b))?(?:(?=.*\b(?:dst\.ipaddr|dst)=(\d+\.\d+\.\d+\.\d+)\b))?(?:(?=.*\b(?:src\.device\.macaddr|src)=((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\b))?(?:(?=.*\b(?:dst\.device\.macaddr|dst)=((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2})\b))?(?:(?=.*\bsrc\.hostname=([^\s]+)))?(?:(?=.*\bdst\.hostname=([^\s]+)))?(?:(?=.*\bmsg=(.*)$))?</regex>
+  <order>detection.title,detection.cef_severity,detection.risk_score,detection.url,detection.category,detection.id,detection.start,detection.end,detection.src_ip,detection.dst_ip,detection.src_mac,detection.dst_mac,detection.src_host,detection.dst_host,detection.description</order>
+</decoder>
+
+<!-- ==========================================================================
+     2. FALLBACK untuk RevealX ber-escape (JSON rusak karena CEF escaping).
+     Prematch mensyaratkan minimal satu backslash di baris -> hanya record
+     yang benar-benar rusak yang masuk sini. HARUS di atas eh-revealx.
+     Field yang diambil sengaja hanya inti yang stabil; sisanya tidak bisa
+     diandalkan tanpa parse JSON penuh.
+     ========================================================================== -->
+<decoder name="eh-revealx-escaped">
+  <program_name>^CEF$</program_name>
+  <prematch type="pcre2">\|ExtraHop\|RevealX\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|[^\n]*\\</prematch>
+  <regex type="pcre2">"event":"([^"]*)".*?"clientAddr":"([^"]*)".*?"serverAddr":"([^"]*)"(?:.*?"host":"([^"]*)")?(?:.*?"method":"([^"]*)")?(?:.*?"uri":"([^"]*)")?(?:.*?"qname":"([^"]*)")?(?:.*?"qtype":"([^"]*)")?(?:.*?"statusCode":(\d+))?(?:.*?"serverPort":(\d+))?</regex>
+  <order>event,record.clientAddr,record.serverAddr,record.host,record.method,record.uri,record.qname,record.qtype,record.statusCode,record.serverPort</order>
+</decoder>
+
+<!-- ==========================================================================
+     3. RECORDSTORE format lama (product "Reveal(x)")
+     Prematch berakhir tepat di "msg=" -> JSON_Decoder mulai di awal objek.
+     ========================================================================== -->
+<decoder name="eh-recordstore">
+  <program_name>^CEF$</program_name>
+  <prematch type="pcre2">\|ExtraHop\|Reveal\(x\)\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|.*?\bmsg=</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>
+
+<!-- ==========================================================================
+     VARIAN TANPA MILIDETIK.
+     Predecoder hanya men-set program_name=CEF bila header syslog punya .mmm.
+     Sensor kadang mengirim "2026-11-12T13:48:43Z" (tanpa ms) -> program_name
+     kosong -> decoder ber-<program_name> tidak match -> event jatuh ke
+     ods-cef dan field menjadi cef_msg (JSON UTUH, tidak bisa di-drill-down).
+     Terukur: 63 dari 63 kegagalan berheader tanpa-ms; 68.196 dari 68.196
+     keberhasilan berheader dengan-ms.
+     Pada jalur tanpa-ms, "CEF:" TIDAK dilucuti predecoder, jadi prematch
+     di sini diawali "CEF:". Dua varian wajib ada; keduanya memakai
+     JSON_Decoder yang sama sehingga bentuk data identik.
+     ========================================================================== -->
+<decoder name="eh-revealx">
+  <prematch type="pcre2">\|ExtraHop\|RevealX\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|.*?\bmsg=</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>
+
+<decoder name="eh-recordstore">
+  <prematch type="pcre2">\|ExtraHop\|Reveal\(x\)\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|.*?\bmsg=</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>
+
+<!-- ==========================================================================
+     4. RECORDSTORE format baru (product "RevealX") -> JSON penuh.
+     cs1Label bisa "recordType" (mayoritas) atau "direction" (flow);
+     prematch sengaja tidak memeriksa cs1Label, yang penting posisi msg=.
+     ========================================================================== -->
+<decoder name="eh-revealx">
+  <program_name>^CEF$</program_name>
+  <prematch type="pcre2">\|ExtraHop\|RevealX\|[^|]*\|[^|]*\|[^|]*\|[^|]*\|.*?\bmsg=</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>

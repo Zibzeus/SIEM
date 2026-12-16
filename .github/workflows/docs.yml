@@ -1,0 +1,26 @@
+name: Build Docs-as-Code Portal
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
+
+jobs:
+  build-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MkDocs Material
+        run: pip install mkdocs-material
+      - name: Build Documentation Strictly
+        run: mkdocs build --strict -f docs/mkdocs.yml -d site
+      - name: Upload Built Docs Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtus-siem-docs
+          path: site/

@@ -1,0 +1,61 @@
+site_name: Virtus SIEM & Agentic SOC — Documentation
+site_description: Panduan lengkap penggunaan Virtus Enterprise SIEM, EDR, IOA, Correlation, MITRE, Case SLA, Custom AI Agents & Multi-Tenant Governance.
+site_url: https://10.100.31.111/virtus-docs/
+
+theme:
+  name: material
+  font: false
+  logo: assets/virtus-mark.png
+  favicon: assets/favicon.ico
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue
+      accent: light blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - scheme: default
+      primary: blue
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+extra_css:
+  - stylesheets/virtus.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Beranda: index.md
+  - Quickstart 5 Menit: quickstart.md
+  - Monitoring & Hunting:
+      - Fast Search & Timeline WIB: search-timeline.md
+      - EDR Fleet, Installer & IOA: edr-ioa.md
+      - Correlations, Graph & Sigma: correlations-graph.md
+      - IOC Sweep, MITRE & Seams: ioc-mitre-seams.md
+  - Operations & AI:
+      - Cases, SLA & HTML/PDF Report: cases-reports.md
+      - AI Advisor, Skills & Agents: ai-agents-skills.md
+  - Governance & API:
+      - Policy, MSSP, HITL & Watchdog: governance-mssp.md
+      - API, 19 MCP Tools & Docs-as-Code: api-mcp-reference.md

@@ -1,0 +1,90 @@
+# Virtus Enterprise SIEM & Agentic SOC Platform
+
+**Virtus SIEM** is an open-source, white-labeled **SIEM + NDR + EDR + Agentic SOC** security analytics platform powered by **ClickHouse OLAP**, **ExtraHop Reveal(x) NDR**, **Endpoint Command Telemetry**, **Behavioral IOAs**, **14-Tactic MITRE ATT&CK Mapping**, and **Human-in-the-Loop (HITL) AI SOC Agents**.
+
+All timestamps across dashboards, histograms, correlation stories, exported reports, and AI context default cleanly to **WIB (`Asia/Jakarta`, UTC+7)**.
+
+---
+
+## Core Capabilities
+
+- **ClickHouse Fast Search & Stacked SVG Histogram (WIB):** Millisecond Simple Search (`source:ndr`, `source:10.100.31.101`, `sev:critical`, `risk:>=70`, `mitre:T1071`, free text) with zero-filled contiguous WIB severity timeline charts.
+- **ExtraHop Reveal(x) NDR & Syslog CEF Integration:** Custom CEF/ODS decoders and correlation rules separating Source Sensor IP, Network Src/Dst IP & MAC addresses, and Risk Scores.
+- **Virtus EDR Fleet, One-Click Installers & Process Command Capture:**
+  - Hosted bootstrap scripts for **Windows** (`install-virtus-edr.ps1` + Sysmon64 + EventID `4688` CommandLine + PowerShell `4104`), **Linux** (`install-virtus-edr.sh` + `auditd execve` full command arguments), and **macOS**.
+  - **CrowdStrike-style Process & Command Explorer** (`proc_name`, `proc_cmd`, `proc_parent`, `proc_user`, `proc_pid`).
+  - **12 Behavioral IOA (Indicators of Attack) Signatures** (real-time + retrospection + custom IOA regex builder).
+- **Real-Time & Retrospection Correlation Engine + Visual Attack Graph:**
+  - Streaming correlation rules (`101060–101068`, `102000–102013`) + ClickHouse historical retrospection connecting cross-source **NDR + Endpoint** stories.
+  - **Attack Path SVG Graph** (`Sensor → Source → Target → MITRE`), **Entity Risk-Based Alerting (RBA)** leaderboard, and **Sigma YAML Importer + 30d Historical Dry-Run**.
+- **Retroactive IOC Sweep & Pull-Based Seam Registry:**
+  - Import IOCs in plain text, CSV, **STIX 2.1**, or **MISP JSON** and sweep 30d/90d ClickHouse history.
+  - On-demand contextual pull across **NDR, EDR, Identity, CDR, NGFW, and Threat Intel (VT / AbuseIPDB / OTX)**.
+- **Incident Case Management, SLA & Branded HTML/Print-PDF Reports:**
+  - Full case lifecycle (`OPEN` → `INVESTIGATING` → `CONTAINED` → `RESOLVED`), automatic **MTTA / MTTR SLA**, and standalone printable HTML reports with embedded logo and SVG graphs.
+- **SKILL.md Studio, Custom AI Agent Studio & 19-Tool MCP Server:**
+  - Create/upload `SKILL.md` SOP playbooks, build custom AI SOC Agents bound to specific skills & read-only tools, and expose **19 read-only MCP tools** via `/virtus-mcp` for Claude Desktop, Gemini CLI, or Codex.
+- **Per-Company MSSP Governance, HITL, FinOps & Immutable Audit:**
+  - Independent Policy & Compliance profiles per company/tenant (**ISO 27001:2022**, **NIST CSF 2.0**, **UU PDP 27/2022 & BSSN**, **OJK POJK 11/2022**, **PCI-DSS 4.0**, **SOC 2 Type II**, **HIPAA**) with 1-click industry presets & custom controls.
+  - Tier-2 **Human-in-the-Loop (HITL)** approval gate, live firewall/EDR connectors (`FortiGate`, `Palo Alto`, `MikroTik`, `Webhook`), Telegram inline approvals, AI FinOps token circuit breaker, and **SHA-256 hash-chained audit ledger**.
+- **Built-In Docs-as-Code Portal (MkDocs Material):** Served directly inside the app at `/virtus-docs/`.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── backend/                # Flask API, AI Agent Studio, EDR/IOA, Reports, Scheduler & UI templates
+│   ├── skills/             # Built-in SOC SKILL.md SOP playbooks
+│   └── templates/          # Console & Login HTML UI
+├── assets/                 # Branding images & Windows/Linux/macOS EDR bootstrap installers
+├── clickhouse/             # Full ClickHouse OLAP schema DDL (12 tables)
+├── detection-rules/        # Endpoint agent.conf policy, CEF/ExtraHop decoders & IOA/Correlation rules
+├── deploy/                 # install.sh, systemd unit files & Nginx reverse proxy template
+├── docs/                   # Docs-as-Code Markdown guides + mkdocs.yml
+├── config.example.json     # Sanitized platform configuration template
+├── .env.example            # Environment variables template for service credentials
+└── .github/workflows/      # CI workflow validating MkDocs documentation build
+```
+
+---
+
+## Quick Deployment (Ubuntu / Debian)
+
+1. Ensure prerequisites are running on the SIEM host: **ClickHouse Server (`8123`)**, **Nginx**, **Python 3.10+**, and the **Endpoint/Telemetry Collector Engine (`514`, `1514`, `1515`, `55000`)**.
+2. Clone this repository and run the installer:
+
+```bash
+git clone https://github.com/Zibzeus/SIEM.git
+cd SIEM
+chmod +x deploy/install.sh
+sudo ./deploy/install.sh
+```
+
+3. Configure your credentials (never committed to Git):
+
+```bash
+sudo nano /etc/virtus-siem/virtus.env
+sudo nano /etc/virtus-siem/config.json
+sudo systemctl restart virtus-siem-api virtus-scheduler
+```
+
+4. Access the console at **`https://<YOUR-SERVER-IP>/virtus/`** and documentation at **`https://<YOUR-SERVER-IP>/virtus-docs/`**.
+
+---
+
+## Docs-as-Code Local Build
+
+```bash
+pip install mkdocs-material
+mkdocs serve -f docs/mkdocs.yml
+# Or build static output:
+mkdocs build --strict -f docs/mkdocs.yml -d site
+```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).

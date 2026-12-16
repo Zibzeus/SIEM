@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Virtus SIEM — Sign In</title>
+  <link rel="icon" href="/virtus-assets/favicon.ico" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top right, #112a52 0%, #080f1d 60%, #050a14 100%);
+      color: #e6eefc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: 400px;
+      max-width: calc(100vw - 32px);
+      background: rgba(15, 25, 45, 0.94);
+      border: 1px solid #233860;
+      border-radius: 16px;
+      padding: 34px 30px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .logo-wrap { text-align: center; margin-bottom: 18px; }
+    .logo-wrap img { height: 112px; }
+    h1 { font-size: 20px; margin: 8px 0 4px; text-align: center; letter-spacing: 0.3px; }
+    p.sub { font-size: 13px; color: #91a4c9; text-align: center; margin: 0 0 22px; }
+    label { display: block; font-size: 12px; color: #91a4c9; margin-bottom: 6px; }
+    input {
+      width: 100%;
+      padding: 11px 13px;
+      margin-bottom: 15px;
+      background: #08101f;
+      border: 1px solid #273e69;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus { border-color: #1a7fd4; }
+    button {
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(135deg, #005a9c, #1a7fd4);
+      border: 1px solid #3b82f6;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    .err {
+      display: none;
+      background: rgba(215, 38, 38, 0.18);
+      border: 1px solid #d72626;
+      color: #fca5a5;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+    .foot { text-align: center; margin-top: 18px; font-size: 11px; color: #64779c; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo-wrap">
+      <img src="/virtus-assets/virtus-login.png" alt="Virtus SIEM" />
+    </div>
+    <h1>Virtus SIEM</h1>
+    <p class="sub">Agentic SOC, ClickHouse Fast Search &amp; NDR Operations</p>
+    <div id="err" class="err"></div>
+    <form id="login-form">
+      <label for="user">Username</label>
+      <input id="user" type="text" autocomplete="username" required autofocus />
+      <label for="pass">Password</label>
+      <input id="pass" type="password" autocomplete="current-password" required />
+      <button type="submit" id="btn">Sign In to Virtus SIEM</button>
+    </form>
+    <div class="foot">Virtus Security Operations Platform</div>
+  </div>
+
+  <script>
+    document.getElementById('login-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var err = document.getElementById('err');
+      var btn = document.getElementById('btn');
+      err.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Signing in...';
+      try {
+        var r = await fetch('/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'osd-xsrf': 'true' },
+          body: JSON.stringify({
+            username: document.getElementById('user').value.trim(),
+            password: document.getElementById('pass').value
+          })
+        });
+        if (r.ok) {
+          window.location.href = '/virtus/';
+          return;
+        }
+        err.textContent = 'Invalid username or password.';
+        err.style.display = 'block';
+      } catch (ex) {
+        err.textContent = 'Connection error: ' + ex;
+        err.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sign In to Virtus SIEM';
+      }
+    });
+  </script>
+</body>
+</html>

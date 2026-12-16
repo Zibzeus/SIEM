@@ -1,0 +1,283 @@
+CREATE DATABASE IF NOT EXISTS virtus_siem;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.ai_advisories
+(
+    `ts` DateTime64(3, 'UTC'),
+    `alert_id` String,
+    `detection_id` String,
+    `rule_id` LowCardinality(String),
+    `rule_level` UInt8,
+    `title` String,
+    `src_ip` String,
+    `dst_ip` String,
+    `verdict` LowCardinality(String),
+    `confidence` UInt8,
+    `summary` String,
+    `mitre_tactic` String,
+    `mitre_technique` String,
+    `recommended_actions` Array(String),
+    `threat_intel_json` String,
+    `model_used` String,
+    `latency_ms` UInt32,
+    `status` LowCardinality(String)
+)
+ENGINE = MergeTree
+ORDER BY (ts, alert_id)
+TTL toDateTime(ts) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.alerts
+(
+    `ts` DateTime64(3, 'UTC'),
+    `alert_id` String,
+    `rule_id` LowCardinality(String),
+    `rule_level` UInt8,
+    `rule_description` String,
+    `rule_groups` Array(String),
+    `mitre_ids` Array(String),
+    `agent_id` LowCardinality(String),
+    `agent_name` LowCardinality(String),
+    `decoder_name` LowCardinality(String),
+    `location` String,
+    `source` LowCardinality(String),
+    `src_ip` String,
+    `dst_ip` String,
+    `src_mac` String,
+    `dst_mac` String,
+    `det_id` String,
+    `det_title` String,
+    `det_category` String,
+    `det_risk_score` UInt16,
+    `det_cef_severity` UInt8,
+    `det_url` String,
+    `det_description` String,
+    `full_log` String,
+    `raw_json` String,
+    `source_ip` String DEFAULT '',
+    `proc_name` String DEFAULT '',
+    `proc_cmd` String DEFAULT '',
+    `proc_parent` String DEFAULT '',
+    `proc_user` String DEFAULT '',
+    `proc_pid` String DEFAULT '',
+    `ioa_id` LowCardinality(String) DEFAULT '',
+    `ioa_name` String DEFAULT '',
+    INDEX idx_src_ip src_ip TYPE bloom_filter GRANULARITY 4,
+    INDEX idx_dst_ip dst_ip TYPE bloom_filter GRANULARITY 4,
+    INDEX idx_title det_title TYPE tokenbf_v1(10240, 3, 0) GRANULARITY 4,
+    INDEX idx_log full_log TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4,
+    INDEX idx_source_ip source_ip TYPE bloom_filter GRANULARITY 4,
+    INDEX idx_proc_cmd proc_cmd TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(ts)
+ORDER BY (rule_level, rule_id, ts)
+TTL toDateTime(ts) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.approval_queue
+(
+    `id` String,
+    `created_at` DateTime64(3, 'UTC'),
+    `expires_at` DateTime64(3, 'UTC'),
+    `alert_id` String,
+    `detection_id` String,
+    `title` String,
+    `src_ip` String,
+    `dst_ip` String,
+    `action_tier` UInt8,
+    `action_type` LowCardinality(String),
+    `target` String,
+    `proposed_params` String,
+    `ai_verdict` LowCardinality(String),
+    `ai_confidence` UInt8,
+    `ai_summary` String,
+    `cited_evidence` String,
+    `status` LowCardinality(String),
+    `decided_by` String,
+    `decided_at` DateTime64(3, 'UTC'),
+    `decision_note` String,
+    `human_verdict` LowCardinality(String),
+    `execution_result` String
+)
+ENGINE = ReplacingMergeTree(decided_at)
+ORDER BY id
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.audit_ledger
+(
+    `ts` DateTime64(3, 'UTC'),
+    `seq` UInt64,
+    `event_type` LowCardinality(String),
+    `actor` String,
+    `agent_name` LowCardinality(String),
+    `action` String,
+    `target` String,
+    `policy_decision` LowCardinality(String),
+    `prompt_hash` String,
+    `evidence_refs` String,
+    `details_json` String,
+    `prev_hash` String,
+    `entry_hash` String
+)
+ENGINE = MergeTree
+ORDER BY (seq, ts)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.cases
+(
+    `case_id` String,
+    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `created_at` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `updated_at` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `title` String,
+    `severity` LowCardinality(String),
+    `status` LowCardinality(String) DEFAULT 'OPEN',
+    `assignee` String DEFAULT 'unassigned',
+    `incident_id` String DEFAULT '',
+    `entity_ip` String DEFAULT '',
+    `sources` String DEFAULT '[]',
+    `mitre_tactics` String DEFAULT '[]',
+    `mitre_techniques` String DEFAULT '[]',
+    `first_alert_ts` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `ack_ts` Nullable(DateTime64(3, 'UTC')),
+    `resolved_ts` Nullable(DateTime64(3, 'UTC')),
+    `sla_minutes` UInt32 DEFAULT 60,
+    `summary` String DEFAULT '',
+    `ai_report_md` String DEFAULT '',
+    `notes_json` String DEFAULT '[]',
+    `evidence_json` String DEFAULT '[]'
+)
+ENGINE = ReplacingMergeTree(updated_at)
+ORDER BY (case_id)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.correlated_incidents
+(
+    `incident_id` String,
+    `created_at` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `rule_id` String,
+    `rule_name` String,
+    `severity` LowCardinality(String),
+    `entity_ip` String,
+    `entity_host` String,
+    `sources` String,
+    `mitre_tactics` String,
+    `mitre_techniques` String,
+    `event_count` UInt32,
+    `first_seen` DateTime64(3, 'UTC'),
+    `last_seen` DateTime64(3, 'UTC'),
+    `span_seconds` UInt32,
+    `risk_score` UInt16,
+    `story_summary` String,
+    `timeline_json` String,
+    `ai_analysis` String DEFAULT '',
+    `status` LowCardinality(String) DEFAULT 'open'
+)
+ENGINE = ReplacingMergeTree(created_at)
+ORDER BY (incident_id)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.eval_shadow
+(
+    `ts` DateTime64(3, 'UTC'),
+    `alert_id` String,
+    `approval_id` String,
+    `title` String,
+    `ai_verdict` LowCardinality(String),
+    `ai_confidence` UInt8,
+    `human_verdict` LowCardinality(String),
+    `agreed` UInt8,
+    `agent_stage` LowCardinality(String),
+    `model_used` LowCardinality(String),
+    `notes` String
+)
+ENGINE = MergeTree
+ORDER BY (ts, alert_id)
+TTL toDateTime(ts) + toIntervalDay(180)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.ioc_sweeps
+(
+    `ts` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `sweep_id` String,
+    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `range_used` LowCardinality(String),
+    `iocs_checked` UInt32,
+    `total_hits` UInt32,
+    `matched_json` String
+)
+ENGINE = MergeTree
+ORDER BY (ts, sweep_id)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.ioc_watchlist
+(
+    `ioc_id` String,
+    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `added_at` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `ioc_type` LowCardinality(String),
+    `ioc_value` String,
+    `feed_source` String DEFAULT 'manual',
+    `severity` LowCardinality(String) DEFAULT 'high',
+    `confidence` UInt8 DEFAULT 80,
+    `tags` String DEFAULT '[]',
+    `notes` String DEFAULT '',
+    `last_swept_at` Nullable(DateTime64(3, 'UTC')),
+    `hit_count` UInt32 DEFAULT 0
+)
+ENGINE = ReplacingMergeTree(added_at)
+ORDER BY (ioc_value)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.sensor_heartbeats
+(
+    `checked_at` DateTime64(3, 'UTC') DEFAULT now64(3),
+    `source_ip` String,
+    `source_type` LowCardinality(String),
+    `last_event_ts` DateTime64(3, 'UTC'),
+    `events_1h` UInt32,
+    `events_24h` UInt32,
+    `silence_minutes` UInt32,
+    `status` LowCardinality(String)
+)
+ENGINE = ReplacingMergeTree(checked_at)
+ORDER BY (source_ip)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.ti_cache
+(
+    `ts` DateTime,
+    `indicator` String,
+    `indicator_type` LowCardinality(String),
+    `provider` LowCardinality(String),
+    `malicious` UInt8,
+    `score` Int16,
+    `summary` String,
+    `raw_json` String
+)
+ENGINE = ReplacingMergeTree(ts)
+ORDER BY (indicator, provider)
+TTL ts + toIntervalDay(1)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.token_usage
+(
+    `ts` DateTime64(3, 'UTC'),
+    `request_id` String,
+    `agent_name` LowCardinality(String),
+    `tier` LowCardinality(String),
+    `model` LowCardinality(String),
+    `prompt_tokens` UInt32,
+    `cached_tokens` UInt32,
+    `completion_tokens` UInt32,
+    `total_tokens` UInt32,
+    `estimated_cost_usd` Float64,
+    `latency_ms` UInt32,
+    `cache_hit` UInt8,
+    `alert_id` String,
+    `user` LowCardinality(String)
+)
+ENGINE = MergeTree
+ORDER BY (ts, agent_name)
+TTL toDateTime(ts) + toIntervalDay(180)
+SETTINGS index_granularity = 8192;

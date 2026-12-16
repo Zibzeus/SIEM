@@ -1,0 +1,494 @@
+<!--
+  ==========================================================================
+  ExtraHop RevealX -> Wazuh 4.14.10  ::  RULES DASAR + DETEKSI
+  Target: /var/ossec/etc/rules/zz-extrahop_a_rules.xml
+
+  Dimuat SEBELUM zz-extrahop_b_correlations.xml (alfabetis = urutan muat).
+  Kalau urutan terbalik -> WARNING (7620) -> rule korelasi diabaikan diam-diam.
+
+  NAMESPACE 101000-101099. Tidak menimpa ods-cef_rules.xml (1008xx) maupun
+  ruleset bawaan Wazuh (<100000).
+
+  ==========================================================================
+  FILOSOFI LEVEL
+  ==========================================================================
+  level 0 = telemetry murni: tidak jadi alert, tapi tetap dievaluasi dan
+            tetap tersedia sebagai induk if_sid / if_matched_sid.
+            Ini bukan optimasi kosmetik: pada implementasi sebelumnya semua
+            record dijadikan alert level 3 dan menghasilkan ~3.000 alert/menit,
+            cukup untuk membuat dashboard tidak terpakai.
+  level 3 = anomali ringan / temuan postur
+  level 5+ = indikasi serangan, layak triage
+
+  ==========================================================================
+  SEMUA ANGKA AMBANG DIAMBIL DARI DATA NYATA (archives.json, 129.425 record
+  RevealX), BUKAN TEBAKAN. Ringkasan kalibrasi:
+
+    pemicu             host  laju/jam(median)  max/120s   ambang dipilih
+    NXDOMAIN            44        17,5            63       150 / 120s
+    SERVFAIL            18         2             52        40 / 120s
+    TLS alert           22        11,3           136       150 / 120s
+    HTTP 5xx             2         7               3        15 / 120s
+    DNS TXT request      -         -               -        40 / 300s
+    flow port tak lazim 62         -               -        20 / 300s
+
+  Ambang NXDOMAIN/TLS sengaja dipasang DI ATAS puncak baseline yang terukur
+  (63 dan 136 per 120s) karena 3-4 host di lingkungan ini memang berperilaku
+  ramai secara normal (10.100.22.35/.36/.38 untuk DNS, 10.100.1.6/.4/.7/.20
+  untuk TLS). Pada ambang 150/120s, data baseline menghasilkan 0 alert.
+  Sinyal nyata (DGA, malware, probing) jauh melampaui angka itu.
+
+  CATATAN PENTING: semua rule ber-`frequency` WAJIB memakai
+  if_matched_sid/if_matched_group, BUKAN if_sid. Memakai if_sid menghasilkan
+  "ERROR: Invalid use of frequency/context options. Missing if_matched on
+  rule 'xxxxx'" dan SELURUH sesi logtest gagal - terbukti saat pengujian.
+  ==========================================================================
+-->
+
+<group name="extrahop,">
+
+  <!-- ======================================================================
+       BAGIAN 1: TELEMETRY DASAR (level 0)
+       ====================================================================== -->
+
+  <rule id="101000" level="0">
+    <decoded_as>eh-recordstore</decoded_as>
+    <description>ExtraHop recordstore: $(event)</description>
+    <group>extrahop_telemetry,</group>
+  </rule>
+
+  <rule id="101001" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^DNS_REQUEST$</field>
+    <description>ExtraHop DNS request: $(record.qname) $(record.qtype) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_dns,</group>
+  </rule>
+
+  <rule id="101002" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^DNS_RESPONSE$</field>
+    <description>ExtraHop DNS response: $(record.qname) $(record.qtype) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_dns,</group>
+  </rule>
+
+  <rule id="101003" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^SSL_OPEN$</field>
+    <description>ExtraHop TLS handshake: $(record.version) $(record.cipherSuite) ke $(record.serverAddr):$(record.serverPort) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_tls,</group>
+  </rule>
+
+  <rule id="101004" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^SSL_CLOSE$</field>
+    <description>ExtraHop TLS close: $(record.serverAddr):$(record.serverPort) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_tls,</group>
+  </rule>
+
+  <rule id="101005" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^SSL_ALERT$</field>
+    <description>ExtraHop TLS alert: code $(record.alertCode) ke $(record.serverAddr):$(record.serverPort) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_tls,</group>
+  </rule>
+
+  <rule id="101006" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^HTTP_RESPONSE$</field>
+    <description>ExtraHop HTTP: $(record.method) $(record.host)$(record.uri) -> $(record.statusCode) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_http,</group>
+  </rule>
+
+  <!-- HTTP REQUEST: fasa permintaan, TANPA statusCode (belum ada respons).
+       Rule 101006 hanya cocok ^HTTP_RESPONSE$, sehingga 2.465 record
+       HTTP_REQUEST tertahan di archives dan tidak pernah jadi alert.
+       101006 TIDAK diubah karena 4 anak (101030-101034) memakai if_sid ke
+       sana dan mengandalkan field respons (statusCode/isSQLi/hasFile).
+
+       Level WAJIB >= 3: ossec.conf memakai <log_alert_level>3</log_alert_level>
+       sehingga rule level 0/1/2 tidak pernah ditulis ke alerts.json maupun
+       dikirim filebeat ke indexer (terbukti: level 0 -> 0 dokumen).
+       Volume 2.465 record / ~8 jam, jauh di bawah rule telemetri lain
+       (101024 = 26.139 dok), jadi tidak menambah beban berarti.
+       ID 101016 dipilih karena bebas di ruleset DAN tidak pernah muncul
+       di data historis (101015 ternyata sudah terpakai rule lama). -->
+  <rule id="101016" level="3">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^HTTP_REQUEST$</field>
+    <description>ExtraHop HTTP request: $(record.method) $(record.host)$(record.uri) dari $(record.clientAddr)</description>
+    <group>extrahop_telemetry,extrahop_http,</group>
+  </rule>
+
+  <rule id="101007" level="0">
+    <decoded_as>eh-revealx</decoded_as>
+    <field name="event" type="pcre2">^FLOW_RECORD$</field>
+    <description>ExtraHop flow: $(record.senderAddr) -> $(record.receiverAddr):$(record.receiverPort) $(record.l7proto)</description>
+    <group>extrahop_telemetry,extrahop_flow,</group>
+  </rule>
+
+  <!-- record ber-escape: parse parsial, field terbatas. Sengaja grup sendiri
+       supaya bisa dikecualikan dari analitik yang butuh field lengkap. -->
+  <rule id="101008" level="0">
+    <decoded_as>eh-revealx-escaped</decoded_as>
+    <description>ExtraHop record (CEF-escaped, parse parsial): $(event)</description>
+    <group>extrahop_telemetry,extrahop_degraded,</group>
+  </rule>
+
+  <!-- ======================================================================
+       BAGIAN 2: DNS
+       ====================================================================== -->
+
+  <!-- Anchor korelasi SSL_ALERT. Rule <decoded_as> di level 1/2 tidak pernah
+       match (terbukti), jadi pemicu korelasi TLS harus lewat if_sid. -->
+  <rule id="101009" level="1">
+    <if_sid>101005</if_sid>
+    <description>ExtraHop TLS alert (anchor korelasi, tidak beralert)</description>
+    <group>extrahop_tls,extrahop_telemetry,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="101010" level="1">
+    <if_sid>101002</if_sid>
+    <field name="record.error" type="pcre2">^(NXDOMAIN|SERVFAIL)$</field>
+    <description>ExtraHop DNS gagal: $(record.error) $(record.qname) dari $(record.clientAddr)</description>
+    <group>extrahop_dns,extrahop_dns_error,</group>
+  </rule>
+
+  <!-- Ambang 150/120s: baseline puncak 63/120s -> tanpa false positive,
+       tapi DGA/bruteforce subdomain tetap tertangkap. -->
+  <rule id="101011" level="8" frequency="150" timeframe="120">
+    <if_matched_sid>101010</if_matched_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: 150+ DNS gagal dari $(record.clientAddr) dalam 2 menit (indikasi DGA / bruteforce domain / malware aktif)</description>
+    <mitre><id>T1568.002</id></mitre>
+    <group>extrahop_dns,extrahop_dns_error,extrahop_correlation,</group>
+  </rule>
+
+  <rule id="101012" level="6" frequency="40" timeframe="120">
+    <if_matched_sid>101010</if_matched_sid>
+    <same_field>record.clientAddr</same_field>
+    <field name="record.error" type="pcre2">^SERVFAIL$</field>
+    <description>ExtraHop: 40+ SERVFAIL dari $(record.clientAddr) dalam 2 menit (resolver upstream bermasalah / DNS tunnel)</description>
+    <group>extrahop_dns,extrahop_dns_error,extrahop_correlation,</group>
+  </rule>
+
+  <!-- qname 100+ karakter. Kalibrasi: max di data = 93, 0 record >=100.
+       Ambang ini berarti benar-benar di luar kebiasaan lingkungan ini. -->
+  <rule id="101013" level="7">
+    <if_sid>101002</if_sid>
+    <field name="record.qname" type="pcre2">^.{100,}$</field>
+    <description>ExtraHop DNS qname 100+ karakter: $(record.qname) dari $(record.clientAddr) (indikasi DNS tunneling / data encoding)</description>
+    <mitre><id>T1071.004</id></mitre>
+    <group>extrahop_dns,extrahop_exfil,</group>
+  </rule>
+
+  <!-- TXT query volume tinggi: kanal exfil favorit. Baseline: 1 episode
+       pada 5/300s, jadi 40/300s sangat jauh di atas kebiasaan. -->
+  <rule id="101014" level="5" frequency="40" timeframe="300">
+    <if_matched_sid>101001</if_matched_sid>
+    <field name="record.qtype" type="pcre2">^TXT$</field>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: 40+ query DNS TXT dari $(record.clientAddr) dalam 5 menit (indikasi DNS tunneling / eksfiltrasi)</description>
+    <mitre><id>T1071.004</id></mitre>
+    <group>extrahop_dns,extrahop_exfil,extrahop_correlation,</group>
+  </rule>
+
+  <!-- ======================================================================
+       BAGIAN 3: TLS
+       ====================================================================== -->
+
+  <!-- Cipher lemah. Data live: 59 dari 23.325 handshake (0,25%). -->
+  <rule id="101020" level="1">
+    <if_sid>101003</if_sid>
+    <field name="record.isWeakCipherSuite" type="pcre2">^true$|^True$</field>
+    <description>ExtraHop TLS cipher lemah: $(record.cipherSuite) $(record.version) ke $(record.serverAddr):$(record.serverPort) dari $(record.clientAddr)</description>
+    <mitre><id>T1040</id></mitre>
+    <group>extrahop_tls,extrahop_tls_weak,</group>
+  </rule>
+
+  <!-- 47 alert/jam bila per-event. Dinaikkan jadi alert hanya bila host
+       yang sama melakukannya berulang kali: itu indikasi downgrade paksa,
+       bukan satu klien lama yang kebetulan lemah. -->
+  <rule id="101024" level="6" frequency="5" timeframe="600">
+    <if_matched_sid>101020</if_matched_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: $(record.clientAddr) 5+ kali handshake dengan cipher lemah dalam 10 menit (indikasi downgrade paksa / klien usang)</description>
+    <mitre><id>T1040</id></mitre>
+    <group>extrahop_tls,extrahop_tls_weak,extrahop_correlation,</group>
+  </rule>
+
+  <!-- Ambang 150/120s di atas baseline puncak 136/120s. -->
+  <rule id="101021" level="6" frequency="150" timeframe="120">
+    <if_matched_sid>101009</if_matched_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: 150+ TLS alert dari $(record.clientAddr) dalam 2 menit (handshake gagal berulang / probing / cert pinning)</description>
+    <group>extrahop_tls,extrahop_correlation,</group>
+  </rule>
+
+  <!-- Postur, bukan serangan. Data: 570/8.869 sudah PQC (6,4%). -->
+  <rule id="101022" level="0">
+    <if_sid>101003</if_sid>
+    <field name="record.isPostQuantumKeyAgreement" type="pcre2">^false$|^False$</field>
+    <!-- Eksklusif terhadap 101020. Keduanya anak 101003 dan hampir semua
+         cipher lemah juga non-PQC; tanpa pengecualian ini Wazuh hanya
+         menjalankan salah satu, sehingga 101024 (anak 101020) tak pernah
+         melihat kejadian dan korelasi cipher lemah MATI diam-diam. -->
+    <field name="record.isWeakCipherSuite" type="pcre2">^false$|^False$</field>
+    <description>ExtraHop TLS tanpa PQC key agreement: $(record.keyAgreement) $(record.version) ke $(record.serverAddr)</description>
+    <group>extrahop_tls,extrahop_posture,</group>
+  </rule>
+
+  <!-- Self-signed ke server EKSTERNAL. Data: 7.763 self-signed, tapi yang
+       benar-benar eksternal jauh lebih sedikit dan itu indikasi MITM. -->
+  <rule id="101023" level="3">
+    <if_sid>101003</if_sid>
+    <field name="record.certificateIsSelfSigned" type="pcre2">^true$|^True$</field>
+    <field name="record.serverIsExternal" type="pcre2">^true$|^True$</field>
+    <description>ExtraHop TLS self-signed ke server eksternal: $(record.serverAddr):$(record.serverPort) dari $(record.clientAddr) (kemungkinan MITM / intercept proxy)</description>
+    <mitre><id>T1557</id></mitre>
+    <group>extrahop_tls,extrahop_mitm,</group>
+  </rule>
+
+  <!-- ======================================================================
+       BAGIAN 4: HTTP
+       ====================================================================== -->
+
+  <!-- isSQLi / isXSS selalu false di 1.689 record live -> nol noise;
+       kalau menyala berarti benar-benar temuan. -->
+  <rule id="101030" level="10">
+    <if_sid>101006</if_sid>
+    <field name="record.isSQLi" type="pcre2">^true$|^True$</field>
+    <description>ExtraHop terdeteksi SQL injection: $(record.method) $(record.host)$(record.uri) dari $(record.clientAddr)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>extrahop_http,extrahop_web_attack,</group>
+  </rule>
+
+  <rule id="101031" level="9">
+    <if_sid>101006</if_sid>
+    <field name="record.isXSS" type="pcre2">^true$|^True$</field>
+    <description>ExtraHop terdeteksi XSS: $(record.method) $(record.host)$(record.uri) dari $(record.clientAddr)</description>
+    <mitre><id>T1059.007</id></mitre>
+    <group>extrahop_http,extrahop_web_attack,</group>
+  </rule>
+
+  <!-- Kredensial plaintext. Data: 12 record True. Langka -> level 8. -->
+  <rule id="101032" level="8">
+    <if_sid>101006</if_sid>
+    <field name="record.hasUnencryptedBasicAuth" type="pcre2">^true$|^True$</field>
+    <description>ExtraHop HTTP basic auth tanpa TLS: $(record.host)$(record.uri) dari $(record.clientAddr) (kredensial plaintext)</description>
+    <mitre><id>T1040</id></mitre>
+    <group>extrahop_http,extrahop_credential,</group>
+    <options>no_full_log</options>
+  </rule>
+
+  <!-- 5xx berulang. Baseline max 3/120s -> ambang 15 jauh di atasnya. -->
+  <rule id="101033" level="5" frequency="15" timeframe="120">
+    <if_matched_sid>101006</if_matched_sid>
+    <field name="record.statusCode" type="pcre2">^5\d\d$</field>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: 15+ HTTP 5xx dari $(record.clientAddr) dalam 2 menit (layanan bermasalah / probing)</description>
+    <group>extrahop_http,extrahop_correlation,</group>
+  </rule>
+
+  <!-- Upload file ke tujuan eksternal: kanal eksfiltrasi potensial.
+       Data: 492 record hasFile=true, sebagian kecil ke eksternal. -->
+  <rule id="101034" level="1">
+    <if_sid>101006</if_sid>
+    <field name="record.hasFile" type="pcre2">^true$|^True$</field>
+    <field name="record.serverIsExternal" type="pcre2">^true$|^True$</field>
+    <field name="record.method" type="pcre2">^(POST|PUT)$</field>
+    <description>ExtraHop HTTP upload ke eksternal: $(record.method) $(record.host)$(record.uri) dari $(record.clientAddr)</description>
+    <mitre><id>T1041</id></mitre>
+    <group>extrahop_http,extrahop_exfil,</group>
+  </rule>
+
+  <!-- ======================================================================
+       BAGIAN 5: FLOW
+       Field flow BERBEDA dari protokol lain: senderAddr/receiverAddr,
+       BUKAN clientAddr/serverAddr. Karena itu korelasi flow lintas protokol
+       lewat same_field TIDAK MUNGKIN (nama field tidak sama) - lihat catatan
+       di file korelasi.
+       ====================================================================== -->
+
+  <!-- Flow keluar 10MB+ (8 digit). Data: p99=78KB, max=11,6MB, hanya 1 flow
+       >=10MB dalam 35 menit -> sinyal kuat, bukan noise. -->
+  <rule id="101040" level="6">
+    <if_sid>101007</if_sid>
+    <field name="record.senderIsExternal" type="pcre2">^false$|^False$</field>
+    <field name="record.receiverIsExternal" type="pcre2">^true$|^True$</field>
+    <field name="record.bytes" type="pcre2">^\d{8,}$</field>
+    <description>ExtraHop flow keluar 10MB+: $(record.senderAddr) -> $(record.receiverAddr):$(record.receiverPort) $(record.bytes) byte $(record.l7proto)</description>
+    <mitre><id>T1048</id></mitre>
+    <group>extrahop_flow,extrahop_exfil,</group>
+  </rule>
+
+  <!-- Port tak lazim keluar, berulang: C2 / tunneling.
+       Ambang 20/300s: baseline 5/300s. -->
+  <rule id="101041" level="5" frequency="20" timeframe="300">
+    <if_matched_sid>101007</if_matched_sid>
+    <field name="record.senderIsExternal" type="pcre2">^false$|^False$</field>
+    <field name="record.receiverIsExternal" type="pcre2">^true$|^True$</field>
+    <field name="record.receiverPort" type="pcre2">^(?!53|80|123|443|8080|8443)\d+$</field>
+    <same_field>record.senderAddr</same_field>
+    <description>ExtraHop: 20+ koneksi keluar ke port tak lazim dari $(record.senderAddr) dalam 5 menit (indikasi C2 / tunneling)</description>
+    <mitre><id>T1571</id></mitre>
+    <group>extrahop_flow,extrahop_c2,extrahop_correlation,</group>
+  </rule>
+
+  <!-- DNS/ICMP sebagai transport data besar: indikasi tunneling. -->
+  <rule id="101042" level="7">
+    <if_sid>101007</if_sid>
+    <field name="record.l7proto" type="pcre2">^(DNS|ICMP|ICMPv6)$</field>
+    <field name="record.bytes" type="pcre2">^\d{7,}$</field>
+    <description>ExtraHop flow $(record.l7proto) berukuran besar: $(record.senderAddr) -> $(record.receiverAddr) $(record.bytes) byte (indikasi tunneling)</description>
+    <mitre><id>T1071</id></mitre>
+    <group>extrahop_flow,extrahop_exfil,</group>
+  </rule>
+
+  <!-- ======================================================================
+       BAGIAN 6: DETECTION bawaan ExtraHop (signature id = 1)
+       ====================================================================== -->
+
+  <rule id="101050" level="5">
+    <decoded_as>eh-detection</decoded_as>
+    <description>ExtraHop Detection: $(detection.title) (risk=$(detection.risk_score), cat=$(detection.category))</description>
+    <group>extrahop_detection,</group>
+  </rule>
+
+  <rule id="101054" level="5">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.recon</field>
+    <description>ExtraHop Detection [Recon]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1595</id></mitre>
+    <group>extrahop_detection,recon,</group>
+  </rule>
+
+  <rule id="101055" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.c2</field>
+    <description>ExtraHop Detection [C2]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1071</id></mitre>
+    <group>extrahop_detection,c2,</group>
+  </rule>
+
+  <rule id="101056" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.exfil</field>
+    <description>ExtraHop Detection [Exfil]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1041</id></mitre>
+    <group>extrahop_detection,exfiltration,</group>
+  </rule>
+
+  <rule id="101057" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.lateral</field>
+    <description>ExtraHop Detection [Lateral]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1021</id></mitre>
+    <group>extrahop_detection,lateral_movement,</group>
+  </rule>
+
+  <rule id="101058" level="5">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.ids</field>
+    <description>ExtraHop Detection [IDS]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1071</id></mitre>
+    <group>extrahop_detection,ids,</group>
+  </rule>
+
+  <rule id="101059" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.dos</field>
+    <description>ExtraHop Detection [DoS]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1498</id></mitre>
+    <group>extrahop_detection,dos,</group>
+  </rule>
+
+  <rule id="101070" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.exploit</field>
+    <description>ExtraHop Detection [Exploit]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1190</id></mitre>
+    <group>extrahop_detection,exploit,</group>
+  </rule>
+
+  <rule id="101071" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.credential</field>
+    <description>ExtraHop Detection [Credential]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1110</id><id>T1003</id></mitre>
+    <group>extrahop_detection,credential_access,</group>
+  </rule>
+
+  <rule id="101072" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.persistence</field>
+    <description>ExtraHop Detection [Persistence]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1543</id></mitre>
+    <group>extrahop_detection,persistence,</group>
+  </rule>
+
+  <rule id="101073" level="5">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.discovery</field>
+    <description>ExtraHop Detection [Discovery]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1046</id></mitre>
+    <group>extrahop_detection,discovery,</group>
+  </rule>
+
+  <rule id="101074" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.collection</field>
+    <description>ExtraHop Detection [Collection]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1005</id></mitre>
+    <group>extrahop_detection,collection,</group>
+  </rule>
+
+  <rule id="101075" level="6">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.evasion</field>
+    <description>ExtraHop Detection [Defense Evasion]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1070</id></mitre>
+    <group>extrahop_detection,defense_evasion,</group>
+  </rule>
+
+  <rule id="101076" level="8">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.ransomware</field>
+    <description>ExtraHop Detection [Ransomware]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1486</id></mitre>
+    <group>extrahop_detection,ransomware,impact,</group>
+  </rule>
+
+  <rule id="101077" level="5">
+    <if_sid>101050</if_sid>
+    <field name="detection.category" type="pcre2">sec\.hardening</field>
+    <description>ExtraHop Detection [Hardening]: $(detection.title) (risk=$(detection.risk_score))</description>
+    <mitre><id>T1078</id></mitre>
+    <group>extrahop_detection,hardening,</group>
+  </rule>
+
+  <rule id="101051" level="8">
+    <if_sid>101050</if_sid>
+    <field name="detection.risk_score" type="pcre2">^(6[0-9]|7[0-9])$</field>
+    <description>ExtraHop Detection HIGH (risk=$(detection.risk_score)): $(detection.title) [$(detection.category)]</description>
+    <mitre><id>T1071</id></mitre>
+    <group>extrahop_detection,high_severity,</group>
+  </rule>
+
+  <rule id="101053" level="10">
+    <if_sid>101050</if_sid>
+    <field name="detection.cef_severity" type="pcre2">^([89]|10)$</field>
+    <description>ExtraHop Detection HIGH/CRIT CEF (sev=$(detection.cef_severity)): $(detection.title) [$(detection.category)]</description>
+    <mitre><id>T1071</id></mitre>
+    <group>extrahop_detection,high_severity,</group>
+  </rule>
+
+  <rule id="101052" level="12">
+    <if_sid>101050</if_sid>
+    <field name="detection.risk_score" type="pcre2">^(8[0-9]|9[0-9]|100)$</field>
+    <description>ExtraHop Detection CRITICAL (risk=$(detection.risk_score)): $(detection.title) [$(detection.category)]</description>
+    <mitre><id>T1071</id><id>T1190</id></mitre>
+    <group>extrahop_detection,high_severity,critical,</group>
+  </rule>
+
+</group>

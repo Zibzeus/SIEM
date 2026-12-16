@@ -1,0 +1,80 @@
+<!--
+  ODS / Open Data Stream - decoder CEF untuk Wazuh 4.x
+  Lokasi: /var/ossec/etc/decoders/ods-cef_decoders.xml
+
+  ============================================================
+  ATURAN DECODER OSSEC YANG DIPAKAI DI SINI (hasil uji nyata)
+  ============================================================
+  1. Satu parent TIDAK boleh punya beberapa child yang berdiri sendiri.
+     Hanya child PERTAMA yang dieksekusi; sisanya diabaikan diam-diam.
+     => semua field harus diambil oleh SATU regex di SATU child.
+  2. Beberapa tag <regex>/<order> berurutan di dalam satu decoder TIDAK
+     dijalankan berurutan; decoder malah tidak match sama sekali.
+  3. Child tidak boleh menjadi parent child lain (tidak ada chaining
+     child -> child). Parent harus decoder non-child.
+  4. Field opsional diselesaikan dengan grup opsional `(?:...)?`.
+     Kalau field tidak ada, group kosong dan field lain tetap terisi.
+     Tanpa ini, satu field yang hilang membuat SELURUH decoder gagal.
+  5. Karakter `|` harus di-escape: `\|`.
+  6. Pakai type="pcre2" kalau memakai \d, \s, atau (?:...).
+     Regex bawaan OSSEC adalah ERE dan tidak menerima keduanya.
+
+  ============================================================
+  TIGA BENTUK LOG
+  ============================================================
+  a) Vendor mengirim CEF langsung:      CEF:0|Acme|...|src=1.1.1.1
+  b) Vendor mengirim lewat syslog:      Jan 1 00:00:00 host ods: CEF:0|Acme|...
+     Pada bentuk (b) Wazuh sudah memisahkan timestamp/hostname/program,
+     dan prematch HANYA diuji pada sisa isi setelah header. Karena itu
+     decoder (b) memakai program_name, bukan prematch anchor `^`.
+  c) Prefix timestamp+IP sebelum CEF (ExtraHop Reveal(x) & sejenis):
+        2026-11-11T18:12:26.508Z 10.100.31.101 CEF:0|ExtraHop|...
+     Pre-decoder Wazuh memakan "CEF" sebagai program_name dan
+     MENGHILANGKAN token "CEF:" dari sisa log. Akibatnya prematch
+     `CEF:` (bentuk a) TIDAK PERNAH match pada bentuk ini.
+     Decoder (c) karena itu bergantung pada program_name ^CEF$ dan
+     regex-nya dimulai dari sisa setelah "CEF:", yaitu "0|ExtraHop|...".
+
+  Kalau vendor memakai nama program selain "ods", ubah
+  <program_name>^ods</program_name> di bawah, atau minta vendor
+  memakai tag "ods". Mismatch di sini = "No decoder matched".
+-->
+
+<!-- (a) CEF polos di awal baris -->
+<decoder name="ods-cef">
+  <prematch>CEF:</prematch>
+</decoder>
+
+<decoder name="ods-cef-fields">
+  <parent>ods-cef</parent>
+  <regex type="pcre2">CEF:(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(?:.*?src=(\S+))?(?:.*?dst=(\S+))?(?:.*?spt=(\d+))?(?:.*?dpt=(\d+))?(?:.*?suser=([^\s=]+))?(?:.*?duser=([^\s=]+))?(?:.*?msg=(.+))?$</regex>
+  <order>cef_version,cef_vendor,cef_product,cef_device_version,cef_signature_id,cef_name,cef_severity,srcip,dstip,srcport,dstport,srcuser,dstuser,cef_msg</order>
+</decoder>
+
+<!-- (b) CEF yang masih membawa header syslog, program = ods -->
+<decoder name="ods-cef-hdr">
+  <program_name>^ods</program_name>
+  <prematch>CEF:</prematch>
+</decoder>
+
+<decoder name="ods-cef-hdr-fields">
+  <parent>ods-cef-hdr</parent>
+  <regex type="pcre2">CEF:(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(?:.*?src=(\S+))?(?:.*?dst=(\S+))?(?:.*?spt=(\d+))?(?:.*?dpt=(\d+))?(?:.*?suser=([^\s=]+))?(?:.*?duser=([^\s=]+))?(?:.*?msg=(.+))?$</regex>
+  <order>cef_version,cef_vendor,cef_product,cef_device_version,cef_signature_id,cef_name,cef_severity,srcip,dstip,srcport,dstport,srcuser,dstuser,cef_msg</order>
+</decoder>
+
+<!-- (c) CEF dengan prefix timestamp + IP (ExtraHop Reveal(x)).
+     Pre-decoder memakan "CEF" sebagai program_name dan membuang "CEF:",
+     jadi regex dimulai dari sisa setelah "CEF:", mis. "0|ExtraHop|...".
+     Field extension CEF di sini banyak yang bukan nama standar
+     (cn2, cs1, src.ipaddr, dst.ipaddr), jadi hanya src/dst/spt/dpt/
+     suser/duser/msg yang dipetakan ke field Wazuh. -->
+<decoder name="ods-cef-pre">
+  <program_name>^CEF$</program_name>
+</decoder>
+
+<decoder name="ods-cef-pre-fields">
+  <parent>ods-cef-pre</parent>
+  <regex type="pcre2">^(\d+)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(?:.*?\bsrc=(\d+\.\d+\.\d+\.\d+))?(?:.*?\bdst=(\d+\.\d+\.\d+\.\d+))?(?:.*?\bspt=(\d+))?(?:.*?\bdpt=(\d+))?(?:.*?\bsuser=([^\s=]+))?(?:.*?\bduser=([^\s=]+))?(?:.*?\bmsg=(.+))?$</regex>
+  <order>cef_version,cef_vendor,cef_product,cef_device_version,cef_signature_id,cef_name,cef_severity,srcip,dstip,srcport,dstport,srcuser,dstuser,cef_msg</order>
+</decoder>

@@ -1,0 +1,117 @@
+<!--
+  ODS / Open Data Stream - rules untuk Wazuh 4.x
+  Lokasi: /var/ossec/etc/rules/ods-cef_rules.xml
+  Rentang ID: 100800-100899 (di luar rentang default Wazuh)
+
+  ============================================================
+  BATASAN RULE WAJIB DI WAZUH (semua diverifikasi dengan
+  `wazuh-analysisd -t` dan `wazuh-logtest` pada Wazuh 4.14.10)
+  ============================================================
+
+  1. <field name="X"> HANYA untuk field NON-statis.
+     Nama statis Wazuh (srcip, dstip, srcuser, dstuser, srcport,
+     dstport, url, id, status, user, data, ...) DITOLAK:
+       ERROR: Failure to read rule 10xxxx. Field 'dstport' is static.
+     Untuk field statis pakai tag khusus: <srcip>, <dstip>,
+     <srcuser>, <dstuser>, <srcport>, <dstport>.
+     Nama custom (cef_vendor, cef_severity, cef_name, ...) AMAN.
+
+  2. Regex OSSEC = ERE. DITOLAK (ERROR 5107 Syntax error):
+       (?i)              inline flag
+       (a|b)             alternation >= 2 pilihan
+       ^(7|9)$
+     DITERIMA:
+       ^[7-9]$           character class
+       ^(satu)$          satu pilihan saja
+     Untuk alternation pakai type="pcre2", atau tag <match>.
+
+  3. <decoded_as> hanya menerima SATU nama decoder.
+       <decoded_as>a,b</decoded_as>       -> ERROR Invalid decoder name
+     Untuk dua decoder, buat dua rule terpisah (100800 dan 100801).
+
+  4. Kalau satu log memicu beberapa child rule, rule yang
+     PALING AKHIR di file yang menang. Karena itu urutan di bawah
+     disusun dari umum -> spesifik, dan rule severity tertinggi
+     diletakkan paling akhir.
+
+  6. <field name="X"> BUTUH type="pcre2" untuk character class.
+       <field name="cef_severity">^[7-9]$</field>
+       lolos `wazuh-analysisd -t` TANPA error, tetapi TIDAK PERNAH match
+       (silent). Yang benar:
+       <field name="cef_severity" type="pcre2">^[7-9]$</field>
+     Ini kegagalan senyap yang paling mahal: config tampak sah, rule
+     terdaftar, tapi alert level tinggi tidak pernah muncul.
+
+  5. Rule induk TIDAK otomatis menang atas rule bawaan Wazuh.
+     CEF dengan kata "login failed" memicu rule bawaan 2501 lebih
+     dulu, sehingga child yang hanya bergantung pada 100800 tidak
+     pernah dievaluasi. Karena itu rule 100805 dirantai ke rule
+     syslog bawaan (2501, 2502, 2500) juga.
+-->
+
+<group name="ods,cef,">
+
+  <!-- ============================================================
+       Induk. Menangkap semua event CEF/ODS yang berhasil di-decode.
+       ============================================================ -->
+  <rule id="100800" level="3">
+    <decoded_as>ods-cef</decoded_as>
+    <description>ODS CEF event: $(cef_vendor) $(cef_product) - $(cef_name)</description>
+    <group>ods_cef,</group>
+  </rule>
+
+  <!-- Varian CEF yang dikirim dengan header syslog (program "ods") -->
+  <rule id="100801" level="3">
+    <decoded_as>ods-cef-hdr</decoded_as>
+    <description>ODS CEF event (syslog): $(cef_vendor) $(cef_product) - $(cef_name)</description>
+    <group>ods_cef,</group>
+  </rule>
+
+  <!-- Varian CEF dengan prefix timestamp+IP (ExtraHop Reveal(x)).
+       Pre-decoder Wazuh memakan "CEF" jadi program_name, sehingga
+       prematch `CEF:` tidak match; decoder ods-cef-pre yang dipakai. -->
+  <rule id="100802" level="3">
+    <decoded_as>ods-cef-pre</decoded_as>
+    <description>ODS CEF (prefix): $(cef_vendor) $(cef_product) - $(cef_name)</description>
+    <group>ods_cef,</group>
+  </rule>
+
+  <!-- Jembatan ke rule syslog bawaan, supaya event yang memicu
+       2500/2501/2502 tetap bisa diturunkan ke rule ODS. -->
+  <rule id="100805" level="3">
+    <if_sid>2501,2502,2503,2504,2505</if_sid>
+    <description>ODS CEF (via syslog bawaan): $(cef_vendor) - $(cef_name)</description>
+    <group>ods_cef,</group>
+  </rule>
+
+  <!-- ============================================================
+       Turunan. Urutan penting: yang paling akhir menang.
+       ============================================================ -->
+
+  <!-- Akses ke port manajemen -->
+  <rule id="100820" level="7">
+    <if_sid>100800,100801,100802,100805</if_sid>
+    <dstport>22</dstport>
+    <description>ODS SSH access: $(cef_name) dari $(srcip)</description>
+    <group>network_scan,</group>
+  </rule>
+
+  <!-- Severity tinggi 7-9 (character class, bukan alternation) -->
+  <rule id="100810" level="10">
+    <if_sid>100800,100801,100802,100805</if_sid>
+    <field name="cef_severity" type="pcre2">^[7-9]$</field>
+    <description>ODS high severity (sev=$(cef_severity)): $(cef_name) user=$(srcuser) src=$(srcip)</description>
+    <group>high_severity,</group>
+  </rule>
+
+  <!-- Severity 10: dipisah karena ^(7|8|9|10)$ ditolak ERE OSSEC.
+       Diletakkan paling akhir supaya menang atas 100810. -->
+  <rule id="100811" level="12">
+    <if_sid>100800,100801,100802,100805</if_sid>
+    <field name="cef_severity" type="pcre2">^10$</field>
+    <description>ODS CRITICAL (sev=10): $(cef_name) user=$(srcuser) src=$(srcip)</description>
+    <mitre><id>T1110</id></mitre>
+    <group>high_severity,critical,</group>
+  </rule>
+
+</group>

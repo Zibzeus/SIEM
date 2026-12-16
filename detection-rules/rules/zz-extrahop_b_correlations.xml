@@ -1,0 +1,182 @@
+<!--
+  ==========================================================================
+  ExtraHop RevealX -> Wazuh 4.14.10  ::  RULES KORELASI
+  Target: /var/ossec/etc/rules/zz-extrahop_b_correlations.xml
+
+  WAJIB dimuat SETELAH zz-extrahop_a_rules.xml (alfabetis).
+  Urutan terbalik -> WARNING (7620) -> rule diabaikan DIAM-DIAM.
+
+  ==========================================================================
+  BATASAN YANG TERBUKTI SAAT PENGUJIAN - BACA SEBELUM MENGUBAH
+  ==========================================================================
+  1. `same_field` hanya bekerja bila NAMA FIELD IDENTIK di kedua rule.
+     Diukur dari 129.425 record RevealX:
+        dns_request/response, http, ssl_*  -> record.clientAddr   (100%)
+        flow                               -> record.senderAddr   (100%)
+     Artinya: DNS <-> TLS <-> HTTP BISA dikorelasikan per host.
+     FLOW TIDAK BISA dikorelasikan per host dengan protokol lain, karena
+     field kuncinya bernama beda. Mencoba `same_field>record.clientAddr`
+     pada rule flow menghasilkan korelasi yang TIDAK PERNAH menyala.
+     Karena itu korelasi DNS+flow eksfiltrasi sengaja TIDAK dibuat di sini.
+     Alternatif yang benar: korelasi flow dengan flow (101041).
+
+  2. Korelasi Wazuh bersifat per-LOCATION (sumber log). Semua event
+     ExtraHop masuk lewat satu listener syslog, jadi korelasi lintas
+     protokol DI SINI berfungsi. Bila kelak ada beberapa sensor dengan
+     location berbeda, korelasi tidak akan menyambung antar sensor.
+
+  3. **`if_matched_group` TIDAK MENYALA di instalasi ini.** Diuji langsung
+     (iso_2stage.py, 12 Nov 2026): rule dengan `if_matched_group` +
+     `if_sid` + `same_field` yang identik dengan versi `if_matched_sid`
+     TIDAK PERNAH muncul di Phase 3, sementara versi `if_matched_sid`
+     menyala pada baris pertama. Sebab yang paling mungkin: grup sasaran
+     (`extrahop_dns_error`, `extrahop_credential`, ...) diisi oleh rule
+     anak yang juga ber-`if_sid`, dan Wazuh hanya menyimpan SATU rule
+     pemenang per event ke state korelasi. Karena itu SEMUA korelasi di
+     file ini memakai `if_matched_sid` berantai, bukan group.
+
+  4. **`if_matched_sid` hanya menerima SATU sid** (bukan daftar ber-koma).
+     Untuk tahap pertama pada beberapa rule sekaligus, pilih satu rule
+     induk yang paling representatif (mis. 101010 untuk semua DNS gagal).
+     `if_sid` sendiri BOLEH berisi daftar ber-koma.
+
+  5. Rule ber-`frequency` WAJIB punya if_matched_*. Memakai if_sid saja
+     menghasilkan "Invalid use of frequency/context options" dan
+     menggagalkan seluruh sesi logtest.
+
+  6. **Rule dua-tahap (A lalu B) TIDAK memakai `frequency`.** Dengan
+     `frequency`, Wazuh menghitung ulang kemunculan tahap-1 dan menuntut
+     event saat ini juga cocok dengan tahap-1, sehingga tahap-2 tak pernah
+     terpenuhi. Cukup `if_matched_sid` (tahap-1) + `if_sid` (tahap-2) +
+     `timeframe`. Diuji: 101060 gaya lama (frequency=2) selalu TIDAK
+     menyala; versi tanpa frequency menyala.
+
+  7. **Rule induk korelasi harus level >= 1.** Rule level 0 tidak dipakai
+     sebagai sumber `if_matched_*` (tidak masuk state). Dengan
+     `log_alert_level=3`, level 1-2 aman: menyimpan state tapi tidak
+     menghasilkan alert. Itu sebabnya basis rule di file _a_ memakai
+     level 1, bukan 0.
+  ==========================================================================
+-->
+
+<group name="extrahop_correlation,">
+
+  <!-- ======================================================================
+       1. DNS gagal massal -> TLS gagal massal pada host yang SAMA.
+          Tahap 1: 101010 (DNS NXDOMAIN/SERVFAIL).
+          Tahap 2: 101021 (>=150 TLS alert / 2 menit dari host itu).
+          Pola khas malware: resolve C2 gagal lalu handshake gagal
+          (sertifikat di-pin / diblokir).
+          ====================================================================== -->
+  <rule id="101060" level="12" timeframe="600">
+    <if_matched_sid>101010</if_matched_sid>
+    <if_sid>101021</if_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: $(record.clientAddr) gagal DNS LALU gagal TLS massal dalam 10 menit (pola malware aktif / C2 terblokir)</description>
+    <mitre><id>T1568.002</id><id>T1571</id></mitre>
+    <group>extrahop_correlation,extrahop_multistage,</group>
+  </rule>
+
+  <!-- ======================================================================
+       2. Deteksi risiko tinggi ExtraHop pada host yang juga gagal DNS.
+          Menyambungkan analitik bawaan ExtraHop dengan telemetry kita;
+          TIDAK menilai ulang deteksi ExtraHop.
+          Catatan: detection memakai field detection.src_ip, bukan
+          record.clientAddr, sehingga same_field tidak dipakai. Korelasi ini
+          bersifat "dalam jendela waktu yang sama", bukan "host yang sama" -
+          dan itu disebutkan di deskripsinya.
+          ====================================================================== -->
+  <rule id="101061" level="13" timeframe="1800">
+    <if_matched_sid>101010</if_matched_sid>
+    <if_sid>101051</if_sid>
+    <description>ExtraHop: deteksi risiko tinggi terjadi bersamaan dengan DNS gagal massal di jaringan (perlu korelasi manual src.ipaddr vs clientAddr)</description>
+    <group>extrahop_correlation,extrahop_multistage,</group>
+  </rule>
+
+  <!-- ======================================================================
+       3. Web attack -> upload ke eksternal dari host yang SAMA.
+          Tahap 1: 101030/101031 (SQLi / web attack). if_matched_sid hanya
+          menerima satu sid, jadi tahap-1 diwakili 101030.
+          Tahap 2: 101034 (upload ke eksternal).
+          ====================================================================== -->
+  <rule id="101062" level="13" timeframe="600">
+    <if_matched_sid>101030</if_matched_sid>
+    <if_sid>101034</if_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: $(record.clientAddr) melakukan web attack LALU upload ke eksternal (indikasi eksfiltrasi pasca-kompromi)</description>
+    <mitre><id>T1190</id><id>T1041</id></mitre>
+    <group>extrahop_correlation,extrahop_exfil,</group>
+  </rule>
+
+  <!-- ======================================================================
+       4. Kredensial plaintext -> upload eksternal dari host yang sama.
+          Tahap 1: 101032. Tahap 2: 101034.
+          ====================================================================== -->
+  <rule id="101063" level="11" timeframe="900">
+    <if_matched_sid>101032</if_matched_sid>
+    <if_sid>101034</if_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: $(record.clientAddr) mengirim kredensial plaintext LALU upload ke eksternal</description>
+    <mitre><id>T1040</id><id>T1041</id></mitre>
+    <group>extrahop_correlation,extrahop_credential,</group>
+  </rule>
+
+  <!-- ======================================================================
+       5. DNS gagal -> kredensial plaintext dari host yang sama.
+          Indikasi host terinfeksi yang menjangkau layanan internal tanpa TLS.
+          Tahap 1: 101010. Tahap 2: 101032.
+          ====================================================================== -->
+  <rule id="101064" level="11" timeframe="900">
+    <if_matched_sid>101010</if_matched_sid>
+    <if_sid>101032</if_sid>
+    <same_field>record.clientAddr</same_field>
+    <description>ExtraHop: $(record.clientAddr) gagal DNS LALU mengirim kredensial plaintext (indikasi host terinfeksi menjangkau layanan internal)</description>
+    <mitre><id>T1568.002</id><id>T1040</id></mitre>
+    <group>extrahop_correlation,extrahop_credential,</group>
+  </rule>
+
+  <!-- ======================================================================
+       6. Kill-chain burst: >= 3 ExtraHop Detections from same src_ip in 10m
+       ====================================================================== -->
+  <rule id="101065" level="12" frequency="3" timeframe="600">
+    <if_matched_sid>101050</if_matched_sid>
+    <same_field>detection.src_ip</same_field>
+    <description>Correlated Kill-Chain Burst: $(detection.src_ip) triggered 3+ NDR detections within 10 minutes</description>
+    <mitre><id>T1071</id><id>T1021</id></mitre>
+    <group>virtus_correlation,extrahop_correlation,killchain,</group>
+  </rule>
+
+  <!-- ======================================================================
+       7. Two-stage IDS -> High/Critical Detection from same src_ip in 15m
+       ====================================================================== -->
+  <rule id="101066" level="13" timeframe="900">
+    <if_matched_sid>101058</if_matched_sid>
+    <if_sid>101051,101052</if_sid>
+    <same_field>detection.src_ip</same_field>
+    <description>Correlated IDS Escalation: $(detection.src_ip) triggered IDS alert followed by High/Critical NDR detection within 15m</description>
+    <mitre><id>T1190</id><id>T1071</id></mitre>
+    <group>virtus_correlation,extrahop_correlation,escalation,</group>
+  </rule>
+
+  <!-- ======================================================================
+       8. Cross-source Endpoint PAM Login (5501) -> NDR Detection (101050)
+       ====================================================================== -->
+  <rule id="101067" level="12" timeframe="900">
+    <if_matched_sid>5501</if_matched_sid>
+    <if_sid>101050</if_sid>
+    <description>Correlated Cross-Source Incident: Endpoint PAM login (5501) followed by NDR detection within 15m</description>
+    <mitre><id>T1078</id><id>T1021</id></mitre>
+    <group>virtus_correlation,cross_source_correlation,</group>
+  </rule>
+
+  <!-- ======================================================================
+       9. Repeated Critical NDR Detections (risk>=80) within 10m
+       ====================================================================== -->
+  <rule id="101068" level="14" frequency="2" timeframe="600">
+    <if_matched_sid>101052</if_matched_sid>
+    <description>Correlated Critical Campaign: 2+ Critical NDR detections (risk>=80) observed within 10 minutes</description>
+    <mitre><id>T1071</id><id>T1486</id></mitre>
+    <group>virtus_correlation,extrahop_correlation,critical_campaign,</group>
+  </rule>
+
+</group>

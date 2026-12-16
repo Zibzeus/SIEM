@@ -1,0 +1,88 @@
+{
+  "branding": {
+    "product_name": "Virtus SIEM"
+  },
+  "internal_hook_token": "REPLACE_WITH_RANDOM_HEX_TOKEN",
+  "mcp_api_token": "REPLACE_WITH_RANDOM_MCP_BEARER_TOKEN",
+  "ai": {
+    "enabled": false,
+    "provider_type": "openai_compatible",
+    "base_url": "https://api.openai.com/v1",
+    "api_key": "",
+    "model": "gpt-4o-mini",
+    "temperature": 0.2,
+    "language": "id",
+    "auto_triage_enabled": true,
+    "auto_triage_min_level": 5,
+    "dedup_ttl_seconds": 900
+  },
+  "portfolio": {
+    "triage": {
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "max_tokens": 320,
+      "input_per_1m": 0.15,
+      "cached_per_1m": 0.0375,
+      "output_per_1m": 0.60
+    },
+    "investigation": {
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "max_tokens": 1200,
+      "max_tool_steps": 5,
+      "input_per_1m": 3.0,
+      "cached_per_1m": 0.30,
+      "output_per_1m": 15.0
+    },
+    "local_private": {
+      "enabled": false,
+      "base_url": "http://127.0.0.1:11434/v1",
+      "api_key": "",
+      "model": "llama3.1",
+      "route_sensitive_to_local": true
+    }
+  },
+  "finops": {
+    "daily_budget_usd": 5.0,
+    "daily_token_limit": 500000,
+    "warn_pct": 80,
+    "on_budget_exceeded": "fallback_local_or_pause",
+    "max_log_chars": 800
+  },
+  "policy": {
+    "phase_mode": "phase2_pilot",
+    "safe_stop": false,
+    "response_execution_mode": "dry_run",
+    "auto_approve_tier1_in_phase3": false,
+    "tier2_approval_ttl_minutes": 30,
+    "max_containment_per_hour": 3,
+    "protected_assets": [
+      "127.0.0.1"
+    ],
+    "response_webhook_url": ""
+  },
+  "threat_intel": {
+    "enabled": false,
+    "virustotal_api_key": "",
+    "abuseipdb_api_key": "",
+    "otx_api_key": ""
+  },
+  "notifications": {
+    "enabled": false,
+    "min_level": 10,
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "slack_webhook_url": ""
+  },
+  "automation": {
+    "auto_retrospect_enabled": true,
+    "retrospect_interval_minutes": 15,
+    "heartbeat_interval_minutes": 5,
+    "silence_threshold_minutes": 30,
+    "daily_digest_enabled": false,
+    "daily_digest_hour_wib": 8,
+    "telegram_interactive_hitl": true
+  }
+}

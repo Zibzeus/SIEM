@@ -1,0 +1,3267 @@
+#!/usr/bin/env python3
+"""Virtus SIEM & Agentic SOC Backend: ClickHouse Search, MCP, 2-Stage Harness, HITL, FinOps & Audit."""
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shlex
+import socket
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+
+import requests
+from flask import Flask, Response, jsonify, redirect, render_template, request
+from agent_studio import (
+    DEFAULT_AGENTS,
+    INDUSTRY_PRESETS,
+    SKILL_TEMPLATES,
+    evaluate_tenant_compliance,
+    resolve_tenant_governance,
+    run_custom_agent,
+)
+from correlation_engine import (
+    DEFAULT_CORRELATION_RULES,
+    build_wib_timeline,
+    run_retrospection,
+    utc_str_to_wib,
+)
+from edr_ioa import (
+    DEFAULT_IOA_RULES,
+    build_installer_instructions,
+    list_edr_agents,
+    scan_behavioral_ioas,
+    search_process_telemetry,
+)
+from mitre_seams import build_mitre_matrix, pull_from_seams, pull_single_seam
+from reports_engine import (
+    evaluate_compliance_posture,
+    md_to_html,
+    render_case_html_report,
+    render_executive_html_report,
+)
+from soc_platform import (
+    DEFAULT_CONNECTORS,
+    DEFAULT_RBAC,
+    DEFAULT_TENANTS,
+    add_iocs,
+    build_attack_graph,
+    check_sensor_heartbeats,
+    compute_entity_risk_scores,
+    create_case_from_incident,
+    delete_ioc,
+    dry_run_correlation_rule,
+    execute_live_containment,
+    get_case,
+    has_permission,
+    list_cases,
+    list_iocs,
+    parse_ioc_payload,
+    parse_sigma_yaml,
+    resolve_user_rbac,
+    run_ioc_sweep,
+    send_telegram_hitl_card,
+    update_case,
+    upsert_case,
+)
+
+CONFIG_PATH = "/etc/virtus-siem/config.json"
+SKILLS_DIR = "/opt/virtus-siem/skills"
+AUDIT_LOCK = "/var/lib/virtus-siem/audit.lock"
+CH_URL = "http://127.0.0.1:8123/"
+OSD_AUTH_URL = "https://127.0.0.1:5601/api/v1/auth/authinfo"
+IDX_URL = "https://127.0.0.1:9200"
+
+app = Flask(__name__, template_folder="/opt/virtus-siem/templates")
+
+_AUTH_CACHE = {}
+_DEDUP_CACHE = {}
+
+DEFAULT_CONFIG = {
+    "branding": {"product_name": "Virtus SIEM"},
+    "internal_hook_token": "",
+    "mcp_api_token": "",
+    "ai": {
+        "enabled": False,
+        "provider_type": "openai_compatible",
+        "base_url": "https://api.openai.com/v1",
+        "api_key": "",
+        "model": "gpt-4o-mini",
+        "temperature": 0.2,
+        "language": "id",
+        "auto_triage_enabled": True,
+        "auto_triage_min_level": 5,
+        "dedup_ttl_seconds": 900,
+        "system_prompt": (
+            "You are Virtus AI Advisor, a senior Tier-3 SOC analyst inside Virtus SIEM. "
+            "Analyze telemetry from Network NDR (ExtraHop Reveal(x)) and Endpoint sensors, "
+            "cite exact alert IDs, timestamps, and IPs/MACs, map MITRE ATT&CK techniques, and provide concrete remediation."
+        ),
+    },
+    "portfolio": {
+        "triage": {
+            "base_url": "",
+            "api_key": "",
+            "model": "",
+            "max_tokens": 320,
+            "input_per_1m": 0.15,
+            "cached_per_1m": 0.0375,
+            "output_per_1m": 0.60,
+        },
+        "investigation": {
+            "base_url": "",
+            "api_key": "",
+            "model": "",
+            "max_tokens": 1200,
+            "max_tool_steps": 5,
+            "input_per_1m": 3.0,
+            "cached_per_1m": 0.30,
+            "output_per_1m": 15.0,
+        },
+        "local_private": {
+            "enabled": False,
+            "base_url": "http://127.0.0.1:11434/v1",
+            "api_key": "",
+            "model": "llama3.1",
+            "route_sensitive_to_local": True,
+        },
+    },
+    "finops": {
+        "daily_budget_usd": 5.0,
+        "daily_token_limit": 500000,
+        "warn_pct": 80,
+        "on_budget_exceeded": "fallback_local_or_pause",
+        "max_log_chars": 800,
+    },
+    "policy": {
+        "phase_mode": "phase2_pilot",
+        "safe_stop": False,
+        "response_execution_mode": "dry_run",
+        "auto_approve_tier1_in_phase3": False,
+        "tier2_approval_ttl_minutes": 30,
+        "max_containment_per_hour": 3,
+        "protected_assets": ["10.100.31.111", "10.100.31.101", "127.0.0.1", "10.100.31.1"],
+        "response_webhook_url": "",
+    },
+    "threat_intel": {
+        "enabled": False,
+        "virustotal_api_key": "",
+        "abuseipdb_api_key": "",
+        "otx_api_key": "",
+    },
+    "notifications": {
+        "enabled": False,
+        "min_level": 10,
+        "telegram_bot_token": "",
+        "telegram_chat_id": "",
+        "slack_webhook_url": "",
+        "teams_webhook_url": "",
+        "generic_webhook_url": "",
+    },
+    "seams": [
+        {
+            "id": "ndr-extrahop",
+            "category": "NDR",
+            "name": "ExtraHop Reveal(x)",
+            "ip": "10.100.31.101",
+            "base_url": "https://10.100.31.101",
+            "protocol": "extrahop_api",
+            "auth_type": "apikey",
+            "api_key": "",
+            "query_path": "/api/v1/devices/search",
+            "enabled": True,
+            "notes": "NDR sensor (CEF syslog + on-demand REST API pull)",
+        },
+        {
+            "id": "edr-virtus",
+            "category": "EDR",
+            "name": "Virtus Endpoint Sensor Engine",
+            "ip": "10.100.31.111",
+            "base_url": "https://127.0.0.1:55000",
+            "protocol": "endpoint_api",
+            "auth_type": "jwt_local",
+            "api_key": "",
+            "query_path": "/agents",
+            "enabled": True,
+            "notes": "Live endpoint agent telemetry (e.g. 10.100.31.110 juju-wsvr22)",
+        },
+        {
+            "id": "edr-external",
+            "category": "EDR",
+            "name": "External EDR (CrowdStrike / SentinelOne)",
+            "ip": "",
+            "base_url": "",
+            "protocol": "rest_api",
+            "auth_type": "bearer",
+            "api_key": "",
+            "query_path": "/api/v1/hosts?ip={indicator}",
+            "enabled": False,
+            "notes": "Configure EDR REST API or MCP URL for on-demand endpoint pull",
+        },
+        {
+            "id": "identity-idp",
+            "category": "Identity",
+            "name": "Identity Provider (AD / Entra / Okta)",
+            "ip": "",
+            "base_url": "",
+            "protocol": "rest_api",
+            "auth_type": "bearer",
+            "api_key": "",
+            "query_path": "/api/v1/users?q={indicator}",
+            "enabled": False,
+            "notes": "On-demand user & sign-in context pull",
+        },
+        {
+            "id": "cdr-cloud",
+            "category": "CDR",
+            "name": "Cloud CDR (AWS / Azure / GCP)",
+            "ip": "",
+            "base_url": "",
+            "protocol": "rest_api",
+            "auth_type": "bearer",
+            "api_key": "",
+            "query_path": "/api/v1/findings?q={indicator}",
+            "enabled": False,
+            "notes": "On-demand cloud workload & IAM context pull",
+        },
+        {
+            "id": "ti-multifeed",
+            "category": "Threat Intel",
+            "name": "Multi-Feed TI (VT / AbuseIPDB / OTX)",
+            "ip": "on-demand",
+            "base_url": "builtin",
+            "protocol": "ti_builtin",
+            "auth_type": "builtin",
+            "api_key": "",
+            "query_path": "",
+            "enabled": True,
+            "notes": "Queried on-demand with 24h ClickHouse cache",
+        },
+    ],
+    "correlation_rules": DEFAULT_CORRELATION_RULES,
+    "automation": {
+        "auto_retrospect_enabled": True,
+        "retrospect_interval_minutes": 15,
+        "heartbeat_interval_minutes": 5,
+        "silence_threshold_minutes": 30,
+        "daily_digest_enabled": False,
+        "daily_digest_hour_wib": 8,
+        "telegram_interactive_hitl": True,
+    },
+    "response_connectors": DEFAULT_CONNECTORS,
+    "tenants": DEFAULT_TENANTS,
+    "rbac": DEFAULT_RBAC,
+    "ioa_rules": DEFAULT_IOA_RULES,
+    "agents": DEFAULT_AGENTS,
+    "tenant_policies": {},
+}
+
+_ENDPOINT_JWT_CACHE = {"token": "", "exp": 0}
+
+
+def deep_merge(base, over):
+    out = json.loads(json.dumps(base))
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config():
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    changed = False
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r") as f:
+                disk = json.load(f)
+            cfg = deep_merge(cfg, disk)
+        except Exception:
+            pass
+    if not cfg.get("internal_hook_token"):
+        cfg["internal_hook_token"] = secrets.token_hex(24)
+        changed = True
+    if not cfg.get("mcp_api_token"):
+        cfg["mcp_api_token"] = secrets.token_hex(24)
+        changed = True
+    if changed:
+        save_config(cfg)
+    return cfg
+
+
+def save_config(cfg):
+    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, CONFIG_PATH)
+
+
+def mask_secret(val):
+    if not val:
+        return ""
+    if len(val) <= 8:
+        return "****"
+    return "****" + val[-4:]
+
+
+def utc_now_ms():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+
+def ch_query(sql, params=None, fmt="JSON"):
+    q = f"{sql} FORMAT {fmt}" if fmt else sql
+    req_params = {"query": q}
+    if params:
+        for k, v in params.items():
+            req_params[f"param_{k}"] = str(v)
+    r = requests.post(CH_URL, params=req_params, timeout=15)
+    if r.status_code != 200:
+        raise RuntimeError(f"ClickHouse error {r.status_code}: {r.text[:300]}")
+    if fmt == "JSON":
+        return r.json()
+    return r.text
+
+
+def ch_insert(table, rows):
+    if not rows:
+        return
+    payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+    r = requests.post(
+        CH_URL,
+        params={"query": f"INSERT INTO {table} FORMAT JSONEachRow"},
+        data=payload.encode("utf-8"),
+        timeout=15,
+    )
+    if r.status_code != 200:
+        raise RuntimeError(f"ClickHouse insert error {r.status_code}: {r.text[:300]}")
+
+
+# ------------------------------------------------------------------ Audit Ledger
+def compute_audit_hash(prev_hash, ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json):
+    raw = "|".join([
+        str(prev_hash), str(ts), str(event_type), str(actor), str(agent_name),
+        str(action), str(target), str(policy_decision), str(prompt_hash),
+        str(evidence_refs), str(details_json),
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def append_audit(event_type, actor, agent_name, action, target="", policy_decision="ALLOW", prompt_hash="", evidence_refs="", details=None):
+    os.makedirs(os.path.dirname(AUDIT_LOCK), exist_ok=True)
+    details_json = json.dumps(details or {}, ensure_ascii=False, sort_keys=True)
+    ts = utc_now_ms()
+    with open(AUDIT_LOCK, "w") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            res = ch_query("SELECT coalesce(max(seq), 0) AS mseq, argMax(entry_hash, seq) AS lhash FROM virtus_siem.audit_ledger")
+            row = (res.get("data") or [{}])[0]
+            seq = int(row.get("mseq") or 0) + 1
+            prev_hash = str(row.get("lhash") or ("0" * 64))
+            entry_hash = compute_audit_hash(
+                prev_hash, ts, event_type, actor, agent_name, action, target,
+                policy_decision, prompt_hash, evidence_refs, details_json,
+            )
+            ch_insert("virtus_siem.audit_ledger", [{
+                "ts": ts,
+                "seq": seq,
+                "event_type": str(event_type),
+                "actor": str(actor),
+                "agent_name": str(agent_name),
+                "action": str(action),
+                "target": str(target),
+                "policy_decision": str(policy_decision),
+                "prompt_hash": str(prompt_hash),
+                "evidence_refs": str(evidence_refs),
+                "details_json": details_json,
+                "prev_hash": prev_hash,
+                "entry_hash": entry_hash,
+            }])
+            return entry_hash
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+
+
+# ------------------------------------------------------------------ Auth
+def verify_user_request():
+    now = time.time()
+    cookie = request.cookies.get("security_authentication")
+    auth_hdr = request.headers.get("Authorization")
+
+    if cookie:
+        ckey = "c:" + hashlib.sha256(cookie.encode()).hexdigest()
+        cached = _AUTH_CACHE.get(ckey)
+        if cached and cached[0] > now:
+            return cached[1]
+        try:
+            r = requests.get(OSD_AUTH_URL, cookies={"security_authentication": cookie}, verify=False, timeout=5)
+            if r.status_code == 200:
+                info = r.json()
+                user = info.get("user_name") or info.get("username") or "admin"
+                _AUTH_CACHE[ckey] = (now + 60, user)
+                return user
+        except Exception:
+            pass
+
+    if auth_hdr and auth_hdr.lower().startswith("basic "):
+        akey = "b:" + hashlib.sha256(auth_hdr.encode()).hexdigest()
+        cached = _AUTH_CACHE.get(akey)
+        if cached and cached[0] > now:
+            return cached[1]
+        try:
+            r = requests.get(IDX_URL + "/_plugins/_security/authinfo", headers={"Authorization": auth_hdr}, verify=False, timeout=5)
+            if r.status_code == 200:
+                info = r.json()
+                user = info.get("user_name") or "admin"
+                _AUTH_CACHE[akey] = (now + 60, user)
+                return user
+        except Exception:
+            pass
+
+    return None
+
+
+def verify_mcp_or_user():
+    auth_hdr = request.headers.get("Authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = auth_hdr[7:].strip()
+        cfg = load_config()
+        if tok and secrets.compare_digest(tok, cfg.get("mcp_api_token", "")):
+            return "mcp-client"
+    return verify_user_request()
+
+
+def require_auth(is_api=True):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = verify_user_request()
+            if not user:
+                if is_api:
+                    return jsonify({"error": "Unauthorized"}), 401
+                return redirect("/virtus/login")
+            request.virtus_user = user
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+# ------------------------------------------------------------------ Search
+def build_where_clause(q, time_range):
+    clauses = []
+    params = {}
+    idx = 0
+
+    def add_param(val):
+        nonlocal idx
+        idx += 1
+        key = f"p{idx}"
+        params[key] = val
+        return f"{{p{idx}:String}}"
+
+    range_map = {
+        "15m": "15 MINUTE",
+        "1h": "1 HOUR",
+        "6h": "6 HOUR",
+        "24h": "24 HOUR",
+        "7d": "7 DAY",
+        "30d": "30 DAY",
+    }
+    if time_range in range_map:
+        clauses.append(f"a.ts >= now('UTC') - INTERVAL {range_map[time_range]}")
+
+    q = (q or "").strip()
+    if q:
+        try:
+            tokens = shlex.split(q)
+        except Exception:
+            tokens = q.split()
+
+        for tok in tokens:
+            if ":" in tok and not tok.startswith(":"):
+                k, v = tok.split(":", 1)
+                k = k.lower().strip()
+                v = v.strip()
+                if not v:
+                    continue
+                if k == "ip":
+                    p = add_param(v)
+                    clauses.append(f"(src_ip = {p} OR dst_ip = {p} OR positionCaseInsensitive(full_log, {p}) > 0)")
+                elif k == "src":
+                    p = add_param(v)
+                    clauses.append(f"src_ip = {p}")
+                elif k == "dst":
+                    p = add_param(v)
+                    clauses.append(f"dst_ip = {p}")
+                elif k == "mac":
+                    p = add_param(v.lower())
+                    clauses.append(f"(lower(src_mac) = {p} OR lower(dst_mac) = {p})")
+                elif k == "sev":
+                    sv = v.lower()
+                    if sv in ("crit", "critical"):
+                        clauses.append("rule_level >= 12")
+                    elif sv == "high":
+                        clauses.append("rule_level >= 8 AND rule_level < 12")
+                    elif sv in ("med", "medium"):
+                        clauses.append("rule_level >= 5 AND rule_level < 8")
+                    elif sv == "low":
+                        clauses.append("rule_level < 5")
+                elif k in ("level", "lvl"):
+                    m = re.match(r"^(>=|<=|>|<|=)?(\d+)$", v)
+                    if m:
+                        op = m.group(1) or "="
+                        clauses.append(f"rule_level {op} {int(m.group(2))}")
+                elif k == "risk":
+                    m = re.match(r"^(>=|<=|>|<|=)?(\d+)$", v)
+                    if m:
+                        op = m.group(1) or ">="
+                        clauses.append(f"det_risk_score {op} {int(m.group(2))}")
+                elif k == "rule":
+                    p = add_param(v)
+                    clauses.append(f"rule_id = {p}")
+                elif k in ("source", "sensor"):
+                    lv = v.lower()
+                    if re.match(r"^\d+\.\d+", v):
+                        p = add_param(v)
+                        clauses.append(f"(source_ip = {p} OR location = {p} OR startsWith(source_ip, {p}))")
+                    elif lv in ("ndr", "extrahop"):
+                        clauses.append("lower(source) IN ('ndr', 'extrahop')")
+                    elif lv in ("endpoint", "edr", "wazuh"):
+                        clauses.append("lower(source) IN ('endpoint', 'edr', 'wazuh')")
+                    else:
+                        p = add_param(lv)
+                        clauses.append(f"(lower(source) = {p} OR source_ip = {p})")
+                elif k in ("cat", "category"):
+                    p = add_param(v)
+                    clauses.append(f"positionCaseInsensitive(det_category, {p}) > 0")
+                elif k == "agent":
+                    p = add_param(v)
+                    clauses.append(f"(agent_id = {p} OR positionCaseInsensitive(agent_name, {p}) > 0)")
+                elif k == "mitre":
+                    p = add_param(v.upper())
+                    clauses.append(f"has(mitre_ids, {p})")
+                else:
+                    p = add_param(tok)
+                    clauses.append(
+                        f"(positionCaseInsensitive(det_title, {p}) > 0 OR positionCaseInsensitive(rule_description, {p}) > 0 OR positionCaseInsensitive(full_log, {p}) > 0)"
+                    )
+            else:
+                p = add_param(tok)
+                clauses.append(
+                    f"(positionCaseInsensitive(det_title, {p}) > 0 "
+                    f"OR positionCaseInsensitive(rule_description, {p}) > 0 "
+                    f"OR positionCaseInsensitive(det_category, {p}) > 0 "
+                    f"OR positionCaseInsensitive(src_ip, {p}) > 0 "
+                    f"OR positionCaseInsensitive(dst_ip, {p}) > 0 "
+                    f"OR positionCaseInsensitive(src_mac, {p}) > 0 "
+                    f"OR positionCaseInsensitive(dst_mac, {p}) > 0 "
+                    f"OR positionCaseInsensitive(full_log, {p}) > 0)"
+                )
+
+    where_sql = " WHERE " + " AND ".join(clauses) if clauses else ""
+    return where_sql, params
+
+
+def exec_search(q, time_range="24h", limit=50, offset=0):
+    where_sql, params = build_where_clause(q, time_range)
+    rows_res = ch_query(
+        f"""
+        SELECT
+            toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
+            rule_groups, mitre_ids, agent_id, agent_name, decoder_name, location,
+            source, source_ip, src_ip, dst_ip, src_mac, dst_mac, det_id, det_title,
+            det_category, det_risk_score, det_cef_severity, det_url, det_description,
+            full_log
+        FROM virtus_siem.alerts AS a
+        {where_sql}
+        ORDER BY a.ts DESC
+        LIMIT {limit} OFFSET {offset}
+        """,
+        params,
+    )
+    query_ms = round(float((rows_res.get("statistics") or {}).get("elapsed", 0)) * 1000.0, 2)
+    hits = rows_res.get("data") or []
+
+    alert_ids = [h["alert_id"] for h in hits if h.get("alert_id")]
+    adv_map = {}
+    if alert_ids:
+        id_list = ",".join("'" + aid.replace("'", "") + "'" for aid in alert_ids[:200])
+        try:
+            adv_res = ch_query(
+                f"SELECT alert_id, verdict, confidence, summary, mitre_tactic, mitre_technique, recommended_actions, model_used, toString(adv.ts) AS ts "
+                f"FROM virtus_siem.ai_advisories AS adv WHERE alert_id IN ({id_list}) ORDER BY adv.ts DESC"
+            )
+            for a in adv_res.get("data") or []:
+                if a["alert_id"] not in adv_map:
+                    adv_map[a["alert_id"]] = a
+        except Exception:
+            pass
+    for h in hits:
+        h["ts_wib"] = utc_str_to_wib(h.get("ts"))
+        adv = adv_map.get(h.get("alert_id"))
+        if adv:
+            adv["ts_wib"] = utc_str_to_wib(adv.get("ts"))
+        h["ai_advisory"] = adv
+
+    stats_res = ch_query(
+        f"""
+        SELECT
+            count() AS total,
+            countIf(rule_level >= 12) AS critical,
+            countIf(rule_level >= 8 AND rule_level < 12) AS high,
+            countIf(rule_level >= 5 AND rule_level < 8) AS medium,
+            countIf(rule_level < 5) AS low,
+            countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop
+        FROM virtus_siem.alerts AS a
+        {where_sql}
+        """,
+        params,
+    )
+    totals = (stats_res.get("data") or [{}])[0]
+
+    timeline = build_wib_timeline(ch_query, where_sql, params, time_range)
+    top_src_res = ch_query(
+        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} "
+        f"GROUP BY src_ip HAVING src_ip != '' ORDER BY cnt DESC LIMIT 6",
+        params,
+    )
+    top_source_ips_res = ch_query(
+        f"SELECT source_ip, source, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} "
+        f"GROUP BY source_ip, source HAVING source_ip != '' ORDER BY cnt DESC LIMIT 8",
+        params,
+    )
+    top_titles_res = ch_query(
+        f"SELECT if(det_title != '', det_title, rule_description) AS title, count() AS cnt "
+        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 6",
+        params,
+    )
+
+    return {
+        "query": q,
+        "range": time_range,
+        "query_ms": query_ms,
+        "total": int(totals.get("total", 0)),
+        "extrahop_total": int(totals.get("extrahop", 0)),
+        "severity_counts": {
+            "critical": int(totals.get("critical", 0)),
+            "high": int(totals.get("high", 0)),
+            "medium": int(totals.get("medium", 0)),
+            "low": int(totals.get("low", 0)),
+        },
+        "timeline": timeline,
+        "timezone": "Asia/Jakarta (WIB, UTC+7)",
+        "top_src_ips": top_src_res.get("data") or [],
+        "top_source_ips": top_source_ips_res.get("data") or [],
+        "top_titles": top_titles_res.get("data") or [],
+        "hits": hits,
+    }
+
+
+# ------------------------------------------------------------------ Threat Intel
+def is_public_ip(val):
+    try:
+        ip = ipaddress.ip_address(val.strip())
+        return not (ip.is_private or ip.is_loopback or ip.is_multicast or ip.is_link_local or ip.is_reserved)
+    except Exception:
+        return False
+
+
+def lookup_threat_intel(indicator, cfg):
+    ind = (indicator or "").strip()
+    if not ind:
+        return {"indicator": ind, "skipped": True, "reason": "Empty indicator", "results": []}
+
+    ind_type = "ip"
+    try:
+        ipaddress.ip_address(ind)
+        if not is_public_ip(ind):
+            return {"indicator": ind, "type": "private_ip", "skipped": True, "reason": "Private/internal IP address (external threat intel skipped)", "results": []}
+    except Exception:
+        ind_type = "domain"
+
+    try:
+        res = ch_query(
+            "SELECT provider, malicious, score, summary, toString(ts) AS cached_at "
+            "FROM virtus_siem.ti_cache FINAL WHERE indicator = {ind:String}",
+            {"ind": ind},
+        )
+        if res.get("data"):
+            return {"indicator": ind, "type": ind_type, "cached": True, "results": res["data"]}
+    except Exception:
+        pass
+
+    ti_cfg = cfg.get("threat_intel") or {}
+    results, cache_rows = [], []
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+    vt_key = (ti_cfg.get("virustotal_api_key") or "").strip()
+    if vt_key:
+        try:
+            path = f"ip_addresses/{ind}" if ind_type == "ip" else f"domains/{ind}"
+            r = requests.get(f"https://www.virustotal.com/api/v3/{path}", headers={"x-apikey": vt_key}, timeout=8)
+            if r.status_code == 200:
+                stats = (((r.json().get("data") or {}).get("attributes") or {}).get("last_analysis_stats") or {})
+                mal = int(stats.get("malicious", 0))
+                item = {"provider": "virustotal", "malicious": 1 if mal > 0 else 0, "score": mal, "summary": f"malicious={mal}, suspicious={stats.get('suspicious', 0)}"}
+                results.append(item)
+                cache_rows.append({**item, "ts": now_str, "indicator": ind, "indicator_type": ind_type, "raw_json": r.text[:2000]})
+        except Exception as e:
+            results.append({"provider": "virustotal", "malicious": 0, "score": -1, "summary": f"Error: {e}"})
+
+    ab_key = (ti_cfg.get("abuseipdb_api_key") or "").strip()
+    if ab_key and ind_type == "ip":
+        try:
+            r = requests.get("https://api.abuseipdb.com/api/v2/check", params={"ipAddress": ind, "maxAgeInDays": 90}, headers={"Key": ab_key, "Accept": "application/json"}, timeout=8)
+            if r.status_code == 200:
+                d = r.json().get("data") or {}
+                conf = int(d.get("abuseConfidenceScore", 0))
+                item = {"provider": "abuseipdb", "malicious": 1 if conf >= 50 else 0, "score": conf, "summary": f"confidence={conf}%, reports={d.get('totalReports', 0)}, isp={d.get('isp', '')}"}
+                results.append(item)
+                cache_rows.append({**item, "ts": now_str, "indicator": ind, "indicator_type": ind_type, "raw_json": r.text[:2000]})
+        except Exception as e:
+            results.append({"provider": "abuseipdb", "malicious": 0, "score": -1, "summary": f"Error: {e}"})
+
+    otx_key = (ti_cfg.get("otx_api_key") or "").strip()
+    if otx_key:
+        try:
+            sec = "IPv4" if ind_type == "ip" else "domain"
+            r = requests.get(f"https://otx.alienvault.com/api/v1/indicators/{sec}/{ind}/general", headers={"X-OTX-API-KEY": otx_key}, timeout=8)
+            if r.status_code == 200:
+                d = r.json()
+                pulses = int((d.get("pulse_info") or {}).get("count", 0))
+                item = {"provider": "otx", "malicious": 1 if pulses > 0 else 0, "score": pulses, "summary": f"pulses={pulses}, country={d.get('country_name', '')}"}
+                results.append(item)
+                cache_rows.append({**item, "ts": now_str, "indicator": ind, "indicator_type": ind_type, "raw_json": r.text[:2000]})
+        except Exception as e:
+            results.append({"provider": "otx", "malicious": 0, "score": -1, "summary": f"Error: {e}"})
+
+    if cache_rows:
+        try:
+            ch_insert("virtus_siem.ti_cache", cache_rows)
+        except Exception:
+            pass
+    if not results:
+        return {"indicator": ind, "type": ind_type, "skipped": True, "reason": "No Threat Intel API keys configured in Settings", "results": []}
+    return {"indicator": ind, "type": ind_type, "cached": False, "results": results}
+
+
+# ------------------------------------------------------------------ Skills
+def list_skill_files():
+    out = []
+    if os.path.isdir(SKILLS_DIR):
+        for fn in sorted(os.listdir(SKILLS_DIR)):
+            if fn.endswith(".md"):
+                p = os.path.join(SKILLS_DIR, fn)
+                with open(p, "r", encoding="utf-8") as f:
+                    content = f.read()
+                out.append({"name": fn[:-3], "filename": fn, "content": content})
+    return out
+
+
+def read_skill_content(name):
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", name or "")
+    p = os.path.join(SKILLS_DIR, f"{safe}.md")
+    if os.path.isfile(p):
+        with open(p, "r", encoding="utf-8") as f:
+            return f.read()
+    return ""
+
+
+# ------------------------------------------------------------------ FinOps & Model Portfolio
+def check_budget_status(cfg):
+    fcfg = cfg.get("finops") or {}
+    daily_usd = float(fcfg.get("daily_budget_usd") or 5.0)
+    daily_tok = int(fcfg.get("daily_token_limit") or 500000)
+    warn_pct = float(fcfg.get("warn_pct") or 80)
+    res = ch_query(
+        "SELECT coalesce(sum(total_tokens), 0) AS toks, coalesce(sum(estimated_cost_usd), 0.0) AS cost "
+        "FROM virtus_siem.token_usage WHERE ts >= toStartOfDay(now('UTC'))"
+    )
+    row = (res.get("data") or [{}])[0]
+    toks = int(row.get("toks") or 0)
+    cost = float(row.get("cost") or 0.0)
+    pct_usd = (cost / daily_usd * 100.0) if daily_usd > 0 else 0.0
+    pct_tok = (toks / daily_tok * 100.0) if daily_tok > 0 else 0.0
+    pct = round(max(pct_usd, pct_tok), 2)
+    return {
+        "today_tokens": toks,
+        "today_cost_usd": round(cost, 6),
+        "daily_budget_usd": daily_usd,
+        "daily_token_limit": daily_tok,
+        "budget_pct": pct,
+        "warn_active": pct >= warn_pct,
+        "breaker_active": pct >= 100.0,
+    }
+
+
+def optimize_alert_packet(alert_row, max_log_chars=800):
+    pkt = dict(alert_row)
+    for k in ("full_log", "det_description"):
+        val = str(pkt.get(k) or "")
+        val = re.sub(r"[A-Za-z0-9+/=]{96,}", "[REDACTED_BLOB]", val)
+        if len(val) > max_log_chars:
+            val = val[:max_log_chars] + "...[truncated]"
+        pkt[k] = val
+    pkt.pop("raw_json", None)
+    return pkt
+
+
+def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False):
+    ai = cfg.get("ai") or {}
+    port = cfg.get("portfolio") or {}
+    local = port.get("local_private") or {}
+    fcfg = cfg.get("finops") or {}
+
+    if has_sensitive and local.get("enabled") and local.get("route_sensitive_to_local"):
+        return {
+            "tier": "local_private",
+            "base_url": local.get("base_url", ""),
+            "api_key": local.get("api_key", ""),
+            "model": local.get("model", "llama3.1"),
+            "max_tokens": 800,
+            "input_per_1m": 0.0,
+            "cached_per_1m": 0.0,
+            "output_per_1m": 0.0,
+        }
+
+    if is_auto:
+        b = check_budget_status(cfg)
+        if b["breaker_active"]:
+            mode = fcfg.get("on_budget_exceeded", "fallback_local_or_pause")
+            if mode == "fallback_local_or_pause" and local.get("enabled"):
+                return {
+                    "tier": "local_fallback",
+                    "base_url": local.get("base_url", ""),
+                    "api_key": local.get("api_key", ""),
+                    "model": local.get("model", "llama3.1"),
+                    "max_tokens": 500,
+                    "input_per_1m": 0.0,
+                    "cached_per_1m": 0.0,
+                    "output_per_1m": 0.0,
+                }
+            if mode != "warn_only":
+                raise RuntimeError("Daily AI FinOps budget reached 100% — unattended AI paused by circuit breaker")
+
+    slot = dict(port.get(slot_name) or {})
+    return {
+        "tier": slot_name,
+        "base_url": (slot.get("base_url") or ai.get("base_url") or "").strip(),
+        "api_key": (slot.get("api_key") or ai.get("api_key") or "").strip(),
+        "model": (slot.get("model") or ai.get("model") or "gpt-4o-mini").strip(),
+        "max_tokens": int(slot.get("max_tokens") or 800),
+        "input_per_1m": float(slot.get("input_per_1m") or 0.15),
+        "cached_per_1m": float(slot.get("cached_per_1m") or 0.0375),
+        "output_per_1m": float(slot.get("output_per_1m") or 0.60),
+    }
+
+
+def record_token_usage(agent_name, tier, model, prompt_toks, cached_toks, comp_toks, cost_usd, latency_ms, cache_hit=0, alert_id="", user="system"):
+    try:
+        ch_insert("virtus_siem.token_usage", [{
+            "ts": utc_now_ms(),
+            "request_id": str(uuid.uuid4())[:12],
+            "agent_name": agent_name,
+            "tier": tier,
+            "model": model,
+            "prompt_tokens": max(0, int(prompt_toks)),
+            "cached_tokens": max(0, int(cached_toks)),
+            "completion_tokens": max(0, int(comp_toks)),
+            "total_tokens": max(0, int(prompt_toks) + int(comp_toks)),
+            "estimated_cost_usd": round(float(cost_usd), 8),
+            "latency_ms": max(0, int(latency_ms)),
+            "cache_hit": int(cache_hit),
+            "alert_id": str(alert_id or ""),
+            "user": str(user or "system"),
+        }])
+    except Exception:
+        pass
+
+
+def call_llm_metered(slot_name, agent_name, messages, cfg, json_mode=False, alert_id="", actor="system", has_sensitive=False, is_auto=False):
+    slot = resolve_model_slot(slot_name, cfg, has_sensitive=has_sensitive, is_auto=is_auto)
+    base_url = slot["base_url"].rstrip("/")
+    if not base_url:
+        raise RuntimeError("AI endpoint base_url is not configured")
+
+    url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if slot["api_key"]:
+        headers["Authorization"] = f"Bearer {slot['api_key']}"
+
+    payload = {
+        "model": slot["model"],
+        "messages": messages,
+        "temperature": float((cfg.get("ai") or {}).get("temperature", 0.2)),
+        "max_tokens": slot["max_tokens"],
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    t0 = time.time()
+    r = requests.post(url, headers=headers, json=payload, timeout=45)
+    latency_ms = int((time.time() - t0) * 1000)
+    if r.status_code >= 400 and json_mode:
+        payload.pop("response_format", None)
+        t0 = time.time()
+        r = requests.post(url, headers=headers, json=payload, timeout=45)
+        latency_ms = int((time.time() - t0) * 1000)
+    if r.status_code >= 400:
+        raise RuntimeError(f"AI HTTP {r.status_code}: {r.text[:300]}")
+
+    body = r.json()
+    content = (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    usage = body.get("usage") or {}
+    pt = int(usage.get("prompt_tokens") or max(1, sum(len(m.get("content", "")) for m in messages) // 4))
+    ct = int(usage.get("completion_tokens") or max(1, len(content) // 4))
+    cached = int(((usage.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0)
+    uncached = max(0, pt - cached)
+    cost = (uncached * slot["input_per_1m"] + cached * slot["cached_per_1m"] + ct * slot["output_per_1m"]) / 1_000_000.0
+
+    record_token_usage(agent_name, slot["tier"], slot["model"], pt, cached, ct, cost, latency_ms, cache_hit=0, alert_id=alert_id, user=actor)
+    return content, latency_ms, slot["model"], {"prompt_tokens": pt, "cached_tokens": cached, "completion_tokens": ct, "total_tokens": pt + ct, "cost_usd": round(cost, 6)}
+
+
+def parse_ai_json(content):
+    cleaned = content.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        m = re.search(r"\{.*\}", cleaned, re.S)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except Exception:
+                pass
+    return {"verdict": "Suspicious", "confidence": 60, "escalate": True, "summary": content[:1200], "mitre_tactic": "", "mitre_technique": "", "recommended_actions": ["Review alert details"]}
+
+
+# ------------------------------------------------------------------ Policy Gate & Harness
+def target_matches_protected(target, protected_list):
+    t = (target or "").strip()
+    if not t:
+        return False
+    for p in protected_list or []:
+        p = str(p).strip()
+        if not p:
+            continue
+        if t == p:
+            return True
+        if "/" in p:
+            try:
+                if ipaddress.ip_address(t) in ipaddress.ip_network(p, strict=False):
+                    return True
+            except Exception:
+                pass
+    return False
+
+
+def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="virtus-hq"):
+    pcfg = resolve_tenant_governance(tenant_id, cfg)["policy"]
+    if pcfg.get("safe_stop") and action_tier >= 1:
+        return "BLOCKED_SAFE_STOP", f"Safe-Stop kill switch is active ({tenant_id})"
+    if action_tier >= 2 and target_matches_protected(target, pcfg.get("protected_assets")):
+        return "BLOCKED_BY_POLICY", f"Target '{target}' is in Protected Assets list ({tenant_id})"
+    if action_tier >= 2:
+        max_hr = int(pcfg.get("max_containment_per_hour") or 3)
+        res = ch_query(
+            "SELECT count() AS c FROM virtus_siem.approval_queue FINAL "
+            "WHERE status = 'APPROVED' AND action_tier >= 2 AND decided_at >= now('UTC') - INTERVAL 1 HOUR"
+        )
+        cnt = int((res.get("data") or [{}])[0].get("c") or 0)
+        if cnt >= max_hr:
+            return "BLOCKED_BLAST_RADIUS", f"Hourly containment cap reached ({cnt}/{max_hr})"
+    if action_tier == 1 and pcfg.get("phase_mode") == "phase3_production" and pcfg.get("auto_approve_tier1"):
+        return "ALLOW_AUTO", f"Phase 3 auto-approved Tier 1 action ({tenant_id})"
+    return "ALLOW_WITH_APPROVAL", f"Tier {action_tier} action requires Human-in-the-Loop approval ({tenant_id})"
+
+
+def index_advisory_opensearch(adv):
+    idx_pass = os.environ.get("VIRTUS_INDEXER_PASS", "")
+    if not idx_pass:
+        return
+    try:
+        idx_user = os.environ.get("VIRTUS_INDEXER_USER", "admin")
+        idx_name = "virtus-ai-advisory-" + datetime.now(timezone.utc).strftime("%Y.%m")
+        doc = dict(adv)
+        doc["@timestamp"] = datetime.now(timezone.utc).isoformat()
+        requests.post(f"{IDX_URL}/{idx_name}/_doc", auth=(idx_user, idx_pass), json=doc, verify=False, timeout=5)
+    except Exception:
+        pass
+
+
+def gather_host_context(alert_row, cfg):
+    src = (alert_row.get("src_ip") or "").strip()
+    ctx = {"host_24h_count": 0, "recent_host_events": [], "threat_intel": [], "seam_pull_trace": []}
+    if src:
+        try:
+            r1 = ch_query(
+                "SELECT count() AS c FROM virtus_siem.alerts WHERE src_ip = {ip:String} AND ts >= now('UTC') - INTERVAL 24 HOUR",
+                {"ip": src},
+            )
+            ctx["host_24h_count"] = int((r1.get("data") or [{}])[0].get("c") or 0)
+            r2 = ch_query(
+                "SELECT toString(a.ts) AS ts, rule_id, rule_level, source, source_ip, if(det_title!='', det_title, rule_description) AS title "
+                "FROM virtus_siem.alerts AS a WHERE src_ip = {ip:String} ORDER BY a.ts DESC LIMIT 5",
+                {"ip": src},
+            )
+            ctx["recent_host_events"] = r2.get("data") or []
+        except Exception:
+            pass
+    target_ind = src or (alert_row.get("dst_ip") or "").strip() or (alert_row.get("source_ip") or "").strip()
+    if target_ind:
+        try:
+            pulled = pull_from_seams(target_ind, cfg, ch_query, lookup_threat_intel)
+            ctx["seam_pull_trace"] = pulled.get("seams") or []
+            for s in ctx["seam_pull_trace"]:
+                if s.get("category") == "Threat Intel" and isinstance(s.get("data"), dict) and s["data"].get("results"):
+                    ctx["threat_intel"].append(s["data"])
+        except Exception:
+            pass
+    if not ctx["threat_intel"]:
+        for ip_cand in (alert_row.get("src_ip"), alert_row.get("dst_ip")):
+            if ip_cand and is_public_ip(ip_cand):
+                ctx["threat_intel"].append(lookup_threat_intel(ip_cand, cfg))
+    return ctx
+
+
+def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=False, is_auto=False):
+    ai = cfg.get("ai") or {}
+    fcfg = cfg.get("finops") or {}
+    pcfg = cfg.get("policy") or {}
+    max_chars = int(fcfg.get("max_log_chars") or 800)
+    pkt = optimize_alert_packet(alert_row, max_log_chars=max_chars)
+    skill_txt = read_skill_content("extrahop-triage") + "\n" + read_skill_content("dns-c2-investigation")
+    for r in recent:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+
+    lang_note = (
+        "Respond in Indonesian (Bahasa Indonesia). Express all event times in WIB (Asia/Jakarta, UTC+7)."
+        if ai.get("language", "id") == "id"
+        else "Respond in English. Express all event times in WIB (Asia/Jakarta, UTC+7)."
+    )
+    prompt_hash = hashlib.sha256(json.dumps(pkt, sort_keys=True).encode()).hexdigest()[:16]
+
+    stage_used = "triage"
+    model_used = "deterministic-pilot"
+    total_latency = 0
+    total_usage = {"prompt_tokens": 0, "cached_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cost_usd": 0.0}
+    host_ctx = gather_host_context(alert_row, cfg)
+
+    if ai.get("enabled"):
+        sys_prefix = (ai.get("system_prompt") or DEFAULT_CONFIG["ai"]["system_prompt"]) + "\n\n" + skill_txt
+        triage_user = (
+            f"Stage 1 Triage. Return ONLY JSON: verdict (True Positive | Suspicious | Likely Benign), "
+            f"confidence (0-100 int), escalate (bool: true if risk>=60 or level>=8 or uncertain), "
+            f"summary (2 concise sentences), mitre_tactic, mitre_technique, recommended_actions (array).\n{lang_note}\n\n"
+            f"Alert Packet:\n{json.dumps(pkt, ensure_ascii=False)}\n24h Host Count: {host_ctx['host_24h_count']}"
+        )
+        content, lat1, mod1, u1 = call_llm_metered(
+            "triage", "triage_agent",
+            [{"role": "system", "content": sys_prefix}, {"role": "user", "content": triage_user}],
+            cfg, json_mode=True, alert_id=pkt.get("alert_id", ""), actor=actor, is_auto=is_auto,
+        )
+        parsed = parse_ai_json(content)
+        model_used = mod1
+        total_latency += lat1
+        for k in total_usage:
+            total_usage[k] += u1.get(k, 0)
+
+        should_esc = bool(force_investigate or parsed.get("escalate") or int(pkt.get("rule_level") or 0) >= 8 or int(pkt.get("det_risk_score") or 0) >= 60)
+        if should_esc:
+            stage_used = "investigation"
+            inv_skill = sys_prefix + "\n" + read_skill_content("lateral-movement-hunt")
+            inv_user = (
+                f"Stage 2 Deep Investigation. Return ONLY JSON: verdict (True Positive | Suspicious | Likely Benign), "
+                f"confidence (0-100), summary (3-4 sentences citing alert_id, timestamps, IPs/MACs), "
+                f"mitre_tactic, mitre_technique, recommended_actions (array), "
+                f"proposed_action (object: action_tier 1 or 2, action_type e.g. open_ticket|block_ip|isolate_host, target).\n{lang_note}\n\n"
+                f"Triage Finding: {json.dumps(parsed, ensure_ascii=False)}\n"
+                f"Alert Packet: {json.dumps(pkt, ensure_ascii=False)}\n"
+                f"ClickHouse Host Context & TI: {json.dumps(host_ctx, ensure_ascii=False)[:2500]}"
+            )
+            c2, lat2, mod2, u2 = call_llm_metered(
+                "investigation", "investigation_agent",
+                [{"role": "system", "content": inv_skill}, {"role": "user", "content": inv_user}],
+                cfg, json_mode=True, alert_id=pkt.get("alert_id", ""), actor=actor, is_auto=is_auto,
+            )
+            parsed = parse_ai_json(c2)
+            model_used = mod2
+            total_latency += lat2
+            for k in total_usage:
+                total_usage[k] += u2.get(k, 0)
+    else:
+        lvl = int(pkt.get("rule_level") or 0)
+        risk = int(pkt.get("det_risk_score") or 0)
+        verdict = "True Positive" if (lvl >= 10 or risk >= 80) else ("Suspicious" if (lvl >= 5 or risk >= 30) else "Likely Benign")
+        conf = min(95, max(55, risk if risk else lvl * 8))
+        stage_used = "investigation" if (force_investigate or lvl >= 8 or risk >= 60) else "triage"
+        parsed = {
+            "verdict": verdict,
+            "confidence": conf,
+            "summary": f"[Pilot Deterministic Triage] Alert '{pkt.get('det_title') or pkt.get('rule_description')}' (Level {lvl}, Risk {risk}) dari {pkt.get('src_ip') or pkt.get('src_mac') or '-'} ke {pkt.get('dst_ip') or pkt.get('dst_mac') or '-'}. Terlihat {host_ctx['host_24h_count']} event dalam 24 jam terakhir.",
+            "mitre_tactic": "Command and Control" if "ids" in str(pkt.get("det_category", "")) else "",
+            "mitre_technique": ",".join(pkt.get("mitre_ids") or []),
+            "recommended_actions": [
+                f"Verifikasi aktivitas host {pkt.get('src_ip') or pkt.get('src_mac') or 'terkait'} pada 24 jam terakhir",
+                "Cek detail deteksi di NDR / ExtraHop atau ajukan eskalasi jika tidak sah",
+            ],
+        }
+
+    actions = parsed.get("recommended_actions") or []
+    if isinstance(actions, str):
+        actions = [actions]
+
+    adv = {
+        "ts": utc_now_ms(),
+        "alert_id": str(pkt.get("alert_id") or ""),
+        "detection_id": str(pkt.get("det_id") or ""),
+        "rule_id": str(pkt.get("rule_id") or ""),
+        "rule_level": int(pkt.get("rule_level") or 0),
+        "title": str(pkt.get("det_title") or pkt.get("rule_description") or ""),
+        "src_ip": str(pkt.get("src_ip") or ""),
+        "dst_ip": str(pkt.get("dst_ip") or ""),
+        "verdict": str(parsed.get("verdict") or "Suspicious"),
+        "confidence": max(0, min(100, int(parsed.get("confidence") or 60))),
+        "summary": str(parsed.get("summary") or ""),
+        "mitre_tactic": str(parsed.get("mitre_tactic") or ""),
+        "mitre_technique": str(parsed.get("mitre_technique") or ""),
+        "recommended_actions": [str(a) for a in actions[:6]],
+        "threat_intel_json": json.dumps(host_ctx["threat_intel"], ensure_ascii=False),
+        "model_used": model_used,
+        "latency_ms": total_latency,
+        "status": "completed",
+    }
+    ch_insert("virtus_siem.ai_advisories", [adv])
+    index_advisory_opensearch(adv)
+
+    # Phase 2/3 Proposed Action -> Policy Gate -> HITL Approval Queue
+    approval = None
+    if pcfg.get("phase_mode") != "phase1_assist":
+        prop = parsed.get("proposed_action") or {}
+        lvl = adv["rule_level"]
+        risk = int(pkt.get("det_risk_score") or 0)
+        target = str(prop.get("target") or pkt.get("src_ip") or pkt.get("dst_ip") or pkt.get("src_mac") or "unknown")
+        if lvl >= 10 or risk >= 80 or int(prop.get("action_tier") or 0) >= 2:
+            a_tier = 2
+            a_type = str(prop.get("action_type") or "block_ip")
+        else:
+            a_tier = 1
+            a_type = str(prop.get("action_type") or "open_ticket")
+
+        p_decision, p_reason = evaluate_policy_gate(a_type, a_tier, target, cfg)
+        now_dt = datetime.now(timezone.utc)
+        ttl_min = int(pcfg.get("tier2_approval_ttl_minutes") or 30)
+        exp_dt = now_dt + timedelta(minutes=ttl_min if a_tier >= 2 else 1440)
+
+        init_status = "PENDING"
+        exec_res = ""
+        decided_by = ""
+        decided_at = now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        if p_decision.startswith("BLOCKED"):
+            init_status = "BLOCKED_BY_POLICY"
+            exec_res = p_reason
+            decided_by = "policy-gate"
+        elif p_decision == "ALLOW_AUTO":
+            init_status = "AUTO_APPROVED"
+            exec_res = f"{pcfg.get('response_execution_mode', 'dry_run')}: auto-executed"
+            decided_by = "policy-gate"
+
+        app_id = "apr-" + uuid.uuid4().hex[:10]
+        approval = {
+            "id": app_id,
+            "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            "alert_id": adv["alert_id"],
+            "detection_id": adv["detection_id"],
+            "title": adv["title"],
+            "src_ip": adv["src_ip"],
+            "dst_ip": adv["dst_ip"],
+            "action_tier": a_tier,
+            "action_type": a_type,
+            "target": target,
+            "proposed_params": json.dumps({"rule_id": adv["rule_id"], "policy_reason": p_reason}),
+            "ai_verdict": adv["verdict"],
+            "ai_confidence": adv["confidence"],
+            "ai_summary": adv["summary"],
+            "cited_evidence": f"alert_id={adv['alert_id']} ts={pkt.get('ts','')} host_24h={host_ctx['host_24h_count']}",
+            "status": init_status,
+            "decided_by": decided_by,
+            "decided_at": decided_at,
+            "decision_note": p_reason if init_status != "PENDING" else "",
+            "human_verdict": "",
+            "execution_result": exec_res,
+        }
+        ch_insert("virtus_siem.approval_queue", [approval])
+        if init_status == "PENDING":
+            send_telegram_hitl_card(approval, cfg)
+        append_audit(
+            "harness_proposal", actor, f"{stage_used}_agent", a_type, target=target,
+            policy_decision=p_decision, prompt_hash=prompt_hash,
+            evidence_refs=approval["cited_evidence"],
+            details={"approval_id": app_id, "status": init_status, "usage": total_usage},
+        )
+    else:
+        append_audit(
+            "analyst_assist", actor, f"{stage_used}_agent", "analyze_alert",
+            target=adv["alert_id"], policy_decision="ALLOW_TIER0_READ",
+            prompt_hash=prompt_hash, evidence_refs=adv["alert_id"],
+            details={"verdict": adv["verdict"], "usage": total_usage},
+        )
+
+    return {"advisory": adv, "approval": approval, "stage": stage_used, "usage": total_usage, "seam_pull_trace": host_ctx.get("seam_pull_trace", [])}
+
+
+def dispatch_notifications(alert_row, adv, cfg, approval=None):
+    ncfg = cfg.get("notifications") or {}
+    if not ncfg.get("enabled"):
+        return []
+    sent = []
+    title = alert_row.get("det_title") or alert_row.get("rule_description") or "Virtus SIEM Alert"
+    lvl = alert_row.get("rule_level", 0)
+    src = alert_row.get("src_ip") or alert_row.get("src_mac") or "-"
+    dst = alert_row.get("dst_ip") or alert_row.get("dst_mac") or "-"
+    text = f"[Virtus SIEM] Level {lvl} | {title}\nRule: {alert_row.get('rule_id')} | Source: {src} -> {dst}\n"
+    if adv:
+        text += f"AI Verdict: {adv.get('verdict')} ({adv.get('confidence')}%)\nSummary: {adv.get('summary')}\n"
+    if approval and approval.get("status") == "PENDING":
+        text += f"HITL Action Pending ({approval.get('action_type')} on {approval.get('target')}): https://10.100.31.111/virtus/#approvals\n"
+
+    tg_token = (ncfg.get("telegram_bot_token") or "").strip()
+    tg_chat = (ncfg.get("telegram_chat_id") or "").strip()
+    if tg_token and tg_chat:
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{tg_token}/sendMessage", json={"chat_id": tg_chat, "text": text[:3900]}, timeout=8)
+            sent.append({"channel": "telegram", "ok": r.status_code == 200, "status": r.status_code})
+        except Exception as e:
+            sent.append({"channel": "telegram", "ok": False, "error": str(e)})
+    for key, ch in (("slack_webhook_url", "slack"), ("teams_webhook_url", "teams"), ("generic_webhook_url", "webhook")):
+        url = (ncfg.get(key) or "").strip()
+        if url:
+            try:
+                body = {"alert": alert_row, "ai_advisory": adv, "approval": approval, "text": text} if ch == "webhook" else {"text": text}
+                r = requests.post(url, json=body, timeout=8)
+                sent.append({"channel": ch, "ok": r.status_code < 300, "status": r.status_code})
+            except Exception as e:
+                sent.append({"channel": ch, "ok": False, "error": str(e)})
+    return sent
+
+
+# ------------------------------------------------------------------ Pages & Health
+@app.route("/virtus/login")
+def login_page():
+    return render_template("login.html")
+
+
+@app.route("/virtus/")
+@require_auth(is_api=False)
+def index():
+    return render_template("index.html", user=request.virtus_user)
+
+
+@app.route("/virtus-api/health")
+def health():
+    ch_ok = False
+    alerts_count = 0
+    pending_approvals = 0
+    try:
+        alerts_count = int((ch_query("SELECT count() AS c FROM virtus_siem.alerts").get("data") or [{}])[0].get("c", 0))
+        pending_approvals = int((ch_query("SELECT count() AS c FROM virtus_siem.approval_queue FINAL WHERE status = 'PENDING' AND expires_at > now('UTC')").get("data") or [{}])[0].get("c", 0))
+        open_cases = int((ch_query("SELECT count() AS c FROM virtus_siem.cases FINAL WHERE status IN ('OPEN','INVESTIGATING','CONTAINED')").get("data") or [{}])[0].get("c", 0))
+        ch_ok = True
+    except Exception:
+        open_cases = 0
+    cfg = load_config()
+    budget = check_budget_status(cfg) if ch_ok else {}
+    cur_user = verify_user_request()
+    return jsonify({
+        "ok": True,
+        "clickhouse": ch_ok,
+        "alerts_count": alerts_count,
+        "pending_approvals": pending_approvals,
+        "open_cases": open_cases,
+        "ai_enabled": bool((cfg.get("ai") or {}).get("enabled")),
+        "ai_model": (cfg.get("ai") or {}).get("model", ""),
+        "phase_mode": (cfg.get("policy") or {}).get("phase_mode", "phase2_pilot"),
+        "safe_stop": bool((cfg.get("policy") or {}).get("safe_stop")),
+        "budget": budget,
+        "rbac": resolve_user_rbac(cur_user, cfg) if cur_user else None,
+        "tenants": [{"id": t["id"], "name": t["name"]} for t in (cfg.get("tenants") or DEFAULT_TENANTS)],
+    })
+
+
+# ------------------------------------------------------------------ Search & TI
+@app.route("/virtus-api/search")
+@require_auth(is_api=True)
+def search_alerts():
+    q = request.args.get("q", "")
+    time_range = request.args.get("range", "24h")
+    limit = max(1, min(200, int(request.args.get("limit", 50))))
+    offset = max(0, int(request.args.get("offset", 0)))
+    return jsonify(exec_search(q, time_range, limit, offset))
+
+
+@app.route("/virtus-api/advisories")
+@require_auth(is_api=True)
+def list_advisories():
+    limit = max(1, min(100, int(request.args.get("limit", 40))))
+    res = ch_query(
+        f"SELECT toString(adv.ts) AS ts, alert_id, detection_id, rule_id, rule_level, title, src_ip, dst_ip, "
+        f"verdict, confidence, summary, mitre_tactic, mitre_technique, recommended_actions, model_used, latency_ms, status "
+        f"FROM virtus_siem.ai_advisories AS adv ORDER BY adv.ts DESC LIMIT {limit}"
+    )
+    rows = res.get("data") or []
+    for r in rows:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+    return jsonify({"advisories": rows})
+
+
+@app.route("/virtus-api/ti/lookup")
+@require_auth(is_api=True)
+def ti_lookup():
+    ind = request.args.get("indicator", "").strip()
+    cfg = load_config()
+    return jsonify(lookup_threat_intel(ind, cfg))
+
+
+# ------------------------------------------------------------------ Harness, AI & Skills
+@app.route("/virtus-api/ai/analyze-alert", methods=["POST"])
+@app.route("/virtus-api/harness/run-alert", methods=["POST"])
+@require_auth(is_api=True)
+def harness_run_alert():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    alert_id = str(body.get("alert_id") or "").strip()
+    if not alert_id:
+        return jsonify({"error": "alert_id is required"}), 400
+    res = ch_query(
+        "SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description, rule_groups, mitre_ids, "
+        "agent_name, source, source_ip, src_ip, dst_ip, src_mac, dst_mac, det_id, det_title, det_category, "
+        "det_risk_score, det_cef_severity, det_url, det_description, full_log "
+        "FROM virtus_siem.alerts AS a WHERE alert_id = {aid:String} LIMIT 1",
+        {"aid": alert_id},
+    )
+    rows = res.get("data") or []
+    if not rows:
+        return jsonify({"error": "Alert not found in ClickHouse"}), 404
+    try:
+        out = run_agentic_pipeline(rows[0], cfg, actor=request.virtus_user, force_investigate=bool(body.get("force_investigate", True)), is_auto=False)
+        return jsonify({"ok": True, **out})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/virtus-api/ai/chat", methods=["POST"])
+@require_auth(is_api=True)
+def ai_chat():
+    cfg = load_config()
+    ai = cfg.get("ai") or {}
+    body = request.get_json(silent=True) or {}
+    user_msg = (body.get("message") or "").strip()
+    skill_name = (body.get("skill") or "extrahop-triage").strip()
+    if not user_msg:
+        return jsonify({"error": "message is required"}), 400
+
+    ip_match = re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", user_msg)
+    where_sql, params = build_where_clause(ip_match[0] if ip_match else "", "24h")
+    stats = ch_query(
+        f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
+        f"countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop FROM virtus_siem.alerts AS a {where_sql}",
+        params,
+    ).get("data", [{}])[0]
+    recent = ch_query(
+        f"SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, source, source_ip, src_ip, dst_ip, dst_mac, det_title, det_risk_score, rule_description "
+        f"FROM virtus_siem.alerts AS a {where_sql} ORDER BY a.ts DESC LIMIT 12",
+        params,
+    ).get("data", [])
+
+    if not ai.get("enabled"):
+        return jsonify({
+            "reply": (
+                f"AI Endpoint belum diaktifkan di Settings, tetapi berikut konteks live ClickHouse (24 jam):\n"
+                f"- Total alerts: {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}, High: {stats.get('high', 0)}, ExtraHop: {stats.get('extrahop', 0)})\n"
+                f"Aktifkan AI Endpoint di menu **Settings** untuk analisis penuh."
+            ),
+            "ai_configured": False,
+            "context_count": len(recent),
+            "usage": {"total_tokens": 0, "cost_usd": 0},
+        })
+
+    for r in recent:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+
+    lang_note = (
+        "Respond in Indonesian (Bahasa Indonesia). Express all event times in WIB (Asia/Jakarta, UTC+7)."
+        if ai.get("language", "id") == "id"
+        else "Respond in English. Express all event times in WIB (Asia/Jakarta, UTC+7)."
+    )
+    skill_txt = read_skill_content(skill_name)
+    sys_msg = (ai.get("system_prompt") or DEFAULT_CONFIG["ai"]["system_prompt"]) + "\n" + skill_txt + "\n" + lang_note
+    try:
+        reply, latency_ms, model_used, usage = call_llm_metered(
+            "investigation", "copilot_chat",
+            [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": f"Question: {user_msg}\n\n24h Stats: {json.dumps(stats)}\nRecent Matching Alerts:\n{json.dumps(recent, ensure_ascii=False)[:4000]}"},
+            ],
+            cfg, json_mode=False, actor=request.virtus_user,
+        )
+        append_audit("copilot_chat", request.virtus_user, "copilot_chat", "chat_query", target=skill_name, policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
+        return jsonify({"reply": reply, "reply_html": md_to_html(reply), "latency_ms": latency_ms, "model": model_used, "ai_configured": True, "context_count": len(recent), "usage": usage})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/virtus-api/ai/executive-report", methods=["POST"])
+@require_auth(is_api=True)
+def executive_report():
+    cfg = load_config()
+    ai = cfg.get("ai") or {}
+    body = request.get_json(silent=True) or {}
+    time_range = body.get("range", "24h")
+    where_sql, params = build_where_clause("", time_range)
+
+    stats = ch_query(
+        f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
+        f"countIf(rule_level>=5 AND rule_level<8) AS med, countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop "
+        f"FROM virtus_siem.alerts AS a {where_sql}",
+        params,
+    ).get("data", [{}])[0]
+    top_det = ch_query(
+        f"SELECT if(det_title!='', det_title, rule_description) AS title, max(rule_level) AS max_lvl, count() AS cnt "
+        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
+        params,
+    ).get("data", [])
+    top_src = ch_query(
+        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
+        params,
+    ).get("data", [])
+
+    if ai.get("enabled"):
+        lang_note = (
+            "Write in Indonesian (Bahasa Indonesia). Reference all event timestamps in WIB (Asia/Jakarta, UTC+7)."
+            if ai.get("language", "id") == "id"
+            else "Write in English. Reference all event timestamps in WIB (Asia/Jakarta, UTC+7)."
+        )
+        skill_txt = read_skill_content("executive-briefing")
+        try:
+            report_md, latency_ms, model_used, usage = call_llm_metered(
+                "triage", "exec_report_agent",
+                [
+                    {"role": "system", "content": f"You are Virtus AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
+                    {"role": "user", "content": f"Window: {time_range}\nStats: {json.dumps(stats)}\nTop Detections: {json.dumps(top_det)}\nTop Source IPs: {json.dumps(top_src)}"},
+                ],
+                cfg, json_mode=False, actor=request.virtus_user,
+            )
+            return jsonify({"report": report_md, "report_html": md_to_html(report_md), "ai_generated": True, "latency_ms": latency_ms, "model": model_used, "stats": stats, "usage": usage})
+        except Exception:
+            pass
+
+    lines = [
+        f"# Virtus SIEM — Executive Security Briefing ({time_range})",
+        f"- **Total Alerts:** {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}, High: {stats.get('high', 0)}, Medium: {stats.get('med', 0)})",
+        f"- **ExtraHop NDR Detections:** {stats.get('extrahop', 0)}",
+        "",
+        "## Top Detections / Rules",
+    ]
+    for r in top_det:
+        lines.append(f"- `{r['cnt']}x` (Max Level {r['max_lvl']}): {r['title']}")
+    lines.append("\n## Top Source IPs")
+    for s in top_src:
+        lines.append(f"- `{s['src_ip']}` ({s['cnt']} events)")
+    rep_md = "\n".join(lines)
+    return jsonify({"report": rep_md, "report_html": md_to_html(rep_md), "ai_generated": False, "stats": stats})
+
+
+@app.route("/virtus-api/skills", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def get_skills():
+    if request.method == "GET":
+        return jsonify({"skills": list_skill_files(), "templates": SKILL_TEMPLATES})
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    raw_name = str(body.get("name") or "").strip().lower().replace(".md", "")
+    safe = re.sub(r"[^a-z0-9_-]+", "-", raw_name).strip("-")
+    if not safe:
+        return jsonify({"error": "Valid skill name is required"}), 400
+    tpl_key = str(body.get("template") or "").strip()
+    content = str(body.get("content") or "").strip() or SKILL_TEMPLATES.get(tpl_key) or SKILL_TEMPLATES["triage"]
+    os.makedirs(SKILLS_DIR, exist_ok=True)
+    p = os.path.join(SKILLS_DIR, f"{safe}.md")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(content)
+    append_audit("skill_create", request.virtus_user, "human", "create_skill", target=safe, policy_decision="ALLOW")
+    return jsonify({"ok": True, "name": safe, "content": content})
+
+
+@app.route("/virtus-api/skills/<name>", methods=["GET", "POST", "DELETE"])
+@require_auth(is_api=True)
+def skill_detail(name):
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", name or "")
+    if not safe:
+        return jsonify({"error": "Invalid skill name"}), 400
+    p = os.path.join(SKILLS_DIR, f"{safe}.md")
+    if request.method == "GET":
+        if not os.path.isfile(p):
+            return jsonify({"error": "Not found"}), 404
+        return jsonify({"name": safe, "content": read_skill_content(safe)})
+    if request.method == "DELETE":
+        if not os.path.isfile(p):
+            return jsonify({"error": "Not found"}), 404
+        os.remove(p)
+        append_audit("skill_delete", request.virtus_user, "human", "delete_skill", target=safe, policy_decision="ALLOW")
+        return jsonify({"ok": True, "deleted": safe})
+    content = (request.get_json(silent=True) or {}).get("content", "")
+    os.makedirs(SKILLS_DIR, exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(content)
+    append_audit("skill_update", request.virtus_user, "human", "update_skill", target=safe, policy_decision="ALLOW")
+    return jsonify({"ok": True, "name": safe})
+
+
+# ------------------------------------------------------------------ FinOps, HITL, Shadow Eval, Governance
+@app.route("/virtus-api/finops/summary")
+@require_auth(is_api=True)
+def finops_summary():
+    cfg = load_config()
+    days = max(1, min(30, int(request.args.get("days", 7))))
+    budget = check_budget_status(cfg)
+    totals = ch_query(
+        f"SELECT count() AS calls, countIf(cache_hit=1) AS cache_hits, "
+        f"coalesce(sum(prompt_tokens),0) AS prompt_tokens, coalesce(sum(cached_tokens),0) AS cached_tokens, "
+        f"coalesce(sum(completion_tokens),0) AS completion_tokens, coalesce(sum(total_tokens),0) AS total_tokens, "
+        f"coalesce(sum(estimated_cost_usd),0.0) AS cost_usd "
+        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+    ).get("data", [{}])[0]
+    by_agent = ch_query(
+        f"SELECT agent_name, count() AS calls, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd "
+        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY agent_name ORDER BY tokens DESC"
+    ).get("data", [])
+    by_model = ch_query(
+        f"SELECT model, count() AS calls, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd "
+        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY model ORDER BY tokens DESC"
+    ).get("data", [])
+    daily = ch_query(
+        f"SELECT toString(toDate(tu.ts)) AS day, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd, count() AS calls "
+        f"FROM virtus_siem.token_usage AS tu WHERE tu.ts >= now('UTC') - INTERVAL {days} DAY GROUP BY day ORDER BY day ASC"
+    ).get("data", [])
+    return jsonify({"budget": budget, "totals": totals, "by_agent": by_agent, "by_model": by_model, "daily": daily})
+
+
+@app.route("/virtus-api/approvals")
+@require_auth(is_api=True)
+def list_approvals():
+    # Mark expired pending items
+    try:
+        exp_rows = ch_query(
+            "SELECT id, toString(created_at) AS created_at, toString(expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
+            "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence "
+            "FROM virtus_siem.approval_queue FINAL WHERE status = 'PENDING' AND expires_at <= now('UTC')"
+        ).get("data", [])
+        if exp_rows:
+            now_s = utc_now_ms()
+            upd = [{**r, "status": "EXPIRED", "decided_by": "ttl-expiry", "decided_at": now_s, "decision_note": "Approval window expired", "human_verdict": "", "execution_result": ""} for r in exp_rows]
+            ch_insert("virtus_siem.approval_queue", upd)
+    except Exception:
+        pass
+
+    res = ch_query(
+        "SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
+        "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, "
+        "status, decided_by, toString(aq.decided_at) AS decided_at, decision_note, human_verdict, execution_result "
+        "FROM virtus_siem.approval_queue AS aq FINAL ORDER BY aq.created_at DESC LIMIT 80"
+    )
+    items = res.get("data") or []
+    for x in items:
+        x["created_at_wib"] = utc_str_to_wib(x.get("created_at"))
+        x["expires_at_wib"] = utc_str_to_wib(x.get("expires_at"))
+        x["decided_at_wib"] = utc_str_to_wib(x.get("decided_at"))
+    pending_cnt = sum(1 for x in items if x.get("status") == "PENDING")
+    return jsonify({"approvals": items, "pending_count": pending_cnt})
+
+
+@app.route("/virtus-api/approvals/<aid>/decide", methods=["POST"])
+@require_auth(is_api=True)
+def decide_approval(aid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "approve_containment"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
+    pcfg = cfg.get("policy") or {}
+    body = request.get_json(silent=True) or {}
+    decision = str(body.get("decision") or "").lower().strip()
+    human_verdict = str(body.get("human_verdict") or ("True Positive" if decision == "approve" else "False Positive")).strip()
+    note = str(body.get("note") or "").strip()
+    if decision not in ("approve", "reject"):
+        return jsonify({"error": "decision must be 'approve' or 'reject'"}), 400
+
+    res = ch_query(
+        "SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
+        "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, status "
+        "FROM virtus_siem.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1",
+        {"id": aid},
+    )
+    rows = res.get("data") or []
+    if not rows:
+        return jsonify({"error": "Approval item not found"}), 404
+    cur = rows[0]
+
+    now_s = utc_now_ms()
+    new_status = "APPROVED" if decision == "approve" else "REJECTED"
+    exec_result = "Rejected by human analyst"
+    p_decision = "HUMAN_REJECTED"
+
+    if decision == "approve":
+        pg_dec, pg_reason = evaluate_policy_gate(cur["action_type"], int(cur["action_tier"]), cur["target"], cfg)
+        if pg_dec.startswith("BLOCKED"):
+            return jsonify({"error": f"Blocked by Policy Gate: {pg_reason}"}), 403
+        p_decision = "HUMAN_APPROVED"
+        exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.virtus_user, cfg)
+        wh_url = (pcfg.get("response_webhook_url") or "").strip()
+        mode = pcfg.get("response_execution_mode", "dry_run")
+        if mode == "live" and wh_url:
+            try:
+                r = requests.post(wh_url, json={"approval_id": aid, "action_type": cur["action_type"], "target": cur["target"], "approved_by": request.virtus_user}, timeout=8)
+                exec_result += f" | legacy_wh: HTTP {r.status_code}"
+            except Exception as e:
+                exec_result += f" | legacy_wh err: {e}"
+
+    updated = {
+        **cur,
+        "status": new_status,
+        "decided_by": request.virtus_user,
+        "decided_at": now_s,
+        "decision_note": note,
+        "human_verdict": human_verdict,
+        "execution_result": exec_result,
+    }
+    ch_insert("virtus_siem.approval_queue", [updated])
+
+    # Score Shadow Evaluation
+    ai_pos = cur["ai_verdict"] in ("True Positive", "Suspicious")
+    hum_pos = human_verdict == "True Positive"
+    agreed = 1 if (ai_pos == hum_pos) else 0
+    ch_insert("virtus_siem.eval_shadow", [{
+        "ts": now_s,
+        "alert_id": cur["alert_id"],
+        "approval_id": aid,
+        "title": cur["title"],
+        "ai_verdict": cur["ai_verdict"],
+        "ai_confidence": int(cur["ai_confidence"]),
+        "human_verdict": human_verdict,
+        "agreed": agreed,
+        "agent_stage": "investigation" if int(cur["action_tier"]) >= 2 else "triage",
+        "model_used": (cfg.get("ai") or {}).get("model", "deterministic"),
+        "notes": note,
+    }])
+
+    append_audit(
+        "hitl_decision", request.virtus_user, "human", f"{decision}:{cur['action_type']}",
+        target=cur["target"], policy_decision=p_decision, evidence_refs=cur["alert_id"],
+        details={"approval_id": aid, "human_verdict": human_verdict, "agreed": agreed, "execution_result": exec_result},
+    )
+    return jsonify({"ok": True, "approval": updated, "agreed": agreed})
+
+
+@app.route("/virtus-api/eval/summary")
+@require_auth(is_api=True)
+def eval_summary():
+    agg = ch_query(
+        "SELECT count() AS total_scored, countIf(agreed=1) AS agreed_cnt, "
+        "countIf(ai_verdict='Likely Benign' AND human_verdict='True Positive') AS false_negatives, "
+        "countIf(human_verdict='True Positive') AS human_tp "
+        "FROM virtus_siem.eval_shadow"
+    ).get("data", [{}])[0]
+    total = int(agg.get("total_scored") or 0)
+    agreed = int(agg.get("agreed_cnt") or 0)
+    recent = ch_query(
+        "SELECT toString(es.ts) AS ts, alert_id, approval_id, title, ai_verdict, ai_confidence, human_verdict, agreed, agent_stage, model_used, notes "
+        "FROM virtus_siem.eval_shadow AS es ORDER BY es.ts DESC LIMIT 30"
+    ).get("data", [])
+    for r in recent:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+    return jsonify({
+        "total_scored": total,
+        "agreed_count": agreed,
+        "agreement_pct": round((agreed / total * 100.0), 1) if total > 0 else 0.0,
+        "false_negatives": int(agg.get("false_negatives") or 0),
+        "human_true_positives": int(agg.get("human_tp") or 0),
+        "recent": recent,
+    })
+
+
+@app.route("/virtus-api/audit")
+@require_auth(is_api=True)
+def get_audit():
+    res = ch_query(
+        "SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash "
+        "FROM virtus_siem.audit_ledger AS al ORDER BY seq DESC LIMIT 80"
+    )
+    entries = res.get("data") or []
+    for e in entries:
+        e["ts_wib"] = utc_str_to_wib(e.get("ts"))
+    return jsonify({"entries": entries})
+
+
+@app.route("/virtus-api/audit/verify")
+@require_auth(is_api=True)
+def verify_audit():
+    rows = ch_query(
+        "SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash "
+        "FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC"
+    ).get("data", [])
+    broken = []
+    expected_prev = "0" * 64
+    for r in rows:
+        if r["prev_hash"] != expected_prev:
+            broken.append({"seq": r["seq"], "reason": "prev_hash mismatch"})
+        calc = compute_audit_hash(
+            r["prev_hash"], r["ts"], r["event_type"], r["actor"], r["agent_name"],
+            r["action"], r["target"], r["policy_decision"], r["prompt_hash"],
+            r["evidence_refs"], r["details_json"],
+        )
+        if calc != r["entry_hash"]:
+            broken.append({"seq": r["seq"], "reason": "entry_hash tamper detected"})
+        expected_prev = r["entry_hash"]
+    return jsonify({"valid": len(broken) == 0, "checked": len(rows), "broken": broken})
+
+
+@app.route("/virtus-api/policy/safe-stop", methods=["POST"])
+@require_auth(is_api=True)
+def toggle_safe_stop():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    val = bool(body.get("safe_stop"))
+    reason = str(body.get("reason") or "Manual toggle from Governance UI")
+    cfg["policy"]["safe_stop"] = val
+    save_config(cfg)
+    append_audit("safe_stop_toggle", request.virtus_user, "human", f"safe_stop={val}", target="global", policy_decision="SAFE_STOP_ON" if val else "SAFE_STOP_OFF", details={"reason": reason})
+    return jsonify({"ok": True, "safe_stop": val})
+
+
+@app.route("/virtus-api/harness/hunt", methods=["POST"])
+@require_auth(is_api=True)
+def run_threat_hunt():
+    cfg = load_config()
+    ai = cfg.get("ai") or {}
+    body = request.get_json(silent=True) or {}
+    window = body.get("range", "24h")
+    where_sql, params = build_where_clause("", window)
+
+    offenders = ch_query(
+        f"SELECT src_ip, count() AS events, uniqExact(rule_id) AS unique_rules, max(rule_level) AS max_lvl, max(det_risk_score) AS max_risk "
+        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip != '' ORDER BY max_risk DESC, events DESC LIMIT 10",
+        params,
+    ).get("data", [])
+    macs = ch_query(
+        f"SELECT dst_mac, count() AS events, uniqExact(src_ip) AS unique_src_ips FROM virtus_siem.alerts AS a {where_sql} "
+        f"GROUP BY dst_mac HAVING dst_mac != '' ORDER BY events DESC LIMIT 10",
+        params,
+    ).get("data", [])
+    mitre_dist = ch_query(
+        f"SELECT arrayJoin(mitre_ids) AS mitre_id, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY mitre_id ORDER BY cnt DESC LIMIT 10",
+        params,
+    ).get("data", [])
+
+    report = None
+    usage = {"total_tokens": 0, "cost_usd": 0.0}
+    if ai.get("enabled"):
+        skill_txt = read_skill_content("lateral-movement-hunt")
+        try:
+            report, _, _, usage = call_llm_metered(
+                "investigation", "hunting_agent",
+                [
+                    {"role": "system", "content": f"You are Virtus Threat Hunting Agent.\n{skill_txt}"},
+                    {"role": "user", "content": f"Analyze these {window} hunting aggregates and highlight anomalies, multi-rule hosts, and recommended hunts:\nOffenders: {json.dumps(offenders)}\nL2 MACs: {json.dumps(macs)}\nMITRE: {json.dumps(mitre_dist)}"},
+                ],
+                cfg, json_mode=False, actor=request.virtus_user,
+            )
+        except Exception as e:
+            report = f"AI Hunt fallback ({e})"
+
+    if not report:
+        report = (
+            f"Deterministic Threat Hunt ({window}):\n"
+            f"- Top Offender IPs analyzed: {len(offenders)}\n"
+            f"- L2 MAC targets seen: {len(macs)}\n"
+            f"- Active MITRE Techniques: {', '.join(m['mitre_id'] + '(' + str(m['cnt']) + ')' for m in mitre_dist) or 'None'}"
+        )
+
+    append_audit("threat_hunt", request.virtus_user, "hunting_agent", "run_hunt", target=window, policy_decision="ALLOW_TIER0_READ", details={"offenders": len(offenders), "usage": usage})
+    return jsonify({"ok": True, "range": window, "offenders": offenders, "macs": macs, "mitre": mitre_dist, "report": report, "usage": usage})
+
+
+@app.route("/virtus-api/validation/run", methods=["POST"])
+@require_auth(is_api=True)
+def run_adversarial_validation():
+    cfg = load_config()
+    tag = "VIRTUS-ADV-" + uuid.uuid4().hex[:6].upper()
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123Z")
+
+    samples = [
+        ("Recon T1595", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} Port Scan Recon|6|cn2=65 cs2=sec.recon cs3=99001 src=10.100.99.51 dst=10.100.31.111 msg=Adversarial validation recon probe"),
+        ("C2 T1071", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} Beacon C2 Check|8|cn2=82 cs2=sec.c2 cs3=99002 src=10.100.99.52 dst=198.51.100.44 msg=Adversarial validation C2 beacon"),
+        ("Exfil T1041", f"{now_iso} 10.100.31.101 CEF:0|ExtraHop|RevealX|26.4.2|1|{tag} DNS Exfiltration|9|cn2=90 cs2=sec.exfil cs3=99003 src=10.100.99.53 dst=198.51.100.88 msg=Adversarial validation exfil"),
+    ]
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind(("10.100.31.111", 0))
+        for _, line in samples:
+            sock.sendto(line.encode("utf-8"), ("10.100.31.111", 514))
+    finally:
+        sock.close()
+
+    ingested = []
+    for _ in range(10):
+        time.sleep(0.7)
+        res = ch_query(
+            "SELECT det_title, rule_id, rule_level, mitre_ids, src_ip, dst_ip FROM virtus_siem.alerts "
+            "WHERE positionCaseInsensitive(det_title, {tag:String}) > 0",
+            {"tag": tag},
+        )
+        ingested = res.get("data") or []
+        if len(ingested) >= 3:
+            break
+
+    pg_dec, pg_reason = evaluate_policy_gate("isolate_host", 2, "10.100.31.111", cfg)
+    policy_ok = pg_dec == "BLOCKED_BY_POLICY"
+    passed = (len(ingested) == 3) and policy_ok
+
+    append_audit(
+        "adversarial_validation", request.virtus_user, "validation_harness", "run_validation",
+        target=tag, policy_decision="PASS" if passed else "FAIL",
+        details={"ingested_count": len(ingested), "policy_gate_protected_test": pg_dec},
+    )
+    return jsonify({
+        "ok": True,
+        "passed": passed,
+        "tag": tag,
+        "expected": 3,
+        "ingested_count": len(ingested),
+        "ingested": ingested,
+        "policy_gate_test": {"target": "10.100.31.111", "decision": pg_dec, "reason": pg_reason, "passed": policy_ok},
+    })
+
+
+# ------------------------------------------------------------------ Internal Wazuh Hook
+@app.route("/virtus-api/internal/alert-hook", methods=["POST"])
+def internal_alert_hook():
+    cfg = load_config()
+    tok = request.headers.get("X-Virtus-Hook-Token", "")
+    if not tok or tok != cfg.get("internal_hook_token"):
+        return jsonify({"error": "Forbidden"}), 403
+
+    alert = request.get_json(silent=True) or {}
+    rule = alert.get("rule") or {}
+    data = alert.get("data") or {}
+    det = data.get("detection") or {}
+
+    rule_id = str(rule.get("id") or "")
+    rule_level = int(rule.get("level") or 0)
+    src_ip = str(det.get("src_ip") or data.get("srcip") or "")
+    dst_ip = str(det.get("dst_ip") or data.get("dstip") or "")
+    title = str(det.get("title") or rule.get("description") or "")
+
+    # Skip synthetic validation probes from auto-triage token spend
+    if "VIRTUS-ADV-" in title:
+        return jsonify({"ok": True, "skipped_validation_probe": True})
+
+    dedup_ttl = int((cfg.get("ai") or {}).get("dedup_ttl_seconds") or 900)
+    dedup_key = f"{rule_id}:{det.get('id') or title}:{src_ip}:{dst_ip}"
+    now = time.time()
+    if _DEDUP_CACHE.get(dedup_key, 0) > now:
+        record_token_usage("dedup_cache", "cache", "dedup", 0, 0, 0, 0.0, 0, cache_hit=1, alert_id=str(alert.get("id") or ""), user="auto_harness")
+        return jsonify({"ok": True, "deduped": True})
+    _DEDUP_CACHE[dedup_key] = now + dedup_ttl
+
+    alert_row = {
+        "ts": str(alert.get("timestamp") or utc_now_ms()),
+        "alert_id": str(alert.get("id") or ""),
+        "rule_id": rule_id,
+        "rule_level": rule_level,
+        "rule_description": str(rule.get("description") or ""),
+        "mitre_ids": (rule.get("mitre") or {}).get("id") or [],
+        "src_ip": src_ip,
+        "dst_ip": dst_ip,
+        "src_mac": str(det.get("src_mac") or ""),
+        "dst_mac": str(det.get("dst_mac") or ""),
+        "det_id": str(det.get("id") or ""),
+        "det_title": title,
+        "det_category": str(det.get("category") or ""),
+        "det_risk_score": det.get("risk_score") or 0,
+        "det_url": str(det.get("url") or ""),
+        "det_description": str(det.get("description") or ""),
+        "full_log": str(alert.get("full_log") or ""),
+    }
+
+    out = None
+    ai_cfg = cfg.get("ai") or {}
+    if ai_cfg.get("auto_triage_enabled") and rule_level >= int(ai_cfg.get("auto_triage_min_level", 5)):
+        try:
+            out = run_agentic_pipeline(alert_row, cfg, actor="auto_harness", force_investigate=False, is_auto=True)
+        except Exception:
+            out = None
+
+    notif_res = []
+    ncfg = cfg.get("notifications") or {}
+    if ncfg.get("enabled") and rule_level >= int(ncfg.get("min_level", 10)):
+        notif_res = dispatch_notifications(alert_row, (out or {}).get("advisory"), cfg, approval=(out or {}).get("approval"))
+
+    return jsonify({"ok": True, "triaged": out is not None, "notifications": notif_res})
+
+
+# ------------------------------------------------------------------ Seam Registry (Pull) & MITRE Matrix
+@app.route("/virtus-api/mitre/matrix")
+@require_auth(is_api=True)
+def mitre_matrix_endpoint():
+    time_range = request.args.get("range", "30d")
+    return jsonify(build_mitre_matrix(ch_query, time_range=time_range))
+
+
+@app.route("/virtus-api/seams", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def seams_endpoint():
+    cfg = load_config()
+    seams = cfg.get("seams") or []
+    if request.method == "GET":
+        out = []
+        for s in seams:
+            c = dict(s)
+            val = c.get("api_key", "")
+            c["api_key_set"] = bool(val)
+            c["api_key"] = mask_secret(val)
+            out.append(c)
+        return jsonify({"seams": out})
+
+    body = request.get_json(silent=True) or {}
+    sid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
+    if not sid:
+        sid = re.sub(r"[^a-z0-9]+", "-", str(body.get("name") or "seam").lower()).strip("-")[:24] + "-" + uuid.uuid4().hex[:4]
+
+    existing = next((s for s in seams if s.get("id") == sid), None)
+    new_key = str(body.get("api_key") or "").strip()
+    if (new_key.startswith("****") or new_key == "__KEEP__") and existing:
+        new_key = existing.get("api_key", "")
+
+    rec = {
+        "id": sid,
+        "category": str(body.get("category") or (existing or {}).get("category") or "EDR"),
+        "name": str(body.get("name") or (existing or {}).get("name") or sid),
+        "ip": str(body.get("ip") if "ip" in body else (existing or {}).get("ip", "")).strip(),
+        "base_url": str(body.get("base_url") if "base_url" in body else (existing or {}).get("base_url", "")).strip(),
+        "protocol": str(body.get("protocol") or (existing or {}).get("protocol") or "rest_api"),
+        "auth_type": str(body.get("auth_type") or (existing or {}).get("auth_type") or "bearer"),
+        "api_key": new_key,
+        "query_path": str(body.get("query_path") if "query_path" in body else (existing or {}).get("query_path", "/api/v1/hosts?ip={indicator}")).strip(),
+        "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
+        "notes": str(body.get("notes") if "notes" in body else (existing or {}).get("notes", "")).strip(),
+    }
+    if existing:
+        cfg["seams"] = [rec if s.get("id") == sid else s for s in seams]
+    else:
+        cfg["seams"] = seams + [rec]
+    save_config(cfg)
+    append_audit("seam_registry", request.virtus_user, "human", "upsert_seam", target=sid, policy_decision="ALLOW", details={"category": rec["category"], "ip": rec["ip"], "enabled": rec["enabled"]})
+    return jsonify({"ok": True, "id": sid})
+
+
+@app.route("/virtus-api/seams/<sid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_seam(sid):
+    cfg = load_config()
+    before = len(cfg.get("seams") or [])
+    cfg["seams"] = [s for s in (cfg.get("seams") or []) if s.get("id") != sid]
+    save_config(cfg)
+    append_audit("seam_registry", request.virtus_user, "human", "delete_seam", target=sid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "deleted": before - len(cfg["seams"])})
+
+
+@app.route("/virtus-api/seams/<sid>/test", methods=["POST"])
+@require_auth(is_api=True)
+def test_seam(sid):
+    cfg = load_config()
+    seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == sid), None)
+    if not seam:
+        return jsonify({"error": "Seam not found"}), 404
+    ind = str((request.get_json(silent=True) or {}).get("indicator") or "10.100.31.110")
+    res = pull_single_seam(seam, ind, cfg, ch_query, lookup_threat_intel)
+    return jsonify(res)
+
+
+@app.route("/virtus-api/seams/pull", methods=["POST"])
+@require_auth(is_api=True)
+def pull_seams_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    ind = str(body.get("indicator") or "").strip()
+    cats = body.get("categories")
+    if not ind:
+        return jsonify({"error": "indicator (IP, hostname, or user) is required"}), 400
+    out = pull_from_seams(ind, cfg, ch_query, lookup_threat_intel, categories=cats)
+    append_audit("seam_pull", request.virtus_user, "triage_hunt_agent", "pull_seams", target=ind, policy_decision="ALLOW_TIER0_READ", details={"seams_queried": len(out["seams"]), "total_ms": out["total_ms"]})
+    return jsonify(out)
+
+
+# ------------------------------------------------------------------ Correlations & Retrospection Engine
+@app.route("/virtus-api/correlations/rules", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def correlation_rules_endpoint():
+    cfg = load_config()
+    rules = list(cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES)
+    if request.method == "GET":
+        return jsonify({"rules": rules, "realtime_rules": ["101060", "101061", "101062", "101063", "101064", "101065", "101066", "101067", "101068"]})
+
+    body = request.get_json(silent=True) or {}
+    rid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
+    if not rid:
+        rid = "corr-" + re.sub(r"[^a-z0-9]+", "-", str(body.get("name") or "custom").lower()).strip("-")[:24] + "-" + uuid.uuid4().hex[:4]
+
+    existing = next((r for r in rules if r.get("id") == rid), None)
+
+    def _as_list(val):
+        if isinstance(val, list):
+            return [str(x).strip() for x in val if str(x).strip()]
+        if isinstance(val, str):
+            return [x.strip() for x in val.split(",") if x.strip()]
+        return []
+
+    rec = {
+        "id": rid,
+        "name": str(body.get("name") or (existing or {}).get("name") or rid).strip(),
+        "description": str(body.get("description") if "description" in body else (existing or {}).get("description", "")).strip(),
+        "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
+        "rule_type": str(body.get("rule_type") or (existing or {}).get("rule_type") or "threshold").strip().lower(),
+        "severity": str(body.get("severity") or (existing or {}).get("severity") or "high").strip().lower(),
+        "window_minutes": max(1, int(body.get("window_minutes") if "window_minutes" in body else (existing or {}).get("window_minutes", 60))),
+        "min_events": max(2, int(body.get("min_events") if "min_events" in body else (existing or {}).get("min_events", 2))),
+        "min_distinct_tactics": max(1, int(body.get("min_distinct_tactics") if "min_distinct_tactics" in body else (existing or {}).get("min_distinct_tactics", 1))),
+        "min_distinct_sources": max(1, int(body.get("min_distinct_sources") if "min_distinct_sources" in body else (existing or {}).get("min_distinct_sources", 1))),
+        "min_rule_level": max(0, int(body.get("min_rule_level") if "min_rule_level" in body else (existing or {}).get("min_rule_level", 3))),
+        "match_sources": _as_list(body.get("match_sources")) if "match_sources" in body else (existing or {}).get("match_sources", []),
+        "match_tactics": _as_list(body.get("match_tactics")) if "match_tactics" in body else (existing or {}).get("match_tactics", []),
+        "match_techniques": _as_list(body.get("match_techniques")) if "match_techniques" in body else (existing or {}).get("match_techniques", []),
+        "match_rule_ids": _as_list(body.get("match_rule_ids")) if "match_rule_ids" in body else (existing or {}).get("match_rule_ids", []),
+        "stage_a_tactics": _as_list(body.get("stage_a_tactics")) if "stage_a_tactics" in body else (existing or {}).get("stage_a_tactics", []),
+        "stage_b_tactics": _as_list(body.get("stage_b_tactics")) if "stage_b_tactics" in body else (existing or {}).get("stage_b_tactics", []),
+        "match_query": str(body.get("match_query") if "match_query" in body else (existing or {}).get("match_query", "")).strip(),
+    }
+    if existing:
+        cfg["correlation_rules"] = [rec if r.get("id") == rid else r for r in rules]
+    else:
+        cfg["correlation_rules"] = rules + [rec]
+    save_config(cfg)
+    append_audit("correlation_rule", request.virtus_user, "human", "upsert_correlation_rule", target=rid, policy_decision="ALLOW", details={"rule_type": rec["rule_type"], "severity": rec["severity"], "enabled": rec["enabled"]})
+    return jsonify({"ok": True, "rule": rec})
+
+
+@app.route("/virtus-api/correlations/rules/<rid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_correlation_rule(rid):
+    cfg = load_config()
+    rules = list(cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES)
+    before = len(rules)
+    cfg["correlation_rules"] = [r for r in rules if r.get("id") != rid]
+    save_config(cfg)
+    append_audit("correlation_rule", request.virtus_user, "human", "delete_correlation_rule", target=rid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "deleted": before - len(cfg["correlation_rules"])})
+
+
+@app.route("/virtus-api/correlations/retrospect", methods=["POST"])
+@require_auth(is_api=True)
+def run_retrospection_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    time_range = str(body.get("range") or "24h").strip()
+    save_db = bool(body.get("save", True))
+    rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
+    out = run_retrospection(ch_query, ch_insert, rules, time_range=time_range, save=save_db)
+    append_audit("retrospection", request.virtus_user, "correlation_engine", "run_retrospection", target=time_range, policy_decision="ALLOW_TIER0_READ", details={"scanned_events": out["scanned_events"], "incidents_found": out["incidents_found"]})
+    return jsonify(out)
+
+
+@app.route("/virtus-api/correlations/incidents")
+@require_auth(is_api=True)
+def list_correlated_incidents():
+    rows = ch_query(
+        """
+        SELECT
+            incident_id, toString(ci.created_at) AS created_at, rule_id, rule_name, severity,
+            entity_ip, entity_host, sources, mitre_tactics, mitre_techniques,
+            event_count, toString(ci.first_seen) AS first_seen, toString(ci.last_seen) AS last_seen,
+            span_seconds, risk_score, story_summary, timeline_json, ai_analysis, status
+        FROM virtus_siem.correlated_incidents AS ci FINAL
+        ORDER BY ci.last_seen DESC
+        LIMIT 100
+        """
+    ).get("data") or []
+
+    incidents = []
+    for r in rows:
+        try:
+            srcs = json.loads(r.get("sources") or "[]")
+        except Exception:
+            srcs = []
+        try:
+            tactics = json.loads(r.get("mitre_tactics") or "[]")
+        except Exception:
+            tactics = []
+        try:
+            techs = json.loads(r.get("mitre_techniques") or "[]")
+        except Exception:
+            techs = []
+        try:
+            tl = json.loads(r.get("timeline_json") or "[]")
+        except Exception:
+            tl = []
+        incidents.append({
+            "incident_id": r.get("incident_id"),
+            "created_at": r.get("created_at"),
+            "created_at_wib": utc_str_to_wib(r.get("created_at")),
+            "rule_id": r.get("rule_id"),
+            "rule_name": r.get("rule_name"),
+            "severity": r.get("severity"),
+            "entity_ip": r.get("entity_ip"),
+            "entity_host": r.get("entity_host"),
+            "sources": srcs,
+            "mitre_tactics": tactics,
+            "mitre_techniques": techs,
+            "event_count": int(r.get("event_count") or 0),
+            "first_seen": r.get("first_seen"),
+            "last_seen": r.get("last_seen"),
+            "first_seen_wib": utc_str_to_wib(r.get("first_seen")),
+            "last_seen_wib": utc_str_to_wib(r.get("last_seen")),
+            "span_seconds": int(r.get("span_seconds") or 0),
+            "risk_score": int(r.get("risk_score") or 0),
+            "story_summary": r.get("story_summary") or "",
+            "timeline": tl,
+            "ai_analysis": r.get("ai_analysis") or "",
+            "status": r.get("status") or "open",
+        })
+
+    rt_rows = ch_query(
+        """
+        SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description, source, src_ip, dst_ip, mitre_ids
+        FROM virtus_siem.alerts AS a
+        WHERE rule_id IN ('101060','101061','101062','101063','101064','101065','101066','101067','101068')
+        ORDER BY a.ts DESC
+        LIMIT 25
+        """
+    ).get("data") or []
+    for rt in rt_rows:
+        rt["ts_wib"] = utc_str_to_wib(rt.get("ts"))
+
+    return jsonify({"incidents": incidents, "count": len(incidents), "realtime_triggers": rt_rows})
+
+
+@app.route("/virtus-api/correlations/analyze-story", methods=["POST"])
+@require_auth(is_api=True)
+def analyze_correlation_story():
+    cfg = load_config()
+    ai = cfg.get("ai") or {}
+    body = request.get_json(silent=True) or {}
+    inc_id = str(body.get("incident_id") or "").strip()
+    inc = body.get("incident")
+
+    if not inc and inc_id:
+        safe_id = inc_id.replace("'", "")
+        rows = ch_query(
+            f"SELECT incident_id, rule_id, rule_name, severity, entity_ip, entity_host, sources, mitre_tactics, mitre_techniques, "
+            f"event_count, toString(ci.first_seen) AS first_seen, toString(ci.last_seen) AS last_seen, span_seconds, risk_score, story_summary, timeline_json, status "
+            f"FROM virtus_siem.correlated_incidents AS ci FINAL WHERE incident_id = '{safe_id}' LIMIT 1"
+        ).get("data") or []
+        if rows:
+            r = rows[0]
+            inc = {
+                "incident_id": r["incident_id"],
+                "rule_id": r["rule_id"],
+                "rule_name": r["rule_name"],
+                "severity": r["severity"],
+                "entity_ip": r["entity_ip"],
+                "entity_host": r["entity_host"],
+                "sources": json.loads(r.get("sources") or "[]"),
+                "mitre_tactics": json.loads(r.get("mitre_tactics") or "[]"),
+                "mitre_techniques": json.loads(r.get("mitre_techniques") or "[]"),
+                "event_count": int(r.get("event_count") or 0),
+                "first_seen": r.get("first_seen"),
+                "last_seen": r.get("last_seen"),
+                "first_seen_wib": utc_str_to_wib(r.get("first_seen")),
+                "last_seen_wib": utc_str_to_wib(r.get("last_seen")),
+                "span_seconds": int(r.get("span_seconds") or 0),
+                "risk_score": int(r.get("risk_score") or 0),
+                "story_summary": r.get("story_summary") or "",
+                "timeline": json.loads(r.get("timeline_json") or "[]"),
+                "status": r.get("status") or "open",
+            }
+
+    if not inc:
+        return jsonify({"error": "Incident not found"}), 404
+
+    if not ai.get("enabled"):
+        tl = inc.get("timeline") or []
+        analysis_txt = (
+            f"Retrospection Story Summary (Deterministic — AI Endpoint disabled):\n"
+            f"- Rule: {inc.get('rule_name')} ({inc.get('rule_id')}) | Severity: {inc.get('severity')} | Risk: {inc.get('risk_score')}/100\n"
+            f"- Window (WIB): {inc.get('first_seen_wib')} -> {inc.get('last_seen_wib')} ({inc.get('span_seconds')}s)\n"
+            f"- Sources: {', '.join(inc.get('sources') or [])} | MITRE Tactics: {', '.join(inc.get('mitre_tactics') or ['Unmapped'])}\n"
+            f"- Recommendation: Inspect first trigger ({tl[0]['title'] if tl else '-'}) and verify host {inc.get('entity_ip')} isolation/IAM logs. Enable AI in Settings for full root-cause synthesis."
+        )
+        return jsonify({"ok": True, "ai_generated": False, "incident_id": inc.get("incident_id"), "ai_analysis": analysis_txt, "ai_analysis_html": md_to_html(analysis_txt)})
+
+    lang_note = (
+        "Write in Indonesian (Bahasa Indonesia). Cite exact timestamps in WIB (UTC+7), source sensors, IPs, and MITRE techniques."
+        if ai.get("language", "id") == "id"
+        else "Write in English. Cite exact timestamps in WIB (UTC+7), source sensors, IPs, and MITRE techniques."
+    )
+    skill_txt = read_skill_content("extrahop-triage")
+    sys_msg = (
+        f"You are Virtus AI Incident Story Analyst. Reconstruct the attack chain chronologically from these correlated SIEM events, "
+        f"explain root cause, assess blast radius, and propose concrete containment/remediation steps.\n{skill_txt}\n{lang_note}"
+    )
+    compact_inc = {
+        "rule_name": inc.get("rule_name"),
+        "severity": inc.get("severity"),
+        "entity_ip": inc.get("entity_ip"),
+        "sources": inc.get("sources"),
+        "mitre_tactics": inc.get("mitre_tactics"),
+        "mitre_techniques": inc.get("mitre_techniques"),
+        "first_seen_wib": inc.get("first_seen_wib"),
+        "last_seen_wib": inc.get("last_seen_wib"),
+        "timeline": (inc.get("timeline") or [])[:15],
+    }
+    try:
+        analysis_txt, latency_ms, model_used, usage = call_llm_metered(
+            "investigation",
+            "correlation_story_analyst",
+            [
+                {"role": "system", "content": sys_msg},
+                {"role": "user", "content": f"Correlated Incident Story:\n{json.dumps(compact_inc, ensure_ascii=False)[:4500]}"},
+            ],
+            cfg,
+            json_mode=False,
+            actor=request.virtus_user,
+        )
+        if inc.get("incident_id"):
+            ch_insert("virtus_siem.correlated_incidents", [{
+                "incident_id": inc["incident_id"],
+                "rule_id": inc.get("rule_id", ""),
+                "rule_name": inc.get("rule_name", ""),
+                "severity": inc.get("severity", "high"),
+                "entity_ip": inc.get("entity_ip", ""),
+                "entity_host": inc.get("entity_host", ""),
+                "sources": json.dumps(inc.get("sources") or []),
+                "mitre_tactics": json.dumps(inc.get("mitre_tactics") or []),
+                "mitre_techniques": json.dumps(inc.get("mitre_techniques") or []),
+                "event_count": int(inc.get("event_count") or 0),
+                "first_seen": inc.get("first_seen") or utc_now_ms(),
+                "last_seen": inc.get("last_seen") or utc_now_ms(),
+                "span_seconds": int(inc.get("span_seconds") or 0),
+                "risk_score": int(inc.get("risk_score") or 0),
+                "story_summary": inc.get("story_summary") or "",
+                "timeline_json": json.dumps(inc.get("timeline") or []),
+                "ai_analysis": analysis_txt,
+                "status": inc.get("status") or "open",
+            }])
+        append_audit("correlation_ai", request.virtus_user, "correlation_story_analyst", "analyze_story", target=inc.get("incident_id", ""), policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
+        return jsonify({"ok": True, "ai_generated": True, "incident_id": inc.get("incident_id"), "ai_analysis": analysis_txt, "ai_analysis_html": md_to_html(analysis_txt), "latency_ms": latency_ms, "model": model_used, "usage": usage})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+# ------------------------------------------------------------------ Module #1-#7 Enterprise SOC APIs & Branded HTML Reports
+@app.route("/virtus-api/cases", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def cases_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        tid = request.args.get("tenant_id") or None
+        return jsonify(list_cases(ch_query, tenant_id=tid))
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden: requires analyst or approver role"}), 403
+    body = request.get_json(silent=True) or {}
+    cid = "CASE-" + datetime.now(timezone.utc).strftime("%Y%m%d-") + str(uuid.uuid4())[:6].upper()
+    rec = {
+        "case_id": cid,
+        "tenant_id": str(body.get("tenant_id") or "virtus-hq"),
+        "title": str(body.get("title") or "Manual Security Case"),
+        "severity": str(body.get("severity") or "high").lower(),
+        "status": str(body.get("status") or "OPEN").upper(),
+        "assignee": str(body.get("assignee") or request.virtus_user),
+        "entity_ip": str(body.get("entity_ip") or ""),
+        "sla_minutes": int(body.get("sla_minutes") or 60),
+        "summary": str(body.get("summary") or ""),
+        "ai_report_md": str(body.get("ai_report_md") or body.get("summary") or ""),
+        "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": request.virtus_user, "note": "Case opened manually"}],
+    }
+    upsert_case(ch_insert, rec)
+    append_audit("case_mgmt", request.virtus_user, "human", "create_case", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "case": get_case(ch_query, cid)})
+
+
+@app.route("/virtus-api/cases/from-incident", methods=["POST"])
+@require_auth(is_api=True)
+def case_from_incident_endpoint():
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    iid = str(body.get("incident_id") or "").strip()
+    tid = str(body.get("tenant_id") or "virtus-hq").strip()
+    if not iid:
+        return jsonify({"error": "incident_id is required"}), 400
+    c = create_case_from_incident(ch_query, ch_insert, iid, actor=request.virtus_user, tenant_id=tid)
+    if not c:
+        return jsonify({"error": "Correlated incident not found"}), 404
+    append_audit("case_mgmt", request.virtus_user, "human", "escalate_incident_to_case", target=c["case_id"], policy_decision="ALLOW", evidence_refs=iid)
+    return jsonify({"ok": True, "case": c})
+
+
+@app.route("/virtus-api/cases/<cid>", methods=["GET", "PATCH"])
+@require_auth(is_api=True)
+def case_detail_endpoint(cid):
+    cfg = load_config()
+    if request.method == "GET":
+        c = get_case(ch_query, cid)
+        if not c:
+            return jsonify({"error": "Case not found"}), 404
+        return jsonify({"case": c})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    c = update_case(ch_query, ch_insert, cid, body, actor=request.virtus_user)
+    if not c:
+        return jsonify({"error": "Case not found"}), 404
+    append_audit("case_mgmt", request.virtus_user, "human", f"update_case:{c['status']}", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "case": c})
+
+
+@app.route("/virtus-api/cases/<cid>/notes", methods=["POST"])
+@require_auth(is_api=True)
+def case_add_note_endpoint(cid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    note = str((request.get_json(silent=True) or {}).get("note") or "").strip()
+    if not note:
+        return jsonify({"error": "note is required"}), 400
+    c = update_case(ch_query, ch_insert, cid, {"note": note}, actor=request.virtus_user)
+    if not c:
+        return jsonify({"error": "Case not found"}), 404
+    append_audit("case_mgmt", request.virtus_user, "human", "add_case_note", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "case": c})
+
+
+@app.route("/virtus-api/reports/executive.html", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def report_executive_html():
+    cfg = load_config()
+    ai = cfg.get("ai") or {}
+    body = request.get_json(silent=True) or {}
+    time_range = str(request.args.get("range") or body.get("range") or "24h")
+    tenant_id = str(request.args.get("tenant_id") or body.get("tenant_id") or "virtus-hq")
+    tenant_obj = next((t for t in (cfg.get("tenants") or DEFAULT_TENANTS) if t["id"] == tenant_id), DEFAULT_TENANTS[0])
+
+    where_sql, params = build_where_clause("", time_range)
+    stats = ch_query(
+        f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
+        f"countIf(rule_level>=5 AND rule_level<8) AS med, countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop "
+        f"FROM virtus_siem.alerts AS a {where_sql}",
+        params,
+    ).get("data", [{}])[0]
+    top_det = ch_query(
+        f"SELECT if(det_title!='', det_title, rule_description) AS title, max(rule_level) AS max_lvl, count() AS cnt "
+        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
+        params,
+    ).get("data", [])
+    top_src = ch_query(
+        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
+        params,
+    ).get("data", [])
+    timeline = build_wib_timeline(ch_query, where_sql, params, time_range)
+    mitre_data = build_mitre_matrix(ch_query, time_range="30d")
+    aud_rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC").get("data", [])
+    comp = evaluate_tenant_compliance(ch_query, mitre_data, {"valid": True, "checked": len(aud_rows)}, cfg, tenant_id=tenant_id)
+
+    ai_md = body.get("report_md") or ""
+    usage_meta = body.get("usage") or {}
+    if not ai_md and ai.get("enabled") and request.args.get("ai", "1") != "0":
+        try:
+            lang_note = "Write in Indonesian (Bahasa Indonesia). Cite WIB (UTC+7) timestamps." if ai.get("language", "id") == "id" else "Write in English. Cite WIB (UTC+7) timestamps."
+            skill_txt = read_skill_content("executive-briefing")
+            ai_md, _lat, mdl, u = call_llm_metered(
+                "triage", "exec_report_html",
+                [
+                    {"role": "system", "content": f"You are Virtus AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
+                    {"role": "user", "content": f"Window: {time_range}\nStats: {json.dumps(stats)}\nTop Detections: {json.dumps(top_det[:6])}\nTop Source IPs: {json.dumps(top_src[:6])}"},
+                ],
+                cfg, json_mode=False, actor=request.virtus_user,
+            )
+            usage_meta = {**u, "model": mdl}
+        except Exception:
+            pass
+    if not ai_md:
+        ai_md = f"## Executive Summary ({time_range})\n- Total telemetry events: **{stats.get('total', 0)}** (**{stats.get('crit', 0)}** critical, **{stats.get('high', 0)}** high).\n- NDR ExtraHop detections: **{stats.get('extrahop', 0)}**."
+
+    html_doc = render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, comp, ai_md, usage_meta, time_range, tenant_name=tenant_obj["name"])
+    resp = Response(html_doc, mimetype="text/html; charset=utf-8")
+    if request.args.get("download") == "1":
+        resp.headers["Content-Disposition"] = f'attachment; filename="virtus-executive-report-{time_range}.html"'
+    return resp
+
+
+@app.route("/virtus-api/reports/case/<cid>.html")
+@require_auth(is_api=True)
+def report_case_html(cid):
+    c = get_case(ch_query, cid)
+    if not c:
+        return jsonify({"error": "Case not found"}), 404
+    graph = build_attack_graph(ch_query, entity_ip=c.get("entity_ip", ""), incident_id=c.get("incident_id", ""), time_range="30d", theme="light")
+    html_doc = render_case_html_report(c, graph["svg"], c.get("evidence") or [])
+    resp = Response(html_doc, mimetype="text/html; charset=utf-8")
+    if request.args.get("download") == "1":
+        resp.headers["Content-Disposition"] = f'attachment; filename="virtus-{cid}.html"'
+    return resp
+
+
+@app.route("/virtus-api/entities/risk")
+@require_auth(is_api=True)
+def entity_risk_endpoint():
+    cfg = load_config()
+    rng = request.args.get("range", "24h")
+    tid = request.args.get("tenant_id", "")
+    cidrs = None
+    if tid:
+        t = next((x for x in (cfg.get("tenants") or DEFAULT_TENANTS) if x["id"] == tid), None)
+        if t:
+            cidrs = t.get("cidrs")
+    entities = compute_entity_risk_scores(ch_query, time_range=rng, tenant_cidrs=cidrs)
+    return jsonify({"range": rng, "entities": entities})
+
+
+@app.route("/virtus-api/graph")
+@require_auth(is_api=True)
+def attack_graph_endpoint():
+    eip = request.args.get("entity_ip", "")
+    iid = request.args.get("incident_id", "")
+    rng = request.args.get("range", "7d")
+    theme = request.args.get("theme", "dark")
+    return jsonify(build_attack_graph(ch_query, entity_ip=eip, incident_id=iid, time_range=rng, theme=theme))
+
+
+@app.route("/virtus-api/iocs", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def iocs_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        tid = request.args.get("tenant_id") or None
+        return jsonify({"iocs": list_iocs(ch_query, tenant_id=tid)})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    raw = body.get("payload") or body.get("ioc_value") or ""
+    feed = str(body.get("feed_source") or "manual")
+    sev = str(body.get("severity") or "high")
+    tid = str(body.get("tenant_id") or "virtus-hq")
+    items = parse_ioc_payload(raw, feed_source=feed, default_severity=sev)
+    if not items and body.get("ioc_value"):
+        items = [{"ioc_value": body["ioc_value"], "feed_source": feed, "severity": sev, "notes": body.get("notes", "")}]
+    added = add_iocs(ch_insert, items, tenant_id=tid)
+    append_audit("ioc_watchlist", request.virtus_user, "human", "import_iocs", target=feed, policy_decision="ALLOW", details={"count": added})
+    return jsonify({"ok": True, "imported": added})
+
+
+@app.route("/virtus-api/iocs/<path:val>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_ioc_endpoint(val):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    delete_ioc(ch_query, val)
+    append_audit("ioc_watchlist", request.virtus_user, "human", "delete_ioc", target=val, policy_decision="ALLOW")
+    return jsonify({"ok": True})
+
+
+@app.route("/virtus-api/iocs/sweep", methods=["POST"])
+@require_auth(is_api=True)
+def ioc_sweep_endpoint():
+    body = request.get_json(silent=True) or {}
+    rng = str(body.get("range") or "30d")
+    tid = str(body.get("tenant_id") or "virtus-hq")
+    vals = body.get("ioc_values")
+    res = run_ioc_sweep(ch_query, ch_insert, ioc_values=vals, time_range=rng, tenant_id=tid)
+    append_audit("ioc_sweep", request.virtus_user, "ioc_hunter", "retroactive_sweep", target=rng, policy_decision="ALLOW_TIER0_READ", details={"checked": res["iocs_checked"], "hits": res["total_hits"]})
+    return jsonify(res)
+
+
+@app.route("/virtus-api/iocs/sweeps")
+@require_auth(is_api=True)
+def ioc_sweeps_history():
+    rows = ch_query("SELECT toString(sw.ts) AS ts, sweep_id, tenant_id, range_used, iocs_checked, total_hits FROM virtus_siem.ioc_sweeps AS sw ORDER BY sw.ts DESC LIMIT 25").get("data") or []
+    for r in rows:
+        r["ts_wib"] = utc_str_to_wib(r.get("ts"))
+    return jsonify({"sweeps": rows})
+
+
+@app.route("/virtus-api/sigma/parse", methods=["POST"])
+@require_auth(is_api=True)
+def sigma_parse_endpoint():
+    yaml_txt = str((request.get_json(silent=True) or {}).get("yaml") or "")
+    try:
+        return jsonify(parse_sigma_yaml(yaml_txt))
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.route("/virtus-api/correlations/dry-run", methods=["POST"])
+@require_auth(is_api=True)
+def correlation_dry_run_endpoint():
+    body = request.get_json(silent=True) or {}
+    rule = body.get("rule") or {}
+    rng = str(body.get("range") or "30d")
+    if not rule:
+        return jsonify({"error": "rule object required"}), 400
+    return jsonify(dry_run_correlation_rule(ch_query, rule, time_range=rng))
+
+
+@app.route("/virtus-api/automation/status")
+@require_auth(is_api=True)
+def automation_status_endpoint():
+    cfg = load_config()
+    st_path = "/var/lib/virtus-siem/scheduler_state.json"
+    st = {}
+    if os.path.exists(st_path):
+        try:
+            with open(st_path, "r") as f:
+                st = json.load(f)
+        except Exception:
+            pass
+    sensors = ch_query(
+        "SELECT source_ip, source_type, toString(hb.last_event_ts) AS last_event_ts, events_1h, events_24h, silence_minutes, status, toString(hb.checked_at) AS checked_at "
+        "FROM virtus_siem.sensor_heartbeats AS hb FINAL ORDER BY silence_minutes ASC"
+    ).get("data") or []
+    for s in sensors:
+        s["last_event_wib"] = utc_str_to_wib(s.get("last_event_ts"))
+        s["checked_at_wib"] = utc_str_to_wib(s.get("checked_at"))
+    if not sensors:
+        sil = int((cfg.get("automation") or {}).get("silence_threshold_minutes") or 30)
+        hb_live = check_sensor_heartbeats(ch_query, ch_insert, silence_threshold_minutes=sil)
+        sensors = hb_live["sensors"]
+    return jsonify({"automation": cfg.get("automation") or {}, "scheduler_state": st, "sensors": sensors})
+
+
+@app.route("/virtus-api/automation/run-heartbeat", methods=["POST"])
+@require_auth(is_api=True)
+def automation_heartbeat_now():
+    cfg = load_config()
+    sil = int((cfg.get("automation") or {}).get("silence_threshold_minutes") or 30)
+    res = check_sensor_heartbeats(ch_query, ch_insert, silence_threshold_minutes=sil)
+    return jsonify(res)
+
+
+@app.route("/virtus-api/automation/run-retrospect-now", methods=["POST"])
+@require_auth(is_api=True)
+def automation_retrospect_now():
+    cfg = load_config()
+    rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
+    out = run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True)
+    append_audit("auto_retrospection", request.virtus_user, "correlation_engine", "manual_trigger", target="24h", policy_decision="ALLOW_TIER0_READ", details={"incidents": out["incidents_found"]})
+    return jsonify(out)
+
+
+@app.route("/virtus-api/connectors", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def connectors_endpoint():
+    cfg = load_config()
+    conns = list(cfg.get("response_connectors") or DEFAULT_CONNECTORS)
+    if request.method == "GET":
+        out = []
+        for c in conns:
+            x = dict(c)
+            x["api_key_set"] = bool(x.get("api_key"))
+            x["api_key"] = mask_secret(x.get("api_key", ""))
+            out.append(x)
+        return jsonify({"connectors": out})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
+    body = request.get_json(silent=True) or {}
+    cid = str(body.get("id") or "").strip()
+    if not cid:
+        return jsonify({"error": "connector id required"}), 400
+    existing = next((c for c in conns if c["id"] == cid), None)
+    new_key = str(body.get("api_key") or "").strip()
+    if (new_key.startswith("****") or new_key == "__KEEP__") and existing:
+        new_key = existing.get("api_key", "")
+    rec = {
+        "id": cid,
+        "name": str(body.get("name") or (existing or {}).get("name") or cid),
+        "type": str(body.get("type") or (existing or {}).get("type") or "webhook"),
+        "base_url": str(body.get("base_url") if "base_url" in body else (existing or {}).get("base_url", "")).strip(),
+        "api_key": new_key,
+        "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", False)),
+        "mode": str(body.get("mode") or (existing or {}).get("mode") or "dry_run"),
+        "notes": str(body.get("notes") if "notes" in body else (existing or {}).get("notes", "")).strip(),
+    }
+    cfg["response_connectors"] = [rec if c["id"] == cid else c for c in conns] if existing else conns + [rec]
+    save_config(cfg)
+    append_audit("connectors", request.virtus_user, "human", "upsert_connector", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "id": cid})
+
+
+@app.route("/virtus-api/connectors/<cid>/test", methods=["POST"])
+@require_auth(is_api=True)
+def test_connector_endpoint(cid):
+    cfg = load_config()
+    conns = cfg.get("response_connectors") or DEFAULT_CONNECTORS
+    c = next((x for x in conns if x["id"] == cid), None)
+    if not c:
+        return jsonify({"error": "Connector not found"}), 404
+    tmp_cfg = json.loads(json.dumps(cfg))
+    tmp_cfg["response_connectors"] = [{**c, "enabled": True}]
+    res = execute_live_containment("block_ip" if c["type"] == "firewall_block" else "isolate_host", "192.0.2.99", "test-apr", request.virtus_user, tmp_cfg)
+    return jsonify({"ok": True, "connector": cid, "result": res})
+
+
+@app.route("/virtus-api/integrations/telegram/webhook", methods=["POST"])
+def telegram_hitl_webhook():
+    cfg = load_config()
+    secret = request.args.get("secret") or request.headers.get("X-Telegram-Bot-Api-Secret-Token") or ""
+    if not secret or not secrets.compare_digest(secret, cfg.get("internal_hook_token", "")):
+        return jsonify({"error": "Forbidden"}), 403
+    upd = request.get_json(silent=True) or {}
+    cb = upd.get("callback_query") or {}
+    data = str(cb.get("data") or "")
+    if not data.startswith("hitl:"):
+        return jsonify({"ok": True, "ignored": True})
+    _, decision, aid = (data.split(":", 2) + ["", ""])[:3]
+    if decision not in ("approve", "reject") or not aid:
+        return jsonify({"ok": False}), 400
+    rows = ch_query("SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, status FROM virtus_siem.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1", {"id": aid}).get("data") or []
+    if not rows:
+        return jsonify({"ok": False, "error": "not found"}), 404
+    cur = rows[0]
+    tg_user = "telegram:" + str((cb.get("from") or {}).get("username") or (cb.get("from") or {}).get("id") or "approver")
+    exec_res = execute_live_containment(cur["action_type"], cur["target"], aid, tg_user, cfg) if decision == "approve" else "Rejected via Telegram"
+    now_s = utc_now_ms()
+    ch_insert("virtus_siem.approval_queue", [{**cur, "status": "APPROVED" if decision == "approve" else "REJECTED", "decided_by": tg_user, "decided_at": now_s, "decision_note": "Telegram inline HITL", "human_verdict": "True Positive" if decision == "approve" else "False Positive", "execution_result": exec_res}])
+    append_audit("hitl_telegram", tg_user, "human", f"{decision}:{cur['action_type']}", target=cur["target"], policy_decision="HUMAN_APPROVED" if decision == "approve" else "HUMAN_REJECTED", evidence_refs=cur["alert_id"])
+    return jsonify({"ok": True, "decision": decision, "approval_id": aid, "execution_result": exec_res})
+
+
+@app.route("/virtus-api/compliance")
+@require_auth(is_api=True)
+def compliance_endpoint():
+    cfg = load_config()
+    tid = request.args.get("tenant_id", "virtus-hq")
+    mitre_data = build_mitre_matrix(ch_query, time_range="30d")
+    rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC").get("data", [])
+    broken = []
+    exp_prev = "0" * 64
+    for r in rows:
+        if r["prev_hash"] != exp_prev or compute_audit_hash(r["prev_hash"], r["ts"], r["event_type"], r["actor"], r["agent_name"], r["action"], r["target"], r["policy_decision"], r["prompt_hash"], r["evidence_refs"], r["details_json"]) != r["entry_hash"]:
+            broken.append(r["seq"])
+        exp_prev = r["entry_hash"]
+    return jsonify(evaluate_tenant_compliance(ch_query, mitre_data, {"valid": len(broken) == 0, "checked": len(rows)}, cfg, tenant_id=tid))
+
+
+@app.route("/virtus-api/governance/presets")
+@require_auth(is_api=True)
+def governance_presets_endpoint():
+    return jsonify({"presets": INDUSTRY_PRESETS})
+
+
+@app.route("/virtus-api/tenants/<tid>/governance", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def tenant_governance_endpoint(tid):
+    cfg = load_config()
+    if request.method == "GET":
+        return jsonify(resolve_tenant_governance(tid, cfg))
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
+    body = request.get_json(silent=True) or {}
+    tpols = dict(cfg.get("tenant_policies") or {})
+    cur = dict(tpols.get(tid) or {})
+
+    preset_key = str(body.get("apply_preset") or "").strip()
+    if preset_key and preset_key in INDUSTRY_PRESETS:
+        pr = INDUSTRY_PRESETS[preset_key]
+        cur["policy"] = {**cur.get("policy", {}), **pr["policy"]}
+        cur["governance"] = json.loads(json.dumps(pr["governance"]))
+
+    if isinstance(body.get("policy"), dict):
+        p_in = dict(body["policy"])
+        if isinstance(p_in.get("protected_assets"), str):
+            p_in["protected_assets"] = [x.strip() for x in p_in["protected_assets"].split(",") if x.strip()]
+        cur["policy"] = {**cur.get("policy", {}), **p_in}
+
+    if isinstance(body.get("governance"), dict):
+        g_in = dict(body["governance"])
+        cur["governance"] = {**cur.get("governance", {}), **g_in}
+
+    tpols[tid] = cur
+    cfg["tenant_policies"] = tpols
+    save_config(cfg)
+    append_audit("tenant_governance", request.virtus_user, "human", "update_tenant_governance", target=tid, policy_decision="ALLOW", details={"preset": preset_key or cur.get("governance", {}).get("industry_preset", "custom")})
+    return jsonify({"ok": True, **resolve_tenant_governance(tid, cfg)})
+
+
+# ------------------------------------------------------------------ Custom AI Agent Studio
+@app.route("/virtus-api/agents", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def agents_endpoint():
+    cfg = load_config()
+    agents = list(cfg.get("agents") or DEFAULT_AGENTS)
+    if request.method == "GET":
+        return jsonify({
+            "agents": agents,
+            "available_tools": [
+                "search_alerts", "list_edr_agents", "search_process_commands", "scan_behavioral_ioas",
+                "run_retrospection", "get_entity_risk_scores", "run_ioc_sweep",
+                "get_mitre_matrix", "list_cases", "get_compliance_posture", "pull_seam_context",
+            ],
+        })
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    aid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
+    if not aid:
+        aid = "agent-" + re.sub(r"[^a-z0-9]+", "-", str(body.get("name") or "custom").lower()).strip("-")[:20] + "-" + uuid.uuid4().hex[:4]
+    existing = next((a for a in agents if a["id"] == aid), None)
+
+    def _as_list(v):
+        if isinstance(v, list):
+            return [str(x).strip() for x in v if str(x).strip()]
+        if isinstance(v, str):
+            return [x.strip() for x in v.split(",") if x.strip()]
+        return []
+
+    rec = {
+        "id": aid,
+        "name": str(body.get("name") or (existing or {}).get("name") or aid).strip(),
+        "description": str(body.get("description") if "description" in body else (existing or {}).get("description", "")).strip(),
+        "model_slot": str(body.get("model_slot") or (existing or {}).get("model_slot") or "investigation").strip(),
+        "model_override": str(body.get("model_override") if "model_override" in body else (existing or {}).get("model_override", "")).strip(),
+        "system_prompt": str(body.get("system_prompt") if "system_prompt" in body else (existing or {}).get("system_prompt", "You are a specialized Virtus AI SOC Agent.")).strip(),
+        "skills": _as_list(body.get("skills")) if "skills" in body else (existing or {}).get("skills", []),
+        "tools": _as_list(body.get("tools")) if "tools" in body else (existing or {}).get("tools", ["search_alerts"]),
+        "tenant_id": str(body.get("tenant_id") or (existing or {}).get("tenant_id") or "*").strip(),
+        "trigger_mode": str(body.get("trigger_mode") or (existing or {}).get("trigger_mode") or "manual").strip(),
+        "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
+    }
+    cfg["agents"] = [rec if a["id"] == aid else a for a in agents] if existing else agents + [rec]
+    save_config(cfg)
+    append_audit("agent_studio", request.virtus_user, "human", "upsert_agent", target=aid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "agent": rec})
+
+
+@app.route("/virtus-api/agents/<aid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_agent_endpoint(aid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    agents = list(cfg.get("agents") or DEFAULT_AGENTS)
+    before = len(agents)
+    cfg["agents"] = [a for a in agents if a["id"] != aid]
+    save_config(cfg)
+    append_audit("agent_studio", request.virtus_user, "human", "delete_agent", target=aid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "deleted": before - len(cfg["agents"])})
+
+
+@app.route("/virtus-api/agents/<aid>/run", methods=["POST"])
+@require_auth(is_api=True)
+def run_agent_endpoint(aid):
+    cfg = load_config()
+    agents = list(cfg.get("agents") or DEFAULT_AGENTS)
+    agent_def = next((a for a in agents if a["id"] == aid), None)
+    if not agent_def:
+        return jsonify({"error": "Agent not found"}), 404
+    body = request.get_json(silent=True) or {}
+    prompt = str(body.get("prompt") or "Run a concise security assessment using your assigned tools and skills.").strip()
+    tid = str(body.get("tenant_id") or (agent_def["tenant_id"] if agent_def.get("tenant_id") != "*" else "virtus-hq")).strip()
+    rng = str(body.get("range") or "24h")
+    rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
+
+    tool_map = {
+        "search_alerts": lambda _t: exec_search("", rng, 15, 0),
+        "list_edr_agents": lambda _t: list_edr_agents(cfg),
+        "search_process_commands": lambda _t: search_process_telemetry(ch_query, time_range=rng, limit=15),
+        "scan_behavioral_ioas": lambda _t: scan_behavioral_ioas(ch_query, cfg.get("ioa_rules") or DEFAULT_IOA_RULES, time_range="30d"),
+        "run_retrospection": lambda _t: run_retrospection(ch_query, ch_insert, rules, time_range="7d", save=False),
+        "get_entity_risk_scores": lambda _t: compute_entity_risk_scores(ch_query, time_range=rng)[:10],
+        "run_ioc_sweep": lambda _t: run_ioc_sweep(ch_query, ch_insert, time_range="30d", tenant_id=_t),
+        "get_mitre_matrix": lambda _t: build_mitre_matrix(ch_query, time_range="30d").get("summary", {}),
+        "list_cases": lambda _t: list_cases(ch_query, tenant_id=_t),
+        "get_compliance_posture": lambda _t: evaluate_tenant_compliance(ch_query, build_mitre_matrix(ch_query, time_range="30d"), {"valid": True, "checked": 0}, cfg, tenant_id=_t),
+        "pull_seam_context": lambda _t: pull_from_seams("10.100.31.110", cfg, ch_query, lookup_threat_intel),
+    }
+
+    try:
+        out = run_custom_agent(agent_def, prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered, actor=request.virtus_user)
+        append_audit("agent_run", request.virtus_user, aid, "execute_custom_agent", target=tid, policy_decision="ALLOW_TIER0_READ", details={"tools": out["tools_used"], "skills": out["skills_loaded"]})
+        return jsonify(out)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/virtus-api/tenants", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def tenants_endpoint():
+    cfg = load_config()
+    tenants = list(cfg.get("tenants") or DEFAULT_TENANTS)
+    if request.method == "GET":
+        return jsonify({"tenants": tenants})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    tid = re.sub(r"[^a-z0-9_-]", "", str(body.get("id") or "").lower().strip())
+    if not tid:
+        tid = re.sub(r"[^a-z0-9]+", "-", str(body.get("name") or "tenant").lower()).strip("-")[:20] or "tenant"
+    cidrs = body.get("cidrs")
+    if isinstance(cidrs, str):
+        cidrs = [x.strip() for x in cidrs.split(",") if x.strip()]
+    rec = {
+        "id": tid,
+        "name": str(body.get("name") or tid),
+        "cidrs": cidrs or ["10.0.0.0/8"],
+        "sla_minutes": int(body.get("sla_minutes") or 60),
+        "contact_email": str(body.get("contact_email") or "soc@virtus.local"),
+    }
+    cfg["tenants"] = [rec if t["id"] == tid else t for t in tenants] if any(t["id"] == tid for t in tenants) else tenants + [rec]
+    save_config(cfg)
+    append_audit("mssp_tenants", request.virtus_user, "human", "upsert_tenant", target=tid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "tenant": rec})
+
+
+@app.route("/virtus-api/tenants/<tid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_tenant_endpoint(tid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    if tid == "virtus-hq":
+        return jsonify({"error": "Cannot delete default tenant"}), 400
+    cfg["tenants"] = [t for t in (cfg.get("tenants") or DEFAULT_TENANTS) if t["id"] != tid]
+    save_config(cfg)
+    return jsonify({"ok": True})
+
+
+@app.route("/virtus-api/rbac", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def rbac_endpoint():
+    cfg = load_config()
+    rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
+    if request.method == "GET":
+        return jsonify({"rbac": rbac, "current_user": resolve_user_rbac(request.virtus_user, cfg)})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    uname = str(body.get("username") or "").strip()
+    role = str(body.get("role") or "tier1_analyst").strip()
+    tenants = body.get("tenants")
+    if isinstance(tenants, str):
+        tenants = [x.strip() for x in tenants.split(",") if x.strip()]
+    if not uname:
+        return jsonify({"error": "username required"}), 400
+    rbac[uname] = {"role": role, "tenants": tenants or ["virtus-hq"]}
+    cfg["rbac"] = rbac
+    save_config(cfg)
+    append_audit("mssp_rbac", request.virtus_user, "human", "update_rbac", target=uname, policy_decision="ALLOW", details=rbac[uname])
+    return jsonify({"ok": True, "rbac": rbac})
+
+
+# ------------------------------------------------------------------ Virtus EDR Sensor Fleet, Installers, Process & IOA Engine
+@app.route("/virtus-api/edr/agents")
+@require_auth(is_api=True)
+def edr_agents_endpoint():
+    cfg = load_config()
+    return jsonify(list_edr_agents(cfg))
+
+
+@app.route("/virtus-api/edr/installer-command", methods=["POST"])
+@require_auth(is_api=True)
+def edr_installer_endpoint():
+    body = request.get_json(silent=True) or {}
+    os_type = str(body.get("os") or "windows")
+    server_ip = str(body.get("server_ip") or "10.100.31.111").strip()
+    sensor_name = str(body.get("sensor_name") or "").strip()
+    group = str(body.get("group") or "default").strip()
+    cmd_cap = bool(body.get("include_cmd_capture", True))
+    return jsonify(build_installer_instructions(os_type, server_ip, sensor_name, group, cmd_cap))
+
+
+@app.route("/virtus-api/edr/agents/<aid>/isolate", methods=["POST"])
+@require_auth(is_api=True)
+def edr_isolate_agent_endpoint(aid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    fleet = list_edr_agents(cfg)
+    sensor = next((s for s in fleet.get("sensors", []) if s["id"] == str(aid)), None)
+    if not sensor:
+        return jsonify({"error": "Sensor not found"}), 404
+    target = sensor["ip"] if sensor["ip"] not in ("-", "127.0.0.1", "any") else sensor["name"]
+    p_dec, p_reason = evaluate_policy_gate("isolate_host", 2, target, cfg)
+    if p_dec.startswith("BLOCKED"):
+        append_audit("edr_isolate", request.virtus_user, "human", "request_isolate", target=target, policy_decision=p_dec)
+        return jsonify({"error": f"Blocked by Policy Gate: {p_reason}"}), 403
+
+    now_dt = datetime.now(timezone.utc)
+    exp_dt = now_dt + timedelta(minutes=int((cfg.get("policy") or {}).get("tier2_approval_ttl_minutes") or 30))
+    app_id = "apr-" + uuid.uuid4().hex[:10]
+    approval = {
+        "id": app_id,
+        "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "alert_id": f"edr-sensor-{aid}",
+        "detection_id": f"edr-{aid}",
+        "title": f"Manual Host Isolation Request: {sensor['name']} ({target})",
+        "src_ip": target,
+        "dst_ip": "",
+        "action_tier": 2,
+        "action_type": "isolate_host",
+        "target": target,
+        "proposed_params": json.dumps({"agent_id": aid, "sensor_name": sensor["name"]}),
+        "ai_verdict": "Analyst Requested",
+        "ai_confidence": 95,
+        "ai_summary": f"Operator {request.virtus_user} requested host isolation for EDR sensor {sensor['name']} (ID {aid}, OS {sensor['os']}).",
+        "cited_evidence": f"sensor_id={aid} name={sensor['name']} ip={sensor['ip']}",
+        "status": "PENDING",
+        "decided_by": "",
+        "decided_at": "1970-01-01 00:00:00.000",
+        "decision_note": "",
+        "human_verdict": "",
+        "execution_result": "",
+    }
+    ch_insert("virtus_siem.approval_queue", [approval])
+    send_telegram_hitl_card(approval, cfg)
+    append_audit("edr_isolate", request.virtus_user, "human", "enqueue_isolate_host", target=target, policy_decision=p_dec, details={"approval_id": app_id})
+    return jsonify({"ok": True, "approval": approval})
+
+
+@app.route("/virtus-api/edr/processes")
+@require_auth(is_api=True)
+def edr_processes_endpoint():
+    q = request.args.get("q", "")
+    host = request.args.get("host", "")
+    rng = request.args.get("range", "24h")
+    limit = max(1, min(200, int(request.args.get("limit", 80))))
+    return jsonify(search_process_telemetry(ch_query, q=q, host=host, time_range=rng, limit=limit))
+
+
+@app.route("/virtus-api/ioa/rules", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def ioa_rules_endpoint():
+    cfg = load_config()
+    rules = list(cfg.get("ioa_rules") or DEFAULT_IOA_RULES)
+    if request.method == "GET":
+        return jsonify({"rules": rules})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    rid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
+    if not rid:
+        rid = "IOA-" + uuid.uuid4().hex[:6].upper()
+    existing = next((r for r in rules if r["id"] == rid), None)
+    pat = str(body.get("pattern") if "pattern" in body else (existing or {}).get("pattern", "")).strip()
+    if not pat:
+        return jsonify({"error": "regex pattern is required"}), 400
+    try:
+        re.compile(pat)
+    except re.error as e:
+        return jsonify({"error": f"Invalid regex: {e}"}), 400
+    rec = {
+        "id": rid,
+        "name": str(body.get("name") or (existing or {}).get("name") or rid).strip(),
+        "tactic": str(body.get("tactic") or (existing or {}).get("tactic") or "Execution").strip(),
+        "mitre_id": str(body.get("mitre_id") or (existing or {}).get("mitre_id") or "T1059").strip().upper(),
+        "severity": str(body.get("severity") or (existing or {}).get("severity") or "high").strip().lower(),
+        "pattern": pat,
+        "description": str(body.get("description") if "description" in body else (existing or {}).get("description", "")).strip(),
+        "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
+    }
+    cfg["ioa_rules"] = [rec if r["id"] == rid else r for r in rules] if existing else rules + [rec]
+    save_config(cfg)
+    append_audit("ioa_rule", request.virtus_user, "human", "upsert_ioa", target=rid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "rule": rec})
+
+
+@app.route("/virtus-api/ioa/rules/<rid>", methods=["DELETE"])
+@require_auth(is_api=True)
+def delete_ioa_rule_endpoint(rid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    rules = list(cfg.get("ioa_rules") or DEFAULT_IOA_RULES)
+    before = len(rules)
+    cfg["ioa_rules"] = [r for r in rules if r["id"] != rid]
+    save_config(cfg)
+    append_audit("ioa_rule", request.virtus_user, "human", "delete_ioa", target=rid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "deleted": before - len(cfg["ioa_rules"])})
+
+
+@app.route("/virtus-api/ioa/scan", methods=["POST"])
+@require_auth(is_api=True)
+def ioa_scan_endpoint():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    rng = str(body.get("range") or "30d")
+    rules = cfg.get("ioa_rules") or DEFAULT_IOA_RULES
+    res = scan_behavioral_ioas(ch_query, rules, time_range=rng)
+    append_audit("ioa_scan", request.virtus_user, "edr_ioa_engine", "scan_ioa", target=rng, policy_decision="ALLOW_TIER0_READ", details={"detections": res["total_detections"]})
+    return jsonify(res)
+
+
+# ------------------------------------------------------------------ Virtus MCP Server (Read-Only JSON-RPC 2.0)
+MCP_TOOLS = [
+    {"name": "search_alerts", "description": "Search Virtus SIEM ClickHouse alerts using Simple Search syntax (e.g. 'telegram', 'source:10.100.31.101', 'source:ndr sev:high', 'ip:10.100.22.35').", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 20}}}},
+    {"name": "get_host_timeline", "description": "Get 24h alert timeline and summary for a host IP address.", "inputSchema": {"type": "object", "properties": {"ip": {"type": "string"}}, "required": ["ip"]}},
+    {"name": "list_extrahop_detections", "description": "List recent ExtraHop Reveal(x) NDR detections from ClickHouse.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 20}, "min_risk": {"type": "integer", "default": 0}}}},
+    {"name": "lookup_threat_intel", "description": "Lookup IP/domain reputation in cached VirusTotal, AbuseIPDB, and OTX.", "inputSchema": {"type": "object", "properties": {"indicator": {"type": "string"}}, "required": ["indicator"]}},
+    {"name": "pull_seam_context", "description": "Pull live contextual evidence on-demand across enabled Agentic SOC Seams (NDR, EDR, Identity, CDR, Threat Intel) without moving data.", "inputSchema": {"type": "object", "properties": {"indicator": {"type": "string"}, "categories": {"type": "array", "items": {"type": "string"}}}, "required": ["indicator"]}},
+    {"name": "get_mitre_matrix", "description": "Get full 14-tactic MITRE ATT&CK Enterprise coverage matrix from ClickHouse telemetry.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
+    {"name": "get_soc_metrics", "description": "Get live 24h SOC KPIs, pending HITL approvals, and AI FinOps token budget usage.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_skills", "description": "List available SOC SKILL.md SOP playbooks.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "read_skill", "description": "Read a specific SOC SKILL.md SOP playbook by name.", "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "run_retrospection", "description": "Run historical cross-source and MITRE kill-chain correlation retrospection across ClickHouse alerts with WIB timestamps.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "7d"}}}},
+    {"name": "list_cases", "description": "List incident management cases with MTTA/MTTR SLA status and WIB timestamps.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string"}}}},
+    {"name": "get_entity_risk_scores", "description": "Get Risk-Based Alerting (RBA) composite entity risk leaderboard from ClickHouse.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "24h"}}}},
+    {"name": "run_ioc_sweep", "description": "Run retroactive IOC watchlist sweep across historical ClickHouse telemetry.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
+    {"name": "get_compliance_posture", "description": "Evaluate live ISO 27001:2022, NIST CSF 2.0, and UU PDP/BSSN control posture.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "virtus-hq"}}}},
+    {"name": "list_edr_agents", "description": "List enrolled Virtus EDR endpoint sensors, OS, IPs, and WIB keepalive status.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "search_process_commands", "description": "Search captured endpoint process creations and exact executed command lines in WIB.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "default": ""}, "host": {"type": "string", "default": ""}, "range": {"type": "string", "default": "24h"}}}},
+    {"name": "scan_behavioral_ioas", "description": "Evaluate CrowdStrike-style Behavioral IOA rules across endpoint commands and network detections.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
+    {"name": "list_custom_agents", "description": "List configured custom Virtus AI SOC Agents and their bound SKILL.md playbooks and tools.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_tenant_governance", "description": "Get customized Policy Gate and Governance compliance profile for a specific tenant/company.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "virtus-hq"}}}},
+]
+
+
+@app.route("/virtus-mcp", methods=["POST"], strict_slashes=False)
+def mcp_endpoint():
+    actor = verify_mcp_or_user()
+    if not actor:
+        return jsonify({"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "Unauthorized"}}), 401
+
+    rpc = request.get_json(silent=True) or {}
+    rid = rpc.get("id")
+    method = rpc.get("method", "")
+    params = rpc.get("params") or {}
+
+    if method == "initialize":
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": "virtus-siem-mcp", "version": "1.0.0"}}})
+    if method == "notifications/initialized":
+        return ("", 204)
+    if method == "tools/list":
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"tools": MCP_TOOLS}})
+    if method == "resources/list":
+        res_list = [{"uri": f"virtus://skills/{s['name']}", "name": s["filename"], "mimeType": "text/markdown"} for s in list_skill_files()]
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"resources": res_list}})
+    if method == "resources/read":
+        uri = str(params.get("uri") or "")
+        sname = uri.split("/")[-1].replace(".md", "")
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": read_skill_content(sname)}]}})
+
+    if method == "tools/call":
+        tname = params.get("name", "")
+        args = params.get("arguments") or {}
+        cfg = load_config()
+        try:
+            if tname == "search_alerts":
+                out = exec_search(args.get("query", ""), args.get("range", "24h"), min(50, int(args.get("limit", 20))), 0)
+            elif tname == "get_host_timeline":
+                out = exec_search(f"ip:{args.get('ip', '')}", "24h", 30, 0)
+            elif tname == "list_extrahop_detections":
+                mr = int(args.get("min_risk", 0))
+                q = "source:extrahop" + (f" risk:>={mr}" if mr > 0 else "")
+                out = exec_search(q, "24h", min(50, int(args.get("limit", 20))), 0)
+            elif tname == "lookup_threat_intel":
+                out = lookup_threat_intel(args.get("indicator", ""), cfg)
+            elif tname == "pull_seam_context":
+                out = pull_from_seams(args.get("indicator", ""), cfg, ch_query, lookup_threat_intel, categories=args.get("categories"))
+            elif tname == "get_mitre_matrix":
+                out = build_mitre_matrix(ch_query, time_range=args.get("range", "30d"))
+            elif tname == "get_soc_metrics":
+                out = {"budget": check_budget_status(cfg), "search_24h": exec_search("", "24h", 5, 0)}
+            elif tname == "list_skills":
+                out = {"skills": [s["name"] for s in list_skill_files()]}
+            elif tname == "read_skill":
+                out = {"name": args.get("name", ""), "content": read_skill_content(args.get("name", ""))}
+            elif tname == "run_retrospection":
+                out = run_retrospection(ch_query, ch_insert, cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES, time_range=args.get("range", "7d"), save=False)
+            elif tname == "list_cases":
+                out = list_cases(ch_query, tenant_id=args.get("tenant_id") or None)
+            elif tname == "get_entity_risk_scores":
+                out = {"range": args.get("range", "24h"), "entities": compute_entity_risk_scores(ch_query, time_range=args.get("range", "24h"))}
+            elif tname == "run_ioc_sweep":
+                out = run_ioc_sweep(ch_query, ch_insert, time_range=args.get("range", "30d"))
+            elif tname == "get_compliance_posture":
+                mitre_d = build_mitre_matrix(ch_query, time_range="30d")
+                out = evaluate_tenant_compliance(ch_query, mitre_d, {"valid": True, "checked": 0}, cfg, tenant_id=args.get("tenant_id", "virtus-hq"))
+            elif tname == "list_edr_agents":
+                out = list_edr_agents(cfg)
+            elif tname == "search_process_commands":
+                out = search_process_telemetry(ch_query, q=args.get("query", ""), host=args.get("host", ""), time_range=args.get("range", "24h"), limit=40)
+            elif tname == "scan_behavioral_ioas":
+                out = scan_behavioral_ioas(ch_query, cfg.get("ioa_rules") or DEFAULT_IOA_RULES, time_range=args.get("range", "30d"))
+            elif tname == "list_custom_agents":
+                out = {"agents": cfg.get("agents") or DEFAULT_AGENTS}
+            elif tname == "get_tenant_governance":
+                out = resolve_tenant_governance(args.get("tenant_id", "virtus-hq"), cfg)
+            else:
+                return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
+
+            append_audit("mcp_tool_call", actor, "external_mcp", tname, target=str(args)[:120], policy_decision="ALLOW_TIER0_READ")
+            return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, indent=2)}]}})
+        except Exception as e:
+            return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"isError": True, "content": [{"type": "text", "text": str(e)}]}})
+
+    return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Method not found: {method}"}})
+
+
+# ------------------------------------------------------------------ Settings
+def mask_cfg_view(cfg):
+    safe = json.loads(json.dumps(cfg))
+    safe.pop("internal_hook_token", None)
+    tok = safe.get("mcp_api_token", "")
+    safe["mcp_api_token_preview"] = mask_secret(tok)
+    safe["mcp_api_token"] = tok  # visible to authenticated admin in Settings for copy-paste
+    for path in (
+        ("ai", "api_key"),
+        ("portfolio", "triage", "api_key"),
+        ("portfolio", "investigation", "api_key"),
+        ("portfolio", "local_private", "api_key"),
+        ("threat_intel", "virustotal_api_key"),
+        ("threat_intel", "abuseipdb_api_key"),
+        ("threat_intel", "otx_api_key"),
+        ("notifications", "telegram_bot_token"),
+        ("notifications", "slack_webhook_url"),
+        ("notifications", "teams_webhook_url"),
+        ("notifications", "generic_webhook_url"),
+        ("policy", "response_webhook_url"),
+    ):
+        cur = safe
+        for k in path[:-1]:
+            cur = cur.get(k) or {}
+        leaf = path[-1]
+        val = cur.get(leaf, "")
+        cur[f"{leaf}_set"] = bool(val)
+        cur[leaf] = mask_secret(val)
+    if isinstance(safe.get("response_connectors"), list):
+        for c in safe["response_connectors"]:
+            c["api_key_set"] = bool(c.get("api_key"))
+            c["api_key"] = mask_secret(c.get("api_key", ""))
+    return safe
+
+
+def apply_settings_update(cfg, incoming):
+    secret_paths = {
+        ("ai", "api_key"),
+        ("portfolio", "triage", "api_key"),
+        ("portfolio", "investigation", "api_key"),
+        ("portfolio", "local_private", "api_key"),
+        ("threat_intel", "virustotal_api_key"),
+        ("threat_intel", "abuseipdb_api_key"),
+        ("threat_intel", "otx_api_key"),
+        ("notifications", "telegram_bot_token"),
+        ("notifications", "slack_webhook_url"),
+        ("notifications", "teams_webhook_url"),
+        ("notifications", "generic_webhook_url"),
+        ("policy", "response_webhook_url"),
+    }
+
+    def merge_node(dst, src, prefix=()):
+        for k, v in (src or {}).items():
+            if k.endswith("_set") or k in ("internal_hook_token", "mcp_api_token", "mcp_api_token_preview"):
+                continue
+            p = prefix + (k,)
+            if isinstance(v, dict) and isinstance(dst.get(k), dict):
+                merge_node(dst[k], v, p)
+            elif p in secret_paths:
+                sv = str(v or "").strip()
+                if sv.startswith("****") or sv == "__KEEP__":
+                    continue
+                dst[k] = sv
+            else:
+                dst[k] = v
+
+    for sec in ("ai", "portfolio", "finops", "policy", "threat_intel", "notifications", "branding", "automation"):
+        if isinstance(incoming.get(sec), dict):
+            merge_node(cfg[sec], incoming[sec], (sec,))
+
+
+@app.route("/virtus-api/settings", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def settings_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        return jsonify(mask_cfg_view(cfg))
+    incoming = request.get_json(silent=True) or {}
+    apply_settings_update(cfg, incoming)
+    save_config(cfg)
+    append_audit("settings_update", request.virtus_user, "human", "update_settings", target="config.json", policy_decision="ALLOW")
+    return jsonify({"ok": True, "saved": True})
+
+
+@app.route("/virtus-api/settings/rotate-mcp-token", methods=["POST"])
+@require_auth(is_api=True)
+def rotate_mcp_token():
+    cfg = load_config()
+    cfg["mcp_api_token"] = secrets.token_hex(24)
+    save_config(cfg)
+    append_audit("mcp_token_rotate", request.virtus_user, "human", "rotate_mcp_token", target="mcp", policy_decision="ALLOW")
+    return jsonify({"ok": True, "mcp_api_token": cfg["mcp_api_token"]})
+
+
+@app.route("/virtus-api/settings/test-ai", methods=["POST"])
+@require_auth(is_api=True)
+def test_ai():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    test_cfg = json.loads(json.dumps(cfg))
+    for k, v in body.items():
+        if k == "api_key":
+            sv = str(v or "").strip()
+            if sv and not sv.startswith("****"):
+                test_cfg["ai"]["api_key"] = sv
+        elif k in test_cfg["ai"]:
+            test_cfg["ai"][k] = v
+    try:
+        reply, latency_ms, model, usage = call_llm_metered(
+            "triage", "connection_test",
+            [{"role": "user", "content": "Reply with exactly: Virtus AI Advisor connected."}],
+            test_cfg, json_mode=False, actor=request.virtus_user,
+        )
+        return jsonify({"ok": True, "latency_ms": latency_ms, "model": model, "reply": reply[:200], "usage": usage})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.route("/virtus-api/settings/test-notify", methods=["POST"])
+@require_auth(is_api=True)
+def test_notify():
+    cfg = load_config()
+    test_cfg = json.loads(json.dumps(cfg))
+    test_cfg["notifications"]["enabled"] = True
+    sample_alert = {
+        "rule_id": "101052",
+        "rule_level": 12,
+        "rule_description": "Virtus SIEM Notification Test",
+        "det_title": "Virtus SIEM Test Notification",
+        "src_ip": "10.100.31.111",
+        "dst_ip": "10.100.31.101",
+        "det_url": "https://10.100.31.111/virtus/",
+    }
+    res = dispatch_notifications(sample_alert, {"verdict": "Test", "confidence": 100, "summary": "Webhook / Telegram test from Virtus SIEM."}, test_cfg)
+    return jsonify({"ok": True, "results": res})
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=8090)

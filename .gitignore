@@ -1,0 +1,26 @@
+# Secrets & Local Config
+/etc/virtus-siem/
+config.json
+virtus.env
+.env
+*.pem
+*.key
+*.crt
+
+# Python & Node
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+node_modules/
+
+# Docs Build Output
+docs/site/
+site/
+docs-site/
+
+# OS / Editor
+.DS_Store
+*.log
+*.tmp
