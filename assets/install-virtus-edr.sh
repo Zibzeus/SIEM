@@ -53,8 +53,11 @@ fi
 if [[ "$WITH_AUDITD" == "1" ]] && command -v auditctl >/dev/null 2>&1; then
   mkdir -p /etc/audit/rules.d
   cat <<'EOF' > /etc/audit/rules.d/99-virtus-edr.rules
--a always,exit -F arch=b64 -S execve -k virtus_execve
--a always,exit -F arch=b32 -S execve -k virtus_execve
+-a always,exit -F arch=b64 -S execve -F auid!=4294967295 -k virtus_execve
+-a always,exit -F arch=b32 -S execve -F auid!=4294967295 -k virtus_execve
+-a always,exit -F arch=b64 -S ptrace -k virtus_kernel_inject
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k virtus_kernel_mod
+-a always,exit -F arch=b64 -S setuid,setgid -F auid!=4294967295 -k virtus_kernel_priv
 -w /etc/shadow -p rwa -k virtus_cred_access
 -w /etc/sudoers -p wa -k virtus_priv_esc
 -w /etc/cron.d -p wa -k virtus_persistence

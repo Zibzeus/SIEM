@@ -128,12 +128,36 @@ DEFAULT_IOA_RULES = [
         "description": "Detects high-privilege command execution via sudo/PAM or systemd service edits.",
         "enabled": True,
     },
+    {
+        "id": "IOA-013",
+        "name": "Kernel Syscall Injection / Module Load / Privilege Syscall",
+        "tactic": "Defense Evasion",
+        "mitre_id": "T1055",
+        "severity": "critical",
+        "pattern": r"(?i)(?:ptrace|init_module|finit_module|delete_module|virtus_kernel_|insmod\s+|modprobe\s+)",
+        "description": "Detects low-level Linux kernel syscalls (ptrace process injection, kernel module load, setuid/setgid).",
+        "enabled": True,
+    },
 ]
 
 
 def _clean_sensor_name(val):
     s = str(val or "").strip()
-    return re.sub(r"\bwazuh\b", "virtus-siem-core", s, flags=re.IGNORECASE)
+    if s.lower() == "wazuh":
+        return "virtus-siem-core"
+    return re.sub(r"wazuh", "virtus", s, flags=re.IGNORECASE)
+
+
+def _clean_dict(d):
+    out = {}
+    for k, v in (d or {}).items():
+        if isinstance(v, str):
+            out[k] = _clean_sensor_name(v)
+        elif isinstance(v, list):
+            out[k] = [_clean_sensor_name(x) if isinstance(x, str) else x for x in v]
+        else:
+            out[k] = v
+    return out
 
 
 def list_edr_agents(cfg):
@@ -259,12 +283,17 @@ def build_installer_instructions(os_type="windows", server_ip="10.100.31.111", s
 
 
 def _fallback_parse_command(row):
-    """Extract process & command-line from raw syslog/sudo/Win logs when ClickHouse row predates new columns."""
+    """Extract process, command-line & kernel syscall telemetry with backward-compat fallback."""
     pname = str(row.get("proc_name") or "").strip()
     pcmd = str(row.get("proc_cmd") or "").strip()
     pparent = str(row.get("proc_parent") or "").strip()
     puser = str(row.get("proc_user") or "").strip()
     ppid = str(row.get("proc_pid") or "").strip()
+    k_syscall = str(row.get("kernel_syscall") or "").strip()
+    k_ppid = str(row.get("kernel_ppid") or "").strip() or pparent
+    k_uid = str(row.get("kernel_uid") or "").strip()
+    k_cwd = str(row.get("kernel_cwd") or "").strip()
+    k_exe = str(row.get("kernel_exe") or "").strip()
     log = str(row.get("full_log") or "")
 
     if not pcmd and log:
@@ -273,37 +302,103 @@ def _fallback_parse_command(row):
             pcmd = m.group(1).strip()
             if not pname:
                 pname = pcmd.split()[0].split("/")[-1]
+            if not k_syscall:
+                k_syscall = "sudo/exec"
+            if not k_exe:
+                k_exe = pcmd.split()[0]
         elif not pname:
             m2 = re.search(r"(?:CommandLine|NewProcessName|Image):\s*([^\r\n]+)", log, re.I)
             if m2:
                 pcmd = m2.group(1).strip()
                 pname = pcmd.split()[0].split("\\")[-1]
+                if not k_syscall:
+                    k_syscall = "Win-Process"
+                if not k_exe:
+                    k_exe = pcmd.split()[0]
     if not puser and log:
         mu = re.search(r"^\s*\w+\s+\d+\s+[\d:]+\s+\S+\s+sudo(?:\[\d+\])?:\s*([^\s:]+)\s*:", log)
         if mu:
             puser = mu.group(1)
+    if not k_uid:
+        k_uid = puser
     if not pcmd:
         pcmd = str(row.get("det_title") or row.get("rule_description") or "")
-    return pname, pcmd, pparent, puser, ppid
+    if not k_syscall:
+        src = str(row.get("source") or "").lower()
+        if src == "ndr":
+            k_syscall = "network/NDR"
+        elif "sudo" in str(row.get("rule_description") or "").lower() or "COMMAND=" in log:
+            k_syscall = "sudo/exec"
+        elif pcmd and pname:
+            k_syscall = "execve"
+    if not k_exe and pname and pname != "-":
+        k_exe = pname
+    return pname, pcmd, pparent, puser, ppid, k_syscall, k_ppid, k_uid, k_cwd, k_exe
+
+
+def _sev_from_level(lvl, ioa_id=""):
+    lvl_i = int(lvl or 0)
+    if ioa_id or lvl_i >= 12:
+        return "critical"
+    if lvl_i >= 8:
+        return "high"
+    if lvl_i >= 5:
+        return "medium"
+    return "low"
+
+
+def _row_to_telemetry_event(r):
+    pname, pcmd, pparent, puser, ppid, k_syscall, k_ppid, k_uid, k_cwd, k_exe = _fallback_parse_command(r)
+    return {
+        "alert_id": r.get("alert_id") or "",
+        "ts": r.get("ts") or "",
+        "ts_wib": utc_str_to_wib(r.get("ts")),
+        "agent_id": r.get("agent_id") or "",
+        "host": _clean_sensor_name(r.get("agent_name") or r.get("source_ip") or "-"),
+        "source": r.get("source") or "endpoint",
+        "source_ip": r.get("source_ip") or r.get("src_ip") or "-",
+        "src_ip": r.get("src_ip") or "",
+        "dst_ip": r.get("dst_ip") or "",
+        "rule_id": str(r.get("rule_id") or ""),
+        "rule_level": int(r.get("rule_level") or 0),
+        "rule_description": _clean_sensor_name(r.get("rule_description") or r.get("det_title") or ""),
+        "det_title": _clean_sensor_name(r.get("det_title") or ""),
+        "det_risk_score": int(r.get("det_risk_score") or 0),
+        "proc_user": _clean_sensor_name(puser) or "-",
+        "proc_parent": _clean_sensor_name(pparent) or "-",
+        "proc_name": _clean_sensor_name(pname) or "-",
+        "proc_pid": ppid or "-",
+        "proc_cmd": _clean_sensor_name(pcmd),
+        "kernel_syscall": k_syscall or "-",
+        "kernel_ppid": k_ppid or "-",
+        "kernel_uid": _clean_sensor_name(k_uid) or "-",
+        "kernel_cwd": _clean_sensor_name(k_cwd) or "-",
+        "kernel_exe": _clean_sensor_name(k_exe) or "-",
+        "ioa_id": r.get("ioa_id") or "",
+        "ioa_name": r.get("ioa_name") or "",
+        "mitre_ids": r.get("mitre_ids") or [],
+        "raw_preview": _clean_sensor_name(str(r.get("full_log") or r.get("det_description") or "")[:900]),
+    }
 
 
 def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80):
-    """Search CrowdStrike-style process & command-line telemetry from ClickHouse with WIB timestamps."""
+    """Search CrowdStrike-style process, command-line & kernel syscall telemetry from ClickHouse with WIB timestamps."""
     rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
     clauses = [
-        "(proc_cmd != '' OR proc_name != '' OR positionCaseInsensitive(full_log, 'COMMAND=') > 0 "
-        "OR rule_id IN ('5402','80784','80790','102000','102001','102002','102003','102004','102005','102006','102007','102008','102009','102010','102011','102012','102013'))"
+        "(proc_cmd != '' OR proc_name != '' OR kernel_syscall != '' OR positionCaseInsensitive(full_log, 'COMMAND=') > 0 "
+        "OR rule_id IN ('5402','80784','80790','102000','102001','102002','102003','102004','102005','102006','102007','102008','102009','102010','102011','102012','102013','102014','102015'))"
     ]
     params = {}
     if time_range in rng_map:
         clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
     if host:
         params["host"] = host.strip()
-        clauses.append("(positionCaseInsensitive(agent_name, {host:String}) > 0 OR source_ip = {host:String} OR src_ip = {host:String})")
+        clauses.append("(positionCaseInsensitive(agent_name, {host:String}) > 0 OR agent_id = {host:String} OR source_ip = {host:String} OR src_ip = {host:String})")
     if q:
         params["q"] = q.strip()
         clauses.append(
             "(positionCaseInsensitive(proc_cmd, {q:String}) > 0 OR positionCaseInsensitive(proc_name, {q:String}) > 0 "
+            "OR positionCaseInsensitive(kernel_syscall, {q:String}) > 0 OR positionCaseInsensitive(kernel_exe, {q:String}) > 0 "
             "OR positionCaseInsensitive(full_log, {q:String}) > 0 OR positionCaseInsensitive(ioa_name, {q:String}) > 0)"
         )
 
@@ -314,8 +409,11 @@ def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80
             f"""
             SELECT
                 toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
-                agent_name, source, source_ip, src_ip, mitre_ids,
-                proc_name, proc_cmd, proc_parent, proc_user, proc_pid, ioa_id, ioa_name, full_log
+                agent_id, agent_name, source, source_ip, src_ip, dst_ip, mitre_ids,
+                det_title, det_risk_score, det_description,
+                proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
+                kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
+                ioa_id, ioa_name, full_log
             FROM virtus_siem.alerts AS a
             {where_sql}
             ORDER BY a.ts DESC
@@ -326,29 +424,394 @@ def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80
         or []
     )
 
-    out = []
-    for r in rows:
-        pname, pcmd, pparent, puser, ppid = _fallback_parse_command(r)
-        out.append(
-            {
-                "alert_id": r.get("alert_id"),
-                "ts": r.get("ts"),
-                "ts_wib": utc_str_to_wib(r.get("ts")),
-                "host": _clean_sensor_name(r.get("agent_name") or r.get("source_ip") or "-"),
-                "source_ip": r.get("source_ip") or r.get("src_ip") or "-",
-                "rule_id": r.get("rule_id"),
-                "rule_level": int(r.get("rule_level") or 0),
-                "proc_user": puser or "-",
-                "proc_parent": pparent or "-",
-                "proc_name": pname or "-",
-                "proc_pid": ppid or "-",
-                "proc_cmd": pcmd,
-                "ioa_id": r.get("ioa_id") or "",
-                "ioa_name": r.get("ioa_name") or "",
-                "mitre_ids": r.get("mitre_ids") or [],
-            }
-        )
+    out = [_row_to_telemetry_event(r) for r in rows]
     return {"range": time_range, "count": len(out), "processes": out}
+
+
+def _build_falcon_tree_from_rows(rows, root_label="Virtus Sensor Telemetry", root_ip="", root_os=""):
+    """Build an interactive CrowdStrike Falcon Threat / Process Execution Tree JSON with WIB & Kernel metadata."""
+    sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+    nodes_map = {}
+    edges_map = {}
+    timeline = []
+
+    def upsert_node(nid, kind, col, label, sublabel, severity="info", badge="", details=None):
+        nid_clean = _clean_sensor_name(nid)
+        clean_lbl = _clean_sensor_name(label)
+        clean_sub = _clean_sensor_name(sublabel)
+        clean_det = _clean_dict(details)
+        existing = nodes_map.get(nid_clean)
+        if existing:
+            existing["count"] += 1
+            if sev_rank.get(severity, 0) > sev_rank.get(existing["severity"], 0):
+                existing["severity"] = severity
+            if clean_det:
+                for k, v in clean_det.items():
+                    if v and (not existing["details"].get(k)):
+                        existing["details"][k] = v
+                if clean_det.get("ts_wib"):
+                    existing["details"]["ts_wib"] = clean_det["ts_wib"]
+            return existing
+        node = {
+            "id": nid_clean,
+            "kind": kind,
+            "col": col,
+            "label": clean_lbl[:46],
+            "sublabel": clean_sub[:58],
+            "severity": severity,
+            "count": 1,
+            "badge": _clean_sensor_name(badge)[:24],
+            "details": clean_det,
+        }
+        nodes_map[nid_clean] = node
+        return node
+
+    def upsert_edge(src, dst, label="", severity="info"):
+        src_c, dst_c = _clean_sensor_name(src), _clean_sensor_name(dst)
+        key = (src_c, dst_c)
+        existing = edges_map.get(key)
+        if existing:
+            if sev_rank.get(severity, 0) > sev_rank.get(existing["severity"], 0):
+                existing["severity"] = severity
+            return
+        edges_map[key] = {"from": src_c, "to": dst_c, "label": _clean_sensor_name(label)[:24], "severity": severity}
+
+    events = [_row_to_telemetry_event(r) for r in rows]
+    sensor_roots_added = 0
+    proc_nodes_added = 0
+
+    for idx, ev in enumerate(events[:80]):
+        sev = _sev_from_level(ev["rule_level"], ev["ioa_id"])
+        host_name = ev["host"] if ev["host"] and ev["host"] != "-" else (root_label or ev["source_ip"])
+        s_ip = ev["source_ip"] if ev["source_ip"] != "-" else root_ip
+        sensor_id = f"sensor:{host_name}"
+        if sensor_roots_added < 6 or sensor_id in nodes_map:
+            upsert_node(
+                sensor_id, "sensor", 0, host_name,
+                f"{s_ip or '-'} · {root_os or ev['source'].upper()}",
+                severity=sev, badge=ev["source"].upper(),
+                details={"host": host_name, "source_ip": s_ip, "ts_wib": ev["ts_wib"], "rule_description": ev["rule_description"]},
+            )
+            sensor_roots_added = sum(1 for n in nodes_map.values() if n["col"] == 0)
+        if sensor_id not in nodes_map:
+            continue
+
+        # Col 1: Parent Process (for Endpoint/Kernel) OR Source IP (for NDR)
+        is_ndr = ev["source"] == "ndr" or (ev["src_ip"] and ev["proc_name"] == "-")
+        if is_ndr:
+            p_label = ev["src_ip"] or ev["source_ip"] or "External Source"
+            p_sub = f"Entity Origin · {ev['source'].upper()}"
+            parent_nid = f"src:{p_label}"
+            p_kind = "parent"
+            edge_l01 = "observed"
+        else:
+            par = ev["proc_parent"] if ev["proc_parent"] not in ("", "-") else (f"uid:{ev['proc_user']}" if ev["proc_user"] != "-" else "kernel-init")
+            p_label = par.split("\\")[-1].split("/")[-1]
+            p_sub = f"PPID {ev['kernel_ppid']} · User {ev['proc_user']}"
+            parent_nid = f"par:{host_name}:{p_label}"
+            p_kind = "parent"
+            edge_l01 = "spawns"
+
+        upsert_node(
+            parent_nid, p_kind, 1, p_label, p_sub,
+            severity="medium" if sev == "low" else sev,
+            badge="SOURCE" if is_ndr else "PARENT",
+            details={
+                "host": host_name, "source_ip": s_ip, "src_ip": ev["src_ip"],
+                "ppid": ev["kernel_ppid"], "user": ev["proc_user"], "uid": ev["kernel_uid"],
+                "ts_wib": ev["ts_wib"], "cmd": ev["proc_cmd"], "alert_id": ev["alert_id"],
+            },
+        )
+        upsert_edge(sensor_id, parent_nid, edge_l01, sev)
+
+        # Col 2: Executed Process / Kernel Syscall / Detection
+        ksc = ev["kernel_syscall"]
+        if is_ndr:
+            mid_label = ev["det_title"] or ev["rule_description"] or "NDR Detection"
+            mid_sub = f"Rule {ev['rule_id']} · Risk {ev['det_risk_score'] or '-'}"
+            mid_kind = "ndr"
+            mid_badge = f"L{ev['rule_level']}"
+            mid_key = f"ndr:{ev['rule_id']}:{mid_label[:28]}"
+            edge_l12 = "triggered"
+        else:
+            pname = ev["proc_name"] if ev["proc_name"] not in ("", "-") else (ev["rule_description"][:28] or "exec")
+            mid_label = pname
+            mid_sub = f"{ksc} · PID {ev['proc_pid']} · {(ev['proc_cmd'] or '')[:32]}"
+            mid_kind = "kernel" if ksc in ("ptrace", "init_module", "finit_module", "delete_module", "setuid", "setgid") else "process"
+            mid_badge = ksc if ksc != "-" else f"L{ev['rule_level']}"
+            mid_key = f"proc:{host_name}:{pname}:{ksc}"
+            edge_l12 = ksc if ksc != "-" else "execve"
+
+        if proc_nodes_added < 12 or mid_key in nodes_map:
+            upsert_node(
+                mid_key, mid_kind, 2, mid_label, mid_sub,
+                severity=sev, badge=mid_badge,
+                details={
+                    "alert_id": ev["alert_id"],
+                    "host": host_name,
+                    "source_ip": s_ip,
+                    "src_ip": ev["src_ip"],
+                    "dst_ip": ev["dst_ip"],
+                    "pid": ev["proc_pid"],
+                    "ppid": ev["kernel_ppid"],
+                    "uid": ev["kernel_uid"],
+                    "user": ev["proc_user"],
+                    "syscall": ksc,
+                    "exe": ev["kernel_exe"],
+                    "cwd": ev["kernel_cwd"],
+                    "cmd": ev["proc_cmd"],
+                    "ioa_id": ev["ioa_id"],
+                    "ioa_name": ev["ioa_name"],
+                    "mitre_ids": ev["mitre_ids"],
+                    "rule_id": ev["rule_id"],
+                    "rule_level": ev["rule_level"],
+                    "ts_wib": ev["ts_wib"],
+                    "raw_preview": ev["raw_preview"],
+                },
+            )
+            proc_nodes_added = sum(1 for n in nodes_map.values() if n["col"] == 2)
+            upsert_edge(parent_nid, mid_key, edge_l12, sev)
+
+            if len(timeline) < 12:
+                timeline.append({
+                    "step": len(timeline) + 1,
+                    "ts_wib": ev["ts_wib"],
+                    "node_id": _clean_sensor_name(mid_key),
+                    "title": _clean_sensor_name(f"{mid_label} ({ksc})"),
+                    "severity": sev,
+                })
+
+            # Col 3: Behavioral IOA or Destination Network Node
+            col3_nid = None
+            if ev["ioa_id"]:
+                col3_nid = f"ioa:{ev['ioa_id']}"
+                upsert_node(
+                    col3_nid, "ioa", 3, f"{ev['ioa_id']}: {ev['ioa_name']}",
+                    f"Behavioral IOA · Host {host_name}",
+                    severity="critical", badge="IOA",
+                    details={
+                        "alert_id": ev["alert_id"], "host": host_name, "ioa_id": ev["ioa_id"],
+                        "ioa_name": ev["ioa_name"], "syscall": ksc, "cmd": ev["proc_cmd"],
+                        "mitre_ids": ev["mitre_ids"], "ts_wib": ev["ts_wib"],
+                    },
+                )
+                upsert_edge(mid_key, col3_nid, "matches IOA", "critical")
+            elif ev["dst_ip"]:
+                col3_nid = f"dst:{ev['dst_ip']}"
+                upsert_node(
+                    col3_nid, "network", 3, ev["dst_ip"],
+                    f"Target Endpoint / External IP",
+                    severity="high" if sev == "critical" else sev, badge="DST IP",
+                    details={
+                        "alert_id": ev["alert_id"], "host": host_name, "src_ip": ev["src_ip"],
+                        "dst_ip": ev["dst_ip"], "ts_wib": ev["ts_wib"], "cmd": ev["proc_cmd"],
+                    },
+                )
+                upsert_edge(mid_key, col3_nid, "connects", sev)
+
+            # Col 4: MITRE ATT&CK Techniques
+            for mid in (ev["mitre_ids"] or [])[:2]:
+                m_nid = f"mitre:{mid}"
+                upsert_node(
+                    m_nid, "mitre", 4, mid,
+                    f"MITRE ATT&CK · {ev['ioa_name'] or ev['rule_description'][:32]}",
+                    severity=sev, badge="ATT&CK",
+                    details={"mitre_ids": [mid], "host": host_name, "ts_wib": ev["ts_wib"], "cmd": ev["proc_cmd"]},
+                )
+                upsert_edge(col3_nid or mid_key, m_nid, "technique", sev)
+
+    nodes = sorted(nodes_map.values(), key=lambda n: (n["col"], -sev_rank.get(n["severity"], 0), -n["count"]))
+    return {
+        "nodes": nodes,
+        "edges": list(edges_map.values()),
+        "timeline": timeline,
+        "summary": {
+            "nodes": len(nodes),
+            "edges": len(edges_map),
+            "ioa_nodes": sum(1 for n in nodes if n["kind"] == "ioa"),
+            "kernel_nodes": sum(1 for n in nodes if n["kind"] in ("kernel", "process")),
+            "mitre_nodes": sum(1 for n in nodes if n["kind"] == "mitre"),
+        },
+    }
+
+
+def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=120):
+    """Return full executed command list, kernel-level syscall events & Falcon process tree for a single sensor."""
+    fleet = list_edr_agents(cfg)
+    aid_s = str(agent_id or "").strip()
+    sensor = next(
+        (s for s in fleet.get("sensors", []) if s["id"] == aid_s or s["name"].lower() == aid_s.lower() or s["ip"] == aid_s),
+        None,
+    )
+    is_enrolled = sensor is not None
+    if not sensor:
+        sensor = {
+            "id": aid_s,
+            "name": _clean_sensor_name(aid_s),
+            "ip": aid_s,
+            "os": "Network / Syslog Sensor",
+            "platform": "network",
+            "version": "Virtus Stream",
+            "status": "active",
+            "groups": ["network"],
+            "last_keepalive_wib": "-",
+            "is_core": False,
+        }
+
+    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+    clauses = []
+    params = {}
+    if time_range in rng_map:
+        clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+
+    if sensor.get("is_core"):
+        clauses.append(
+            "((a.agent_id IN ('000', '') AND a.source = 'endpoint') "
+            "OR positionCaseInsensitive(a.agent_name, 'wazuh') > 0 "
+            "OR positionCaseInsensitive(a.agent_name, 'virtus') > 0 "
+            "OR a.source_ip = '10.100.31.111')"
+        )
+    elif is_enrolled:
+        params["aid"] = sensor["id"]
+        params["sname"] = sensor["name"]
+        params["sip"] = sensor["ip"]
+        clauses.append(
+            "(a.agent_id = {aid:String} OR a.source_ip = {sip:String} OR a.src_ip = {sip:String} "
+            "OR positionCaseInsensitive(a.agent_name, {sname:String}) > 0)"
+        )
+    else:
+        params["sip"] = sensor["ip"]
+        clauses.append("(a.source_ip = {sip:String} OR a.src_ip = {sip:String} OR a.dst_ip = {sip:String})")
+
+    if q.strip():
+        params["q"] = q.strip()
+        clauses.append(
+            "(positionCaseInsensitive(proc_cmd, {q:String}) > 0 OR positionCaseInsensitive(proc_name, {q:String}) > 0 "
+            "OR positionCaseInsensitive(kernel_syscall, {q:String}) > 0 OR positionCaseInsensitive(kernel_exe, {q:String}) > 0 "
+            "OR positionCaseInsensitive(full_log, {q:String}) > 0 OR positionCaseInsensitive(det_title, {q:String}) > 0 "
+            "OR positionCaseInsensitive(rule_description, {q:String}) > 0)"
+        )
+
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    lim = max(1, min(250, int(limit)))
+    rows = (
+        ch_query(
+            f"""
+            SELECT
+                toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
+                agent_id, agent_name, source, source_ip, src_ip, dst_ip, mitre_ids,
+                det_title, det_risk_score, det_description,
+                proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
+                kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
+                ioa_id, ioa_name, full_log
+            FROM virtus_siem.alerts AS a
+            {where_sql}
+            ORDER BY a.ts DESC
+            LIMIT {lim}
+            """,
+            params,
+        ).get("data")
+        or []
+    )
+
+    events = [_row_to_telemetry_event(r) for r in rows]
+    syscalls_cnt = {}
+    bins_cnt = {}
+    users_set = set()
+    cmd_count = 0
+    kernel_count = 0
+    ioa_hits = 0
+    for ev in events:
+        if ev["proc_cmd"] and ev["proc_cmd"] != ev["rule_description"]:
+            cmd_count += 1
+        elif ev["proc_name"] != "-" or ev["kernel_syscall"] not in ("-", "network/NDR"):
+            cmd_count += 1
+        sc = ev["kernel_syscall"]
+        if sc and sc != "-":
+            kernel_count += 1
+            syscalls_cnt[sc] = syscalls_cnt.get(sc, 0) + 1
+        bn = ev["proc_name"]
+        if bn and bn != "-":
+            bins_cnt[bn] = bins_cnt.get(bn, 0) + 1
+        if ev["proc_user"] and ev["proc_user"] != "-":
+            users_set.add(ev["proc_user"])
+        if ev["ioa_id"]:
+            ioa_hits += 1
+
+    top_sc = [{"name": k, "count": v} for k, v in sorted(syscalls_cnt.items(), key=lambda kv: -kv[1])[:8]]
+    top_bins = [{"name": k, "count": v} for k, v in sorted(bins_cnt.items(), key=lambda kv: -kv[1])[:8]]
+
+    tree = _build_falcon_tree_from_rows(
+        rows,
+        root_label=sensor["name"],
+        root_ip=sensor["ip"],
+        root_os=sensor["os"],
+    )
+
+    return {
+        "sensor": sensor,
+        "range": time_range,
+        "summary": {
+            "total_events": len(events),
+            "commands_count": cmd_count,
+            "kernel_syscalls_count": kernel_count,
+            "ioa_hits": ioa_hits,
+            "unique_binaries": len(bins_cnt),
+            "unique_users": len(users_set),
+            "top_syscalls": top_sc,
+            "top_binaries": top_bins,
+        },
+        "events": events,
+        "tree": tree,
+    }
+
+
+def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", time_range="30d"):
+    """Build unified CrowdStrike Falcon Threat & Kernel Process Tree graph across NDR + EDR telemetry."""
+    rng_map = {"1h": "1 HOUR", "6h": "6 HOUR", "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY"}
+    clauses = []
+    params = {}
+    if time_range in rng_map:
+        clauses.append(f"a.ts >= now() - INTERVAL {rng_map[time_range]}")
+    if host.strip():
+        params["host"] = host.strip()
+        clauses.append("(positionCaseInsensitive(agent_name, {host:String}) > 0 OR agent_id = {host:String} OR source_ip = {host:String})")
+    if entity_ip.strip():
+        params["eip"] = entity_ip.strip()
+        clauses.append("(src_ip = {eip:String} OR dst_ip = {eip:String} OR source_ip = {eip:String})")
+    if incident_id.strip():
+        inc_rows = ch_query(
+            "SELECT entity_ip FROM virtus_siem.correlated_incidents WHERE incident_id = {iid:String} LIMIT 1",
+            {"iid": incident_id.strip()},
+        ).get("data") or []
+        if inc_rows and inc_rows[0].get("entity_ip"):
+            params["eip2"] = inc_rows[0]["entity_ip"]
+            clauses.append("(src_ip = {eip2:String} OR dst_ip = {eip2:String} OR source_ip = {eip2:String})")
+
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    rows = (
+        ch_query(
+            f"""
+            SELECT
+                toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
+                agent_id, agent_name, source, source_ip, src_ip, dst_ip, mitre_ids,
+                det_title, det_risk_score, det_description,
+                proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
+                kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
+                ioa_id, ioa_name, full_log
+            FROM virtus_siem.alerts AS a
+            {where_sql}
+            ORDER BY (ioa_id != '' OR kernel_syscall != '' OR proc_cmd != '') DESC, a.rule_level DESC, a.ts DESC
+            LIMIT 120
+            """,
+            params,
+        ).get("data")
+        or []
+    )
+    graph = _build_falcon_tree_from_rows(rows, root_label=host or entity_ip or "virtus-siem-core")
+    graph["range"] = time_range
+    graph["filter"] = {"host": host, "entity_ip": entity_ip, "incident_id": incident_id}
+    return graph
 
 
 def scan_behavioral_ioas(ch_query, ioa_rules, time_range="30d"):
@@ -383,8 +846,8 @@ def scan_behavioral_ioas(ch_query, ioa_rules, time_range="30d"):
     rule_hits = {ioa["id"]: 0 for ioa, _ in compiled}
 
     for row in rows:
-        pname, pcmd, pparent, puser, _ppid = _fallback_parse_command(row)
-        haystack = f"{pparent} {pname} {pcmd} {row.get('det_title','')} {row.get('rule_description','')} {row.get('full_log','')[:600]}"
+        pname, pcmd, pparent, puser, _ppid, k_sc, _kppid, _kuid, _kcwd, k_exe = _fallback_parse_command(row)
+        haystack = f"{pparent} {pname} {pcmd} {k_sc} {k_exe} {row.get('det_title','')} {row.get('rule_description','')} {row.get('full_log','')[:600]}"
         for ioa, rx in compiled:
             if row.get("ioa_id") == ioa["id"] or rx.search(haystack):
                 rule_hits[ioa["id"]] = rule_hits.get(ioa["id"], 0) + 1

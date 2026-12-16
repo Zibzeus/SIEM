@@ -18,6 +18,25 @@ RUNNING = True
 IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 MAC_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
+SYSCALL_NAMES = {
+    "59": "execve",
+    "322": "execveat",
+    "101": "ptrace",
+    "105": "setuid",
+    "106": "setgid",
+    "175": "init_module",
+    "313": "finit_module",
+    "176": "delete_module",
+    "2": "open",
+    "257": "openat",
+    "42": "connect",
+    "62": "kill",
+    "90": "chmod",
+    "92": "chown",
+    "221": "execve",
+    "117": "ptrace",
+}
+
 
 def handle_sig(signum, frame):
     global RUNNING
@@ -118,12 +137,17 @@ def normalize_alert(line):
             dst_mac = dst_ip
         dst_ip = ""
 
-    # Extract CrowdStrike-style process & command-line telemetry + Behavioral IOA tags
+    # Extract CrowdStrike-style process & command-line + kernel syscall telemetry + Behavioral IOA tags
     proc_name = ""
     proc_cmd = ""
     proc_parent = ""
     proc_user = ""
     proc_pid = ""
+    kernel_syscall = ""
+    kernel_ppid = ""
+    kernel_uid = ""
+    kernel_cwd = ""
+    kernel_exe = ""
     full_log_str = str(obj.get("full_log") or "")
 
     win = data.get("win") or {}
@@ -138,21 +162,41 @@ def normalize_alert(line):
         proc_parent = str(ed.get("parentImage") or ed.get("parentProcessName") or "")
         proc_user = str(ed.get("user") or ed.get("subjectUserName") or "")
         proc_pid = str(ed.get("processId") or ed.get("newProcessId") or "")
+        eid = str((win.get("system") or {}).get("eventID") or "")
+        if "sysmon" in location.lower() or "windows_sysmon" in groups:
+            kernel_syscall = f"Sysmon-EID{eid}" if eid else "Sysmon"
+        elif eid:
+            kernel_syscall = f"Win-EID{eid}"
+        kernel_ppid = str(ed.get("parentProcessId") or "")
+        kernel_uid = str(ed.get("user") or ed.get("subjectUserSid") or ed.get("subjectUserName") or "")
+        kernel_cwd = str(ed.get("currentDirectory") or "")
+        kernel_exe = img
 
     aud = data.get("audit") or {}
-    if not proc_cmd and isinstance(aud, dict) and aud:
+    if isinstance(aud, dict) and aud:
         exe = str(aud.get("exe") or aud.get("comm") or "")
         if exe and not proc_name:
             proc_name = exe.split("/")[-1]
-        ex = aud.get("execve")
-        if isinstance(ex, dict):
-            args = [str(ex[k]) for k in sorted(ex.keys(), key=lambda x: int(x[1:]) if x.startswith("a") and x[1:].isdigit() else 999)]
-            proc_cmd = " ".join(args)[:2000]
-        elif isinstance(aud.get("command"), str):
-            proc_cmd = aud["command"][:2000]
+        if not proc_cmd:
+            ex = aud.get("execve")
+            if isinstance(ex, dict):
+                arg_keys = sorted([k for k in ex.keys() if k.startswith("a") and k[1:].isdigit()], key=lambda x: int(x[1:]))
+                args = [str(ex[k]) for k in arg_keys]
+                proc_cmd = " ".join(args)[:2000]
+            elif isinstance(aud.get("command"), str):
+                proc_cmd = aud["command"][:2000]
+            elif isinstance(aud.get("file"), dict) and aud["file"].get("name"):
+                proc_cmd = f"{exe or 'audit'} -> {aud['file']['name']}"[:2000]
         proc_user = proc_user or str(aud.get("auid") or aud.get("uid") or "")
         proc_pid = proc_pid or str(aud.get("pid") or "")
         proc_parent = proc_parent or str(aud.get("ppid") or "")
+        raw_sc = str(aud.get("syscall") or "")
+        kernel_syscall = kernel_syscall or SYSCALL_NAMES.get(raw_sc, raw_sc or ("execve" if aud.get("execve") else ""))
+        kernel_ppid = kernel_ppid or str(aud.get("ppid") or "")
+        kernel_uid = kernel_uid or str(aud.get("uid") or aud.get("euid") or aud.get("auid") or "")
+        dir_obj = aud.get("directory")
+        kernel_cwd = kernel_cwd or str(aud.get("cwd") or (dir_obj.get("name") if isinstance(dir_obj, dict) else "") or "")
+        kernel_exe = kernel_exe or str(aud.get("exe") or aud.get("command") or "")
 
     if not proc_cmd and full_log_str:
         m = re.search(r"COMMAND=([^\r\n]+)", full_log_str)
@@ -161,11 +205,19 @@ def normalize_alert(line):
             if not proc_name and proc_cmd:
                 proc_name = proc_cmd.split()[0].split("/")[-1]
             proc_user = proc_user or str(data.get("srcuser") or data.get("dstuser") or "")
+            if not kernel_syscall:
+                kernel_syscall = "sudo/exec"
+            if not kernel_exe and proc_cmd:
+                kernel_exe = proc_cmd.split()[0]
+            if not kernel_uid:
+                kernel_uid = str(data.get("dstuser") or data.get("srcuser") or "")
 
     if not proc_cmd and data.get("command"):
         proc_cmd = str(data.get("command"))[:2000]
         if not proc_name:
             proc_name = proc_cmd.split()[0].split("/")[-1]
+        if not kernel_syscall:
+            kernel_syscall = "exec"
 
     ioa_map = {
         "102001": ("IOA-001", "Encoded / Hidden PowerShell"),
@@ -178,6 +230,7 @@ def normalize_alert(line):
         "102008": ("IOA-008", "Persistence Creation"),
         "102009": ("IOA-009", "Defense Evasion / Log Clear"),
         "102010": ("IOA-010", "Lateral Movement / Proxy Tooling"),
+        "102014": ("IOA-013", "Kernel Syscall Anomaly (ptrace/module/priv)"),
     }
     rid_str = str(rule.get("id") or "")
     ioa_id, ioa_name = ioa_map.get(rid_str, ("", ""))
@@ -216,6 +269,11 @@ def normalize_alert(line):
         "proc_pid": proc_pid,
         "ioa_id": ioa_id,
         "ioa_name": ioa_name,
+        "kernel_syscall": kernel_syscall,
+        "kernel_ppid": kernel_ppid,
+        "kernel_uid": kernel_uid,
+        "kernel_cwd": kernel_cwd,
+        "kernel_exe": kernel_exe,
     }
 
 

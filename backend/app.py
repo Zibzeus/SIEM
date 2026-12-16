@@ -32,7 +32,9 @@ from correlation_engine import (
 )
 from edr_ioa import (
     DEFAULT_IOA_RULES,
+    build_falcon_attack_graph,
     build_installer_instructions,
+    get_sensor_telemetry,
     list_edr_agents,
     scan_behavioral_ioas,
     search_process_telemetry,
@@ -2955,6 +2957,26 @@ def edr_processes_endpoint():
     rng = request.args.get("range", "24h")
     limit = max(1, min(200, int(request.args.get("limit", 80))))
     return jsonify(search_process_telemetry(ch_query, q=q, host=host, time_range=rng, limit=limit))
+
+
+@app.route("/virtus-api/edr/agents/<path:aid>/telemetry")
+@require_auth(is_api=True)
+def edr_agent_telemetry_endpoint(aid):
+    cfg = load_config()
+    q = request.args.get("q", "")
+    rng = request.args.get("range", "24h")
+    limit = max(1, min(250, int(request.args.get("limit", 120))))
+    return jsonify(get_sensor_telemetry(cfg, ch_query, aid, q=q, time_range=rng, limit=limit))
+
+
+@app.route("/virtus-api/edr/process-tree")
+@require_auth(is_api=True)
+def edr_process_tree_endpoint():
+    host = request.args.get("host", "")
+    entity_ip = request.args.get("entity_ip", "")
+    incident_id = request.args.get("incident_id", "")
+    rng = request.args.get("range", "30d")
+    return jsonify(build_falcon_attack_graph(ch_query, host=host, entity_ip=entity_ip, incident_id=incident_id, time_range=rng))
 
 
 @app.route("/virtus-api/ioa/rules", methods=["GET", "POST"])
