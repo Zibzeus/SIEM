@@ -67,6 +67,11 @@ EOF
   systemctl enable --now auditd >/dev/null 2>&1 || service auditd restart >/dev/null 2>&1 || true
 fi
 
+mkdir -p /var/ossec/active-response/bin
+curl -skL "https://${SERVER_IP}/virtus-assets/virtus-rtr.sh" -o /var/ossec/active-response/bin/virtus-rtr || true
+chmod 750 /var/ossec/active-response/bin/virtus-rtr 2>/dev/null || true
+chown root:wazuh /var/ossec/active-response/bin/virtus-rtr 2>/dev/null || true
+
 systemctl daemon-reload
 systemctl enable wazuh-agent >/dev/null 2>&1 || true
 systemctl restart wazuh-agent

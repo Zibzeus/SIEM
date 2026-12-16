@@ -46,6 +46,17 @@ from reports_engine import (
     render_case_html_report,
     render_executive_html_report,
 )
+from rtr_engine import (
+    DEFAULT_RTR_SCRIPTS,
+    build_rtr_deploy_snippet,
+    close_rtr_session,
+    create_rtr_session,
+    execute_rtr_command,
+    list_all_rtr_scripts,
+    list_rtr_history,
+    list_rtr_sessions,
+    record_rtr_callback,
+)
 from soc_platform import (
     DEFAULT_CONNECTORS,
     DEFAULT_RBAC,
@@ -290,6 +301,12 @@ def load_config():
         changed = True
     if not cfg.get("mcp_api_token"):
         cfg["mcp_api_token"] = secrets.token_hex(24)
+        changed = True
+    if not cfg.get("rtr_callback_token"):
+        cfg["rtr_callback_token"] = secrets.token_hex(24)
+        changed = True
+    if "rtr_scripts" not in cfg:
+        cfg["rtr_scripts"] = []
         changed = True
     if changed:
         save_config(cfg)
@@ -2979,6 +2996,115 @@ def edr_process_tree_endpoint():
     return jsonify(build_falcon_attack_graph(ch_query, host=host, entity_ip=entity_ip, incident_id=incident_id, time_range=rng))
 
 
+# ------------------------------------------------------------------ Virtus Real Time Response (RTR)
+@app.route("/virtus-api/rtr/sessions", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def rtr_sessions_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        return jsonify({"sessions": list_rtr_sessions(ch_query)})
+    body = request.get_json(silent=True) or {}
+    sid = str(body.get("sensor_id") or "000").strip()
+    sess = create_rtr_session(cfg, ch_insert, sid, request.virtus_user)
+    append_audit("rtr_session", request.virtus_user, "virtus_rtr", "open_session", target=f"{sess['sensor_id']}:{sess['sensor_name']}", policy_decision="ALLOW")
+    return jsonify({"ok": True, "session": sess})
+
+
+@app.route("/virtus-api/rtr/sessions/<sid>/close", methods=["POST"])
+@require_auth(is_api=True)
+def rtr_close_session_endpoint(sid):
+    sess = close_rtr_session(sid)
+    if not sess:
+        return jsonify({"error": "Session not found"}), 404
+    append_audit("rtr_session", request.virtus_user, "virtus_rtr", "close_session", target=sid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "session": sess})
+
+
+@app.route("/virtus-api/rtr/exec", methods=["POST"])
+@require_auth(is_api=True)
+def rtr_exec_endpoint():
+    cfg = load_config()
+    rbac = resolve_user_rbac(request.virtus_user, cfg)
+    body = request.get_json(silent=True) or {}
+    session_id = str(body.get("session_id") or "").strip()
+    sensor_id = str(body.get("sensor_id") or "000").strip()
+    command = str(body.get("command") or "").strip()
+    out = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, session_id, sensor_id, command, request.virtus_user, rbac)
+    if not out.get("ok"):
+        return jsonify(out), 400
+    return jsonify(out)
+
+
+@app.route("/virtus-api/rtr/history")
+@require_auth(is_api=True)
+def rtr_history_endpoint():
+    sid = request.args.get("sensor_id", "")
+    sess = request.args.get("session_id", "")
+    lim = int(request.args.get("limit", 80))
+    return jsonify({"commands": list_rtr_history(ch_query, sensor_id=sid, session_id=sess, limit=lim)})
+
+
+@app.route("/virtus-api/rtr/scripts", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def rtr_scripts_endpoint():
+    cfg = load_config()
+    if request.method == "GET":
+        return jsonify({"scripts": list_all_rtr_scripts(cfg)})
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    name = re.sub(r"[^a-zA-Z0-9_-]", "-", str(body.get("name") or "").strip().lower()).strip("-")
+    content = str(body.get("content") or "").strip()
+    if not name or not content:
+        return jsonify({"error": "Script name and content required"}), 400
+    rec = {
+        "name": name,
+        "os": str(body.get("os") or "linux").strip().lower(),
+        "tier": "TIER2_ADMIN",
+        "description": str(body.get("description") or "Custom Virtus RTR Cloud Script").strip(),
+        "content": content,
+    }
+    scripts = [s for s in (cfg.get("rtr_scripts") or []) if s.get("name") != name]
+    scripts.append(rec)
+    cfg["rtr_scripts"] = scripts
+    save_config(cfg)
+    append_audit("rtr_script", request.virtus_user, "virtus_rtr", "upsert_script", target=name, policy_decision="ALLOW")
+    return jsonify({"ok": True, "script": rec})
+
+
+@app.route("/virtus-api/rtr/scripts/<name>", methods=["DELETE"])
+@require_auth(is_api=True)
+def rtr_delete_script_endpoint(name):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    before = len(cfg.get("rtr_scripts") or [])
+    cfg["rtr_scripts"] = [s for s in (cfg.get("rtr_scripts") or []) if s.get("name") != name]
+    save_config(cfg)
+    return jsonify({"ok": True, "deleted": before - len(cfg["rtr_scripts"])})
+
+
+@app.route("/virtus-api/rtr/deploy-snippet", methods=["POST"])
+@require_auth(is_api=True)
+def rtr_deploy_snippet_endpoint():
+    body = request.get_json(silent=True) or {}
+    return jsonify(build_rtr_deploy_snippet(body.get("os", "windows"), body.get("server_ip", "10.100.31.111")))
+
+
+@app.route("/virtus-api/rtr/callback", methods=["POST"])
+def rtr_callback_endpoint():
+    cfg = load_config()
+    tok = request.headers.get("X-Virtus-RTR-Token", "")
+    if not tok or tok != cfg.get("rtr_callback_token"):
+        return jsonify({"error": "Forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    jid = str(body.get("job_id") or "").strip()
+    if not jid:
+        return jsonify({"error": "job_id required"}), 400
+    record_rtr_callback(jid, body)
+    return jsonify({"ok": True})
+
+
 @app.route("/virtus-api/ioa/rules", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def ioa_rules_endpoint():
@@ -3152,6 +3278,7 @@ def mcp_endpoint():
 def mask_cfg_view(cfg):
     safe = json.loads(json.dumps(cfg))
     safe.pop("internal_hook_token", None)
+    safe.pop("rtr_callback_token", None)
     tok = safe.get("mcp_api_token", "")
     safe["mcp_api_token_preview"] = mask_secret(tok)
     safe["mcp_api_token"] = tok  # visible to authenticated admin in Settings for copy-paste

@@ -286,3 +286,43 @@ ENGINE = MergeTree
 ORDER BY (ts, agent_name)
 TTL toDateTime(ts) + toIntervalDay(180)
 SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.rtr_sessions
+(
+    `session_id` String,
+    `sensor_id` String,
+    `sensor_name` String,
+    `sensor_ip` String,
+    `platform` LowCardinality(String),
+    `operator` String,
+    `started_at` DateTime64(3, 'UTC'),
+    `last_active_at` DateTime64(3, 'UTC'),
+    `cwd` String,
+    `status` LowCardinality(String)
+)
+ENGINE = MergeTree
+ORDER BY (started_at, session_id)
+TTL toDateTime(started_at) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;
+
+CREATE TABLE IF NOT EXISTS virtus_siem.rtr_commands
+(
+    `cmd_id` String,
+    `session_id` String,
+    `sensor_id` String,
+    `sensor_name` String,
+    `ts` DateTime64(3, 'UTC'),
+    `operator` String,
+    `command` String,
+    `tier` LowCardinality(String),
+    `transport` LowCardinality(String),
+    `exit_code` Int32,
+    `duration_ms` UInt32,
+    `stdout` String,
+    `stderr` String,
+    `policy_decision` LowCardinality(String)
+)
+ENGINE = MergeTree
+ORDER BY (ts, cmd_id)
+TTL toDateTime(ts) + toIntervalDay(90)
+SETTINGS index_granularity = 8192;

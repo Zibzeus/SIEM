@@ -62,7 +62,18 @@ if (-not $SkipSysmon) {
   }
 }
 
-# 4. Start Sensor Service
+# 4. Install Virtus RTR Remote Response Responder
+$ArBin = "C:\Program Files (x86)\ossec-agent\active-response\bin"
+if (Test-Path $ArBin) {
+  try {
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.ps1" -OutFile "$ArBin\virtus-rtr.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.cmd" -OutFile "$ArBin\virtus-rtr.cmd" -UseBasicParsing
+  } catch {
+    Write-Warning "Virtus RTR responder download skipped ($_)"
+  }
+}
+
+# 5. Start Sensor Service
 NET START WazuhSvc 2>$null | Out-Null
 Restart-Service -Name WazuhSvc -ErrorAction SilentlyContinue
 Write-Host "[OK] Virtus EDR Sensor '$SensorName' active and streaming command telemetry to $ServerIP!" -ForegroundColor Green

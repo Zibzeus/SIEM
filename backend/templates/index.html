@@ -549,6 +549,49 @@
     .ai-rich code { background: var(--surface-2); color: var(--virtus-sky); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
     .ai-meta-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-strong); font-size: 11px; color: var(--muted); }
     .ai-meta-bar span { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
+
+    /* CrowdStrike Falcon Real Time Response (RTR) Terminal */
+    .rtr-terminal-wrap {
+      background: #06090F;
+      border: 1px solid var(--border-strong);
+      border-top: 2px solid var(--virtus-navy);
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .rtr-screen {
+      height: 430px;
+      overflow-y: auto;
+      padding: 14px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.2px;
+      line-height: 1.5;
+      color: #D8E2F3;
+    }
+    .rtr-entry { margin-bottom: 14px; border-bottom: 1px dashed #1B2333; padding-bottom: 10px; }
+    .rtr-entry-hdr { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+    .rtr-cmd-line { color: #7DD3FC; font-weight: 700; }
+    .rtr-out { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #E2E8F0; font-family: inherit; }
+    .rtr-err { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; color: #FCA5A5; font-family: inherit; }
+    .rtr-prompt-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #0B1019;
+      border-top: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .rtr-prompt-lbl { color: var(--virtus-sky); font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .rtr-prompt-inp {
+      flex: 1;
+      background: transparent !important;
+      border: none !important;
+      color: #fff !important;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: 13px !important;
+      padding: 4px 2px !important;
+    }
   </style>
 </head>
 <body>
@@ -932,6 +975,7 @@
       <section id="v-edr" class="view">
         <div class="subtabs">
           <button class="subtab active" data-tab="edr-fleet-tab" onclick="switchTab('edr','edr-fleet-tab',this)">Sensor Fleet &amp; Kernel Deep-Dive</button>
+          <button class="subtab" data-tab="edr-rtr-tab" onclick="switchTab('edr','edr-rtr-tab',this);initRtrTab()">Real Time Response (RTR)</button>
           <button class="subtab" data-tab="edr-proc-tab" onclick="switchTab('edr','edr-proc-tab',this)">Fleet Command Explorer</button>
           <button class="subtab" data-tab="edr-ioa-tab" onclick="switchTab('edr','edr-ioa-tab',this)">Behavioral IOAs</button>
           <button class="subtab" data-tab="edr-deploy-tab" onclick="switchTab('edr','edr-deploy-tab',this)">Deploy Sensor (1-Click)</button>
@@ -972,6 +1016,7 @@
                   <option value="30d">Last 30d</option>
                 </select>
                 <button class="btn primary" onclick="refreshSensorDeepDive()">Refresh Sensor</button>
+                <button class="btn good" onclick="openRtrForSensor(_activeSensorId)">Connect RTR Console</button>
                 <button class="btn danger" id="sd-iso-btn" style="display:none" onclick="isolateCurrentSensor()">Isolate Host (HITL)</button>
               </div>
             </div>
@@ -996,7 +1041,111 @@
           </div>
         </div>
 
-        <!-- TAB 2: Fleet-Wide Command Explorer -->
+        <!-- TAB 2: CrowdStrike-Style Real Time Response (RTR) Console -->
+        <div id="edr-rtr-tab" class="tab-pane">
+          <div class="card" style="padding:14px 16px;">
+            <div class="card-hdr" style="margin-bottom:10px;">
+              <div>
+                <h3>Virtus Real Time Response (RTR) — Interactive Endpoint Console</h3>
+                <div class="card-sub">Kontrol sensor langsung dari browser via command line (`sysinfo`, `ps`, `netstat`, `ifconfig`, `packages`, `hotfixes`, `fim`, `history`, `ioa`, `ls`, `cat`, `kill`, `run`, `runscript`, `blockip`, `isolate`) dengan RBAC, Safe-Stop &amp; Audit Ledger WIB.</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <select id="rtr-sensor-sel" style="min-width:210px"></select>
+                <button class="btn primary" onclick="connectRtrSession()">Connect Session</button>
+                <button class="btn danger" onclick="disconnectRtrSession()">Disconnect</button>
+                <button class="btn" onclick="toggleRtrDeploy()">Enable Live Shell (Remote)</button>
+                <button class="btn" onclick="clearRtrScreen()">Clear</button>
+                <button class="btn" onclick="exportRtrLog()">Export .txt</button>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+              <span class="pill" id="rtr-st-sess">Session: Disconnected</span>
+              <span class="pill sky" id="rtr-st-host">Target: -</span>
+              <span class="pill ok" id="rtr-st-cwd">CWD: -</span>
+              <span class="pill" id="rtr-st-trans">Transport: -</span>
+            </div>
+            <div id="rtr-deploy-box" class="detail-box" style="display:none; margin-bottom:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <b style="color:var(--virtus-sky)">Enable Full Interactive OS Shell (`run`, `runscript`, `ls`, `cat`, `kill`) on Remote Endpoint</b>
+                <div style="display:flex; gap:6px;">
+                  <select id="rtr-dep-os" onchange="loadRtrDeploySnippet()" style="padding:3px 8px; font-size:11.5px">
+                    <option value="windows">Windows (PowerShell)</option>
+                    <option value="linux">Linux / macOS (Bash)</option>
+                  </select>
+                  <button class="btn sm primary" onclick="copyTextValue(document.getElementById('rtr-dep-cmd').value);alert('RTR snippet copied!')">Copy Snippet</button>
+                </div>
+              </div>
+              <textarea id="rtr-dep-cmd" rows="3" class="mono" style="width:100%" readonly></textarea>
+              <div id="rtr-dep-note" style="font-size:11px; color:var(--muted); margin-top:4px;"></div>
+            </div>
+            <div class="chips" style="margin-top:0;">
+              <span style="font-size:11px; color:var(--muted)">Quick RTR:</span>
+              <span class="chip" onclick="sendRtrCommand('help')">help</span>
+              <span class="chip" onclick="sendRtrCommand('sysinfo')">sysinfo</span>
+              <span class="chip" onclick="sendRtrCommand('ps')">ps</span>
+              <span class="chip" onclick="sendRtrCommand('netstat')">netstat</span>
+              <span class="chip" onclick="sendRtrCommand('ifconfig')">ifconfig</span>
+              <span class="chip" onclick="sendRtrCommand('packages')">packages</span>
+              <span class="chip" onclick="sendRtrCommand('hotfixes')">hotfixes</span>
+              <span class="chip" onclick="sendRtrCommand('fim')">fim</span>
+              <span class="chip" onclick="sendRtrCommand('history')">history</span>
+              <span class="chip" onclick="sendRtrCommand('ioa')">ioa</span>
+              <span class="chip" onclick="sendRtrCommand('whoami')">whoami</span>
+              <span class="chip" onclick="sendRtrCommand('ls')">ls</span>
+              <select id="rtr-script-sel" style="width:auto; padding:4px 8px; font-size:11.5px; margin-left:auto;"></select>
+              <button class="btn sm good" onclick="runSelectedRtrScript()">Run Script</button>
+            </div>
+          </div>
+
+          <div class="rtr-terminal-wrap">
+            <div id="rtr-screen" class="rtr-screen">
+              <div style="color:var(--muted)">Virtus Real Time Response (RTR) ready. Pilih sensor di atas lalu klik <b>Connect Session</b> atau klik chip perintah cepat.</div>
+            </div>
+            <div class="rtr-prompt-bar">
+              <span class="rtr-prompt-lbl" id="rtr-prompt-lbl">virtus-rtr [disconnected] #</span>
+              <input id="rtr-input" type="text" class="rtr-prompt-inp" placeholder="Ketik perintah RTR (mis. help, sysinfo, ps, netstat, ls, run id, runscript triage-linux-quick)..." onkeydown="rtrKeyDown(event)" autocomplete="off" />
+              <button class="btn sm primary" onclick="sendRtrCommand()">Execute</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <h3>RTR Cloud Scripts Library</h3>
+                <button class="btn sm" onclick="loadRtrScripts()">Refresh</button>
+              </div>
+              <div class="tbl-wrap" style="margin-bottom:12px;">
+                <table>
+                  <thead><tr><th>Script / OS</th><th>Description</th><th>Action</th></tr></thead>
+                  <tbody id="rtr-scripts-body"></tbody>
+                </table>
+              </div>
+              <h4 style="margin:8px 0 6px; color:#fff">+ Add Custom Cloud Script</h4>
+              <div class="grid-2" style="gap:8px;">
+                <input id="rtr-sc-name" type="text" placeholder="Script name (e.g. check-webshells)" />
+                <select id="rtr-sc-os"><option value="linux">linux</option><option value="windows">windows</option></select>
+              </div>
+              <div class="field" style="margin-top:6px;"><input id="rtr-sc-desc" type="text" placeholder="Short description..." /></div>
+              <div class="field"><textarea id="rtr-sc-body" rows="3" class="mono" placeholder="Bash or PowerShell commands..."></textarea></div>
+              <button class="btn primary sm" onclick="saveRtrScript()">Save Cloud Script</button>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Persisted RTR Audit Trail (WIB)</h3>
+                <button class="btn sm" onclick="loadRtrHistory()">Refresh History</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Operator / Sensor</th><th>Command &amp; Output</th><th>Tier / Status</th></tr></thead>
+                  <tbody id="rtr-hist-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Fleet-Wide Command Explorer -->
         <div id="edr-proc-tab" class="tab-pane">
           <div class="card">
             <div class="card-hdr">
@@ -1816,6 +1965,7 @@
           </div>` : ''}
         <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border);">
           ${host && host !== '-' ? `<button class="btn primary sm" onclick="closeFalconDrawer();openSensorFromAnywhere('${esc(d.agent_id || host)}')">Inspect Sensor Kernel</button>` : ''}
+          ${host && host !== '-' ? `<button class="btn sm good" onclick="closeFalconDrawer();openRtrForSensor('${esc(d.agent_id || host)}')">Open RTR Console</button>` : ''}
           ${d.src_ip || srcIp !== '-' ? `<button class="btn sm" onclick="closeFalconDrawer();jumpSearch('ip:${esc(d.src_ip || srcIp)}')">Pivot Fast Search</button>` : ''}
           ${d.src_ip || srcIp !== '-' ? `<button class="btn sm" onclick="closeFalconDrawer();document.getElementById('pull-ind').value='${esc(d.src_ip || srcIp)}';go('seams',document.querySelector('[data-view=seams]'));runSeamPull()">Pull Seam Context</button>` : ''}
           ${d.alert_id ? `<button class="btn sm good" onclick="triageInDrawer('${esc(d.alert_id)}')">AI Triage &amp; Pull</button>` : ''}
@@ -2177,7 +2327,10 @@
           <div class="mono" style="color:var(--virtus-sky); font-size:11px; margin-top:6px;">${esc(sn.ip)} · ${esc(sn.os)}</div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px; font-size:11px; color:var(--muted);">
             <span>${esc(sn.last_keepalive_wib || '-')}</span>
-            <span style="color:var(--virtus-ice); font-weight:600">Inspect Kernel →</span>
+            <span style="display:flex; gap:8px;">
+              <span style="color:#6EE7B7; font-weight:600" onclick="event.stopPropagation();openRtrForSensor('${esc(sn.id)}')">RTR Console</span>
+              <span style="color:var(--virtus-ice); font-weight:600">Inspect Kernel →</span>
+            </span>
           </div>
         </div>
       `).join('') || '<div style="color:var(--muted)">No enrolled sensors</div>';
@@ -2546,6 +2699,7 @@
           <td onclick="event.stopPropagation()">
             <div style="display:flex;gap:5px;flex-wrap:wrap">
               <button class="btn sm primary" onclick="openSensorDeepDive('${esc(x.id)}')">Inspect Commands &amp; Kernel</button>
+              <button class="btn sm good" onclick="openRtrForSensor('${esc(x.id)}')">RTR Console</button>
               ${x.is_core?'':`<button class="btn sm danger" onclick="isolateSensor('${esc(x.id)}')">Isolate (HITL)</button>`}
             </div>
           </td>
@@ -2599,6 +2753,236 @@
 
     async function isolateCurrentSensor() {
       if (_activeSensorId) await isolateSensor(_activeSensorId);
+    }
+
+    /* ---------- CROWDSTRIKE-STYLE REAL TIME RESPONSE (RTR) CONSOLE ---------- */
+    let _rtrSession = null;
+    let _rtrCmdHist = [];
+    let _rtrHistIdx = -1;
+    let _rtrSensorsCache = [];
+    const _rtrVerbs = ['help','clear','sysinfo','uname','ps','netstat','ifconfig','ipconfig','packages','software','hotfixes','fim','history','commands','ioa','whoami','pwd','ls','cat','hash','env','cd','kill','blockip','unblockip','route-null','restart-sensor','isolate','run','shell','runscript'];
+
+    async function openRtrForSensor(aid) {
+      _activeSensorId = aid || '000';
+      go('edr', document.querySelector('[data-view=edr]'));
+      switchTab('edr', 'edr-rtr-tab', null);
+      await initRtrTab(aid);
+      await connectRtrSession(aid);
+      setTimeout(() => document.getElementById('rtr-input')?.focus(), 80);
+    }
+
+    async function initRtrTab(forceSensor='') {
+      const fleet = await fetch('/virtus-api/edr/agents').then(r=>r.json());
+      _rtrSensorsCache = fleet.sensors || [];
+      const sel = document.getElementById('rtr-sensor-sel');
+      if (sel) {
+        const prev = forceSensor || sel.value || _activeSensorId || '000';
+        sel.innerHTML = _rtrSensorsCache.map(s => `<option value="${esc(s.id)}">#${esc(s.id)} · ${esc(s.name)} (${esc(s.ip)} · ${s.status})</option>`).join('');
+        const match = _rtrSensorsCache.find(s => s.id === prev || s.name.toLowerCase() === String(prev).toLowerCase() || s.ip === prev);
+        if (match) sel.value = match.id;
+      }
+      await Promise.all([loadRtrScripts(), loadRtrHistory(), loadRtrDeploySnippet()]);
+      if (!_rtrSession && sel && sel.value) {
+        await connectRtrSession(sel.value);
+      }
+    }
+
+    function updateRtrStatusBar(sess) {
+      const sEl = document.getElementById('rtr-st-sess');
+      const hEl = document.getElementById('rtr-st-host');
+      const cEl = document.getElementById('rtr-st-cwd');
+      const tEl = document.getElementById('rtr-st-trans');
+      const pEl = document.getElementById('rtr-prompt-lbl');
+      if (!sess || sess.session_status === 'CLOSED') {
+        sEl.textContent = 'Session: Disconnected'; sEl.className = 'pill warn';
+        hEl.textContent = 'Target: -';
+        cEl.textContent = 'CWD: -';
+        tEl.textContent = 'Transport: -';
+        pEl.textContent = 'virtus-rtr [disconnected] #';
+        return;
+      }
+      sEl.textContent = `Session: ${sess.session_id} (${sess.session_status})`; sEl.className = 'pill ok';
+      hEl.textContent = `#${sess.sensor_id} ${sess.sensor_name} (${sess.sensor_ip} · ${sess.platform})`;
+      cEl.textContent = `CWD: ${sess.cwd || '/'}`;
+      tEl.textContent = sess.is_core ? 'Transport: Local Core + Live Telemetry' : 'Transport: Active Response + Live Telemetry';
+      pEl.textContent = `virtus-rtr [${sess.operator}@${sess.sensor_name}:${sess.cwd || '/'}] #`;
+    }
+
+    async function connectRtrSession(sensorOverride='') {
+      const sid = sensorOverride || document.getElementById('rtr-sensor-sel')?.value || '000';
+      const r = await fetch('/virtus-api/rtr/sessions', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({sensor_id: sid}) });
+      const d = await r.json();
+      if (!r.ok) { alert(d.error || 'Failed to start RTR session'); return; }
+      _rtrSession = d.session;
+      updateRtrStatusBar(_rtrSession);
+      appendRtrBanner(`Connected to #${_rtrSession.sensor_id} ${_rtrSession.sensor_name} (${_rtrSession.os}, ${_rtrSession.sensor_ip}) · Session ${_rtrSession.session_id} · ${_rtrSession.started_at_wib}`);
+      const depOs = document.getElementById('rtr-dep-os');
+      if (depOs) { depOs.value = _rtrSession.platform === 'windows' ? 'windows' : 'linux'; loadRtrDeploySnippet(); }
+    }
+
+    async function disconnectRtrSession() {
+      if (!_rtrSession) return;
+      await fetch(`/virtus-api/rtr/sessions/${encodeURIComponent(_rtrSession.session_id)}/close`, { method:'POST' });
+      appendRtrBanner(`Closed RTR session ${_rtrSession.session_id}.`);
+      _rtrSession = null;
+      updateRtrStatusBar(null);
+    }
+
+    function appendRtrBanner(text) {
+      const scr = document.getElementById('rtr-screen');
+      if (!scr) return;
+      scr.innerHTML += `<div class="rtr-entry" style="color:var(--virtus-sky)">[RTR] ${esc(text)}</div>`;
+      scr.scrollTop = scr.scrollHeight;
+    }
+
+    function clearRtrScreen() {
+      const scr = document.getElementById('rtr-screen');
+      if (scr) scr.innerHTML = '';
+    }
+
+    function exportRtrLog() {
+      const scr = document.getElementById('rtr-screen');
+      const blob = new Blob([scr ? scr.innerText : ''], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `virtus-rtr-${_rtrSession?.sensor_name || 'session'}.txt`;
+      a.click();
+    }
+
+    async function sendRtrCommand(cmdOverride=null) {
+      const inp = document.getElementById('rtr-input');
+      const cmd = (cmdOverride !== null ? cmdOverride : (inp?.value || '')).trim();
+      if (!cmd) return;
+      if (cmdOverride === null && inp) inp.value = '';
+      if (cmd.toLowerCase() === 'clear') { clearRtrScreen(); return; }
+      _rtrCmdHist.unshift(cmd);
+      _rtrHistIdx = -1;
+
+      if (!_rtrSession) {
+        const sid = document.getElementById('rtr-sensor-sel')?.value || '000';
+        await connectRtrSession(sid);
+      }
+      const scr = document.getElementById('rtr-screen');
+      const waitId = 'rtr-w-' + Date.now();
+      scr.innerHTML += `<div id="${waitId}" class="rtr-entry"><div class="rtr-entry-hdr"><span class="rtr-cmd-line">&gt; ${esc(cmd)}</span><span class="pill">running...</span></div></div>`;
+      scr.scrollTop = scr.scrollHeight;
+
+      const r = await fetch('/virtus-api/rtr/exec', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ session_id: _rtrSession?.session_id || '', sensor_id: _rtrSession?.sensor_id || '000', command: cmd })
+      });
+      const d = await r.json();
+      const el = document.getElementById(waitId);
+      if (!r.ok || !d.ok) {
+        el.innerHTML = `<div class="rtr-entry-hdr"><span class="rtr-cmd-line">&gt; ${esc(cmd)}</span><span class="pill crit">ERROR</span></div><pre class="rtr-err">${esc(d.error || 'Execution error')}</pre>`;
+        scr.scrollTop = scr.scrollHeight;
+        return;
+      }
+      _rtrSession = d.session;
+      updateRtrStatusBar(_rtrSession);
+      const res = d.result;
+      const badgeCls = res.policy_decision !== 'ALLOW' ? 'crit' : (res.exit_code === 0 ? 'ok' : 'warn');
+      el.innerHTML = `
+        <div class="rtr-entry-hdr">
+          <span class="rtr-cmd-line">&gt; ${esc(res.command)}</span>
+          <span style="display:flex;gap:6px;align-items:center">
+            <span class="mono" style="color:var(--muted);font-size:11px">${esc(res.ts_wib)}</span>
+            <span class="pill ${badgeCls}">${esc(res.transport)} · exit ${res.exit_code} · ${res.duration_ms}ms${res.policy_decision!=='ALLOW'?' · '+esc(res.policy_decision):''}</span>
+          </span>
+        </div>
+        ${res.stdout ? `<pre class="rtr-out">${esc(res.stdout)}</pre>` : ''}
+        ${res.stderr ? `<pre class="rtr-err">${esc(res.stderr)}</pre>` : ''}
+      `;
+      scr.scrollTop = scr.scrollHeight;
+      loadRtrHistory();
+    }
+
+    function rtrKeyDown(e) {
+      const inp = e.target;
+      if (e.key === 'Enter') { e.preventDefault(); sendRtrCommand(); return; }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (_rtrHistIdx + 1 < _rtrCmdHist.length) { _rtrHistIdx++; inp.value = _rtrCmdHist[_rtrHistIdx]; }
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (_rtrHistIdx > 0) { _rtrHistIdx--; inp.value = _rtrCmdHist[_rtrHistIdx]; }
+        else { _rtrHistIdx = -1; inp.value = ''; }
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const cur = inp.value.trim().toLowerCase();
+        if (cur) {
+          const hit = _rtrVerbs.find(v => v.startsWith(cur));
+          if (hit) inp.value = hit + ' ';
+        }
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault(); clearRtrScreen();
+      }
+    }
+
+    function toggleRtrDeploy() {
+      const box = document.getElementById('rtr-deploy-box');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      if (box.style.display === 'block') loadRtrDeploySnippet();
+    }
+    async function loadRtrDeploySnippet() {
+      const os = document.getElementById('rtr-dep-os')?.value || 'windows';
+      const srv = document.getElementById('inst-srv')?.value?.trim() || '10.100.31.111';
+      const d = await fetch('/virtus-api/rtr/deploy-snippet', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({os, server_ip: srv}) }).then(r=>r.json());
+      if (document.getElementById('rtr-dep-cmd')) document.getElementById('rtr-dep-cmd').value = d.command || '';
+      if (document.getElementById('rtr-dep-note')) document.getElementById('rtr-dep-note').textContent = d.notes || '';
+    }
+
+    async function loadRtrScripts() {
+      const d = await fetch('/virtus-api/rtr/scripts').then(r=>r.json());
+      const scripts = d.scripts || [];
+      const sel = document.getElementById('rtr-script-sel');
+      if (sel) sel.innerHTML = scripts.map(s => `<option value="${esc(s.name)}">${esc(s.name)} (${esc(s.os)})</option>`).join('');
+      const tb = document.getElementById('rtr-scripts-body');
+      if (tb) tb.innerHTML = scripts.map(s => `
+        <tr>
+          <td class="mono"><b>${esc(s.name)}</b><br/><span class="pill">${esc(s.os)}</span></td>
+          <td style="font-size:11.5px; color:var(--text-sec)">${esc(s.description)}</td>
+          <td>
+            <div style="display:flex; gap:5px">
+              <button class="btn sm good" onclick="sendRtrCommand('runscript ${esc(s.name)}')">Run</button>
+              ${s.builtin ? '' : `<button class="btn sm danger" onclick="deleteRtrScript('${esc(s.name)}')">Del</button>`}
+            </div>
+          </td>
+        </tr>`).join('');
+    }
+    function runSelectedRtrScript() {
+      const sname = document.getElementById('rtr-script-sel')?.value;
+      if (sname) sendRtrCommand(`runscript ${sname}`);
+    }
+    async function saveRtrScript() {
+      const name = document.getElementById('rtr-sc-name').value.trim();
+      const content = document.getElementById('rtr-sc-body').value.trim();
+      if (!name || !content) { alert('Script name & content required.'); return; }
+      const r = await fetch('/virtus-api/rtr/scripts', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ name, os: document.getElementById('rtr-sc-os').value, description: document.getElementById('rtr-sc-desc').value.trim(), content })
+      });
+      if (r.ok) {
+        document.getElementById('rtr-sc-name').value = ''; document.getElementById('rtr-sc-desc').value = ''; document.getElementById('rtr-sc-body').value = '';
+        await loadRtrScripts();
+      } else { const d = await r.json(); alert(d.error || 'Failed'); }
+    }
+    async function deleteRtrScript(name) {
+      await fetch(`/virtus-api/rtr/scripts/${encodeURIComponent(name)}`, { method:'DELETE' });
+      loadRtrScripts();
+    }
+
+    async function loadRtrHistory() {
+      const d = await fetch('/virtus-api/rtr/history?limit=40').then(r=>r.json());
+      const tb = document.getElementById('rtr-hist-body');
+      if (!tb) return;
+      tb.innerHTML = (d.commands || []).map(c => `
+        <tr class="clickable" onclick="sendRtrCommand(${JSON.stringify(c.command)})" title="Click to re-run command">
+          <td class="mono">${esc(c.ts_wib)}</td>
+          <td class="mono"><b>${esc(c.operator)}</b><br/><span style="color:var(--muted)">#${esc(c.sensor_id)} ${esc(c.sensor_name)}</span></td>
+          <td class="mono" style="color:var(--virtus-sky)">${esc(c.command)}<br/><span style="color:var(--muted); font-size:10.5px">${esc((c.stdout||c.stderr||'').slice(0,75))}</span></td>
+          <td><span class="pill ${c.policy_decision==='ALLOW'&&c.exit_code===0?'ok':'crit'}">${esc(c.tier)} · ${c.exit_code}</span></td>
+        </tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">No RTR commands logged yet.</td></tr>';
     }
 
     async function buildInstallerCmd() {
