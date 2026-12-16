@@ -1845,7 +1845,11 @@ def list_exposure_assets(ch_query, limit=100):
     for r in rows:
         item = dict(r)
         try:
-            item["open_ports"] = json.loads(item.pop("open_ports_json", "[]") or "[]")
+            ports = json.loads(item.pop("open_ports_json", "[]") or "[]")
+            for p in ports:
+                if isinstance(p, dict) and p.get("process"):
+                    p["process"] = re.sub(r"\bwazuh\b", "rastro", str(p["process"]), flags=re.IGNORECASE)
+            item["open_ports"] = ports
         except Exception:
             item["open_ports"] = []
         item["scanned_at_wib"] = utc_str_to_wib(item.get("scanned_at"))

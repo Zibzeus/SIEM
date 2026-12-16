@@ -8,9 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=2" />
+  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=3" />
 </head>
 <body>
+  <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" onclick="closeMobileNav()"></div>
   <aside id="main-sidebar">
     <div class="brand">
       <div class="brand-left">
@@ -34,8 +35,8 @@
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">HITL Approvals</span></span>
         <span class="pill" id="nav-apr-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="cases" onclick="go('cases', this)" title="Incident Cases">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Incident Cases</span></span>
+      <div class="nav-item" data-view="cases" onclick="go('cases', this)" title="Investigations">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Investigations</span></span>
         <span class="pill" id="nav-case-cnt">0</span>
       </div>
       <div class="nav-item" data-view="reports" onclick="go('reports', this)" title="Unified Reports">
@@ -73,10 +74,10 @@
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg><span class="nav-text">Exposure &amp; Vuln Mgmt</span></span>
         <span class="pill" id="nav-exp-cnt">0</span>
       </div>
-      <div class="nav-item" data-shortcut="cwpp" onclick="goShortcut('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
+      <div class="nav-item" data-view="cwpp" onclick="go('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span class="nav-text">CWPP (Cloud &amp; K8s)</span></span>
       </div>
-      <div class="nav-item" data-shortcut="pqc" onclick="goShortcut('pqc', this)" title="PQC Audit (CBOM)">
+      <div class="nav-item" data-view="pqc" onclick="go('pqc', this)" title="PQC Audit (CBOM)">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-text">PQC Audit (CBOM)</span></span>
       </div>
 
@@ -107,6 +108,7 @@
   <div class="workspace">
     <div class="topbar">
       <div class="topbar-left">
+        <button class="btn sm" id="mobile-nav-btn" onclick="toggleMobileNav()" title="Menu">☰</button>
         <span class="dot on"></span>
         <div class="topbar-crumb" id="view-title">Command Center — Overview</div>
       </div>
@@ -115,14 +117,14 @@
         <div class="telemetry-strip">
           <span class="t-metric ok" id="st-ch">ClickHouse: ...</span>
           <span class="t-sep">|</span>
-          <span class="t-metric" id="st-ing" style="display:none">Ingestor: ...</span>
+          <span class="t-metric t-secondary" id="st-ing" style="display:none">Ingestor: ...</span>
           <span class="t-metric" id="st-ai">AI: ...</span>
           <span class="t-sep">|</span>
           <span class="t-metric" id="st-budget">FinOps: ...</span>
-          <span class="t-sep">|</span>
-          <span class="t-metric sky" id="st-role">Role: ...</span>
-          <span class="t-sep">|</span>
-          <span class="t-metric" id="st-phase">Phase: ...</span>
+          <span class="t-sep t-secondary">|</span>
+          <span class="t-metric sky t-secondary" id="st-role">Role: ...</span>
+          <span class="t-sep t-secondary">|</span>
+          <span class="t-metric t-secondary" id="st-phase">Phase: ...</span>
         </div>
         <select id="active-tenant" onchange="onTenantChange()" style="padding:4px 8px; font-size:11.5px; width:auto" title="Active MSSP Tenant"><option value="rastro-hq">Rastro HQ (Default)</option></select>
         <button class="btn sm" id="st-safestop" onclick="toggleSafeStop()">Safe-Stop: OFF</button>
@@ -344,6 +346,12 @@
                 <button class="btn primary" onclick="runRetrospect()">Run Retrospection Scan</button>
                 <button class="btn" onclick="loadCorrelations()">Refresh Stories</button>
               </div>
+            </div>
+            <div class="flex flex-wrap gap-8 items-center mb-10 p-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <span class="txt-xs fw-700 muted">INVESTIGATION COLLECTOR:</span>
+              <button class="btn sm good" onclick="collectSelectedStories('new')">Collect Checked into New Investigation</button>
+              <select id="corr-target-inv" class="w-auto" style="min-width:210px"><option value="">Attach checked to existing investigation...</option></select>
+              <button class="btn sm primary" onclick="collectSelectedStories('attach')">+ Attach Checked</button>
             </div>
             <div id="corr-incidents-list"></div>
           </div>
@@ -739,17 +747,16 @@
           <div class="card-hdr">
             <div>
               <h3>Exposure &amp; Vulnerability Management</h3>
-              <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), Post-Quantum Cryptography (PQC / CycloneDX 1.6 CBOM), Container CWPP, High-Profile CVE Watchlist, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
+              <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), High-Profile CVE Watchlist, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
             </div>
             <div class="flex flex-wrap gap-8">
               <button class="btn primary sm" onclick="triggerAgentExposureScan('')">Trigger Rust Agent Scan</button>
               <button class="btn sm" onclick="syncKevFeed()">Sync CISA KEV</button>
-              <button class="btn sm" onclick="switchTab('exp','exp-pqc-tab',null);loadPqcAudit()">Quantum / PQC Audit</button>
               <button class="btn sm" onclick="switchTab('exp','exp-probe-tab',null)">Run Network/TLS Probe</button>
               <button class="btn sm" onclick="loadExposure(true)">Refresh</button>
             </div>
           </div>
-          <div class="kpi-grid" style="grid-template-columns:repeat(5, minmax(0,1fr));">
+          <div class="kpi-grid">
             <div class="kpi warn"><div class="lbl">Avg Exposure Risk</div><div class="val" id="exp-k-risk">-</div><div class="sub">0–100 composite</div></div>
             <div class="kpi ok"><div class="lbl">Avg CIS Hardening</div><div class="val" id="exp-k-post">-</div><div class="sub" id="exp-k-pfail">0 failed checks</div></div>
             <div class="kpi crit"><div class="lbl">CISA KEV Exploited</div><div id="exp-k-kev" class="val txt-crit">0</div><div class="sub" id="exp-k-kevfeed">Feed: not synced</div></div>
@@ -761,7 +768,6 @@
             <button class="subtab active" data-tab="exp-assets-tab" onclick="switchTab('exp','exp-assets-tab',this)">Assets &amp; Attack Surface</button>
             <button class="subtab" data-tab="exp-findings-tab" onclick="switchTab('exp','exp-findings-tab',this)">Prioritized CVEs &amp; Findings</button>
             <button class="subtab" data-tab="exp-posture-tab" onclick="switchTab('exp','exp-posture-tab',this)">CIS Posture &amp; Hardening</button>
-            <button class="subtab" data-tab="exp-pqc-tab" onclick="switchTab('exp','exp-pqc-tab',this);loadPqcAudit()">Quantum / PQC (CBOM)</button>
             <button class="subtab" data-tab="exp-probe-tab" onclick="switchTab('exp','exp-probe-tab',this)">Network/TLS Probe &amp; Import</button>
           </div>
 
@@ -803,44 +809,6 @@
             </div>
           </div>
 
-          <div id="exp-pqc-tab" class="tab-pane">
-            <div class="pqc-progress-wrap">
-              <div class="flex justify-between items-center flex-wrap gap-8">
-                <div>
-                  <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
-                  <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
-                </div>
-                <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
-              </div>
-              <div class="pqc-progress-bar" id="pqc-progress-bar">
-                <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
-                <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
-                <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
-                <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
-              </div>
-              <div class="pqc-stats-row">
-                <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
-                <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
-                <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
-                <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
-              </div>
-            </div>
-            <div class="flex gap-8 flex-wrap items-end mb-12">
-              <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
-              <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
-              <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
-              <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
-              <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
-              <button class="btn good sm" onclick="exportCycloneDxCbom()">Export CycloneDX 1.6 CBOM</button>
-            </div>
-            <div class="tbl-wrap">
-              <table>
-                <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
-                <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-
           <div id="exp-probe-tab" class="tab-pane">
             <div class="grid-2 gap-12">
               <div class="subcard">
@@ -871,6 +839,56 @@
                 </table>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STANDALONE PQC AUDIT & CBOM ==================== -->
+      <section id="v-pqc" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Post-Quantum Cryptography (PQC) Readiness &amp; CycloneDX 1.6 CBOM</h3>
+              <div class="card-sub">Audit TLS 1.3 ML-KEM hybrid KEX, SSH KEXINIT, host crypto libraries/certificates against NIST FIPS 203/204/205 &amp; CNSA 2.0, and detect Harvest-Now-Decrypt-Later (HNDL) risks.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
+              <button class="btn good sm" onclick="exportCycloneDxCbom()">Export CycloneDX 1.6 CBOM</button>
+              <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
+            </div>
+          </div>
+          <div id="pqc-action-banner" class="banner-info"></div>
+          <div class="pqc-progress-wrap">
+            <div class="flex justify-between items-center flex-wrap gap-8">
+              <div>
+                <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
+                <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
+              </div>
+              <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
+            </div>
+            <div class="pqc-progress-bar" id="pqc-progress-bar">
+              <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
+              <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
+              <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
+              <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
+            </div>
+            <div class="pqc-stats-row">
+              <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
+              <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
+              <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
+              <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
+            </div>
+          </div>
+          <div class="flex gap-8 flex-wrap items-end mb-12">
+            <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
+            <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
+            <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
+              <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -962,25 +980,64 @@
         </div>
       </section>
 
-      <!-- ==================== INCIDENT CASES ==================== -->
+      <!-- ==================== INVESTIGATIONS WORKBENCH ==================== -->
       <section id="v-cases" class="view">
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Incident Cases &amp; SLA</h3>
-              <div class="card-sub">Manage incident investigations, MTTA/MTTR SLAs, and export standalone HTML/PDF reports.</div>
+              <h3>Investigations Workbench</h3>
+              <div class="card-sub">Edit investigations, inspect timelines &amp; SLA, and collect multiple detections directly from Correlation Rules &amp; Retrospection Rules.</div>
             </div>
-            <div class="flex gap-8">
-              <button class="btn primary" onclick="createManualCase()">+ New Case</button>
-              <button class="btn" onclick="loadCases()">Refresh Cases</button>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="toggleNewInvestigationForm()">+ New Investigation</button>
+              <button class="btn sm" onclick="go('correlations', document.querySelector('[data-view=correlations]'));switchTab('corr','corr-stories-tab',null)">Browse Correlation Stories</button>
+              <button class="btn sm" onclick="loadCases()">Refresh</button>
             </div>
           </div>
+
+          <div id="inv-create-box" class="subcard mb-12 hidden">
+            <div class="card-hdr mb-8">
+              <h4 class="m-0">Open New Investigation &amp; Collect Detections</h4>
+              <button class="btn sm" onclick="toggleNewInvestigationForm(false)">Cancel</button>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Investigation Title</label><input id="inv-new-title" type="text" placeholder="e.g. Multi-Stage Host &amp; NDR Intrusion on 10.100.31.110" /></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Severity</label><select id="inv-new-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+                <div class="field"><label>Primary Entity IP (optional)</label><input id="inv-new-ip" type="text" placeholder="Auto-filled from selected detections or enter IP" /></div>
+              </div>
+            </div>
+            <div class="field"><label>Hypothesis / Summary</label><textarea id="inv-new-summary" rows="2" placeholder="Describe the investigation scope, suspected attack vector, or hypothesis..."></textarea></div>
+            <div class="field">
+              <label>Collect Detections from Correlation &amp; Retrospection Rules (optional multi-select):</label>
+              <div id="inv-new-corr-list" class="inv-picker"><span class="muted txt-sm">Loading correlated &amp; retrospective detections...</span></div>
+            </div>
+            <div class="flex gap-8">
+              <button class="btn primary sm" onclick="saveNewInvestigation()">Create Investigation</button>
+              <button class="btn sm" onclick="toggleNewInvestigationForm(false)">Close</button>
+            </div>
+          </div>
+
           <div class="kpi-grid" id="case-kpis"></div>
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Case ID / Opened (WIB)</th><th>Title &amp; Entity</th><th>Severity / SLA</th><th>Status &amp; Assignee</th><th>Notes &amp; Actions</th></tr></thead>
-              <tbody id="cases-body"></tbody>
-            </table>
+
+          <div class="inv-workbench">
+            <div>
+              <div class="flex gap-6 mb-8">
+                <select id="inv-filter-status" onchange="renderInvestigationList()" class="w-auto">
+                  <option value="">All Status</option>
+                  <option value="OPEN">OPEN</option>
+                  <option value="INVESTIGATING">INVESTIGATING</option>
+                  <option value="CONTAINED">CONTAINED</option>
+                  <option value="RESOLVED">RESOLVED</option>
+                </select>
+                <input id="inv-filter-q" type="text" class="flex-1" placeholder="Filter ID, title, or IP..." oninput="renderInvestigationList()" />
+              </div>
+              <div id="cases-list" class="inv-list"><div class="muted txt-sm">Loading investigations...</div></div>
+            </div>
+
+            <div id="inv-detail-pane" class="subcard">
+              <div class="muted txt-sm">Select an investigation on the left or click "+ New Investigation" to open one and collect Correlation / Retrospection detections.</div>
+            </div>
           </div>
         </div>
       </section>
@@ -1206,7 +1263,6 @@
             <button class="subtab active" data-tab="auto-hb-tab" onclick="switchTab('auto','auto-hb-tab',this)">Heartbeats &amp; Fleet Update</button>
             <button class="subtab" data-tab="auto-soar-tab" onclick="switchTab('auto','auto-soar-tab',this)">SOAR Playbooks &amp; Ticketing</button>
             <button class="subtab" data-tab="auto-drift-tab" onclick="switchTab('auto','auto-drift-tab',this)">Exposure Drift Alerts</button>
-            <button class="subtab" data-tab="auto-cloud-tab" onclick="switchTab('auto','auto-cloud-tab',this)">Cloud, K8s &amp; Serverless</button>
           </div>
 
           <div id="auto-hb-tab" class="tab-pane active">
@@ -1282,80 +1338,99 @@
             </div>
           </div>
 
-          <div id="auto-cloud-tab" class="tab-pane">
-            <div class="grid-2 gap-12 mb-12">
-              <div class="subcard">
-                <div class="flex justify-between items-center gap-8 mb-6">
-                  <h4 class="m-0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
-                  <span class="pill ok">Hybrid Agent + Webhook</span>
-                </div>
-                <div class="card-sub mb-8">DaemonSet node sensor inspects container runtimes (containerd/docker, privileged, hostPID, root), FIM, &amp; PQC CBOM; Webhook audits kube-apiserver RBAC &amp; exec.</div>
-                <div class="flex flex-wrap gap-8 mb-10">
-                  <button class="btn primary sm" onclick="copyK8sDaemonSetYaml()">Copy DaemonSet YAML</button>
-                  <button class="btn sm" onclick="downloadK8sDaemonSetYaml()">Download YAML</button>
-                  <button class="btn sm warn" onclick="sendCloudTest('k8s')">Test K8s Audit Event</button>
-                </div>
-                <div class="mono code-strip">
-                  <div>Deploy: <code>kubectl apply -f rastro-agent-daemonset.yaml</code></div>
-                  <div>Audit Webhook: <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
-                </div>
-                <div class="field mb-0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
-              </div>
-              <div class="subcard">
-                <div class="flex justify-between items-center gap-8 mb-6">
-                  <h4 class="m-0">Serverless CWPP Extension &amp; Webhook</h4>
-                  <span class="pill info" id="sls-ext-badge">rastro-serverless-ext v1.4.0</span>
-                </div>
-                <div class="card-sub mb-8">Lightweight Rust binary (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) with zero code changes — monitors /tmp/ executables, IMDS, and egress.</div>
-                <div class="flex flex-wrap gap-8 mb-10">
-                  <a class="btn primary sm" href="/rastro-assets/rastro-serverless-ext-linux-amd64" download="rastro-serverless-ext-linux-amd64">Download Serverless Ext</a>
-                  <button class="btn sm" onclick="copyServerlessSnippet()">Copy Layer / Sidecar Env</button>
-                  <button class="btn sm warn" onclick="sendCloudTest('serverless')">Test Serverless Event</button>
-                </div>
-                <div id="sls-ext-meta" class="mono code-strip">
-                  <div>Endpoint: <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
-                  <div>Build Lambda Layer ZIP: <code>deploy/serverless/build-lambda-layer.sh</code></div>
-                </div>
-              </div>
-            </div>
+        </div>
+      </section>
 
-            <div class="subcard mb-12">
-              <div class="flex justify-between items-center flex-wrap gap-8 mb-8">
-                <div>
-                  <h4 class="m-0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
-                  <div class="card-sub" id="cwpp-summary-line">Inspecting Kubernetes/Docker workloads across unified Rust sensors...</div>
-                </div>
-                <button class="btn sm" onclick="loadCwppCloud()">Refresh Workloads</button>
-              </div>
-              <div class="tbl-wrap">
-                <table>
-                  <thead><tr><th>Host / Node</th><th>Pod / Container</th><th>Namespace &amp; Runtime</th><th>Image</th><th>Security Posture Flags</th><th>Risk</th><th>Scanned (WIB)</th></tr></thead>
-                  <tbody id="cwpp-workloads-tb"><tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr></tbody>
-                </table>
-              </div>
+      <!-- ==================== STANDALONE CWPP (CLOUD, K8S & SERVERLESS) ==================== -->
+      <section id="v-cwpp" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>CWPP — Kubernetes, Container Runtimes, Serverless &amp; Cloud Identity</h3>
+              <div class="card-sub">Hybrid eBPF/Containerd DaemonSet v1.4.0 runtime visibility, Kubernetes API Audit webhook, AWS Lambda / Cloud Run telemetry extension, and Entra ID / Google Workspace CSPM pollers.</div>
             </div>
-
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="loadCwppCloud()">Refresh CWPP Workloads</button>
+              <button class="btn good sm" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+            </div>
+          </div>
+          <div id="cwpp-action-banner" class="banner-info"></div>
+          <div class="kpi-grid" id="cwpp-kpis">
+            <div class="kpi sky"><div class="lbl">Container Workloads</div><div class="val" id="cwpp-k-tot">0</div><div class="sub" id="cwpp-k-hosts">Across 0 host(s)</div></div>
+            <div class="kpi crit"><div class="lbl">Privileged Pods</div><div class="val txt-crit" id="cwpp-k-priv">0</div><div class="sub">CAP_SYS_ADMIN / privileged</div></div>
+            <div class="kpi warn"><div class="lbl">Host Escape Risks</div><div class="val txt-warn" id="cwpp-k-esc">0</div><div class="sub">hostPID / docker.sock</div></div>
+            <div class="kpi"><div class="lbl">Run As Root</div><div class="val" id="cwpp-k-root">0</div><div class="sub">UID 0 workload containers</div></div>
+          </div>
+          <div class="grid-2 gap-12 mb-12">
             <div class="subcard">
-              <div class="flex justify-between items-center gap-8 mb-8">
-                <h4 class="m-0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
-                <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+              <div class="flex justify-between items-center gap-8 mb-6">
+                <h4 class="m-0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
+                <span class="pill ok">Hybrid Agent + Webhook</span>
               </div>
-              <div class="grid-2 gap-8">
-                <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
-                <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+              <div class="card-sub mb-8">DaemonSet node sensor inspects container runtimes (containerd/docker, privileged, hostPID, root), FIM, &amp; PQC CBOM; Webhook audits kube-apiserver RBAC &amp; exec.</div>
+              <div class="flex flex-wrap gap-8 mb-10">
+                <button class="btn primary sm" onclick="copyK8sDaemonSetYaml()">Copy DaemonSet YAML</button>
+                <button class="btn sm" onclick="downloadK8sDaemonSetYaml()">Download YAML</button>
               </div>
-              <div class="grid-2 gap-8">
-                <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
-                <label class="flex gap-6 items-center pt-8"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+              <div class="mono code-strip">
+                <div>Deploy: <code>kubectl apply -f rastro-agent-daemonset.yaml</code></div>
+                <div>Audit Webhook: <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
               </div>
-              <div class="grid-2 gap-8">
-                <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
-                <label class="flex gap-6 items-center pt-8"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+              <div class="field mb-0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
+            </div>
+            <div class="subcard">
+              <div class="flex justify-between items-center gap-8 mb-6">
+                <h4 class="m-0">Serverless CWPP Extension &amp; Webhook</h4>
+                <span class="pill info" id="sls-ext-badge">rastro-serverless-ext v1.4.0</span>
               </div>
-              <div class="flex flex-wrap gap-8 items-center">
-                <button class="btn primary sm" onclick="saveCloudCfg()">Save Cloud Poller Config</button>
-                <span class="mono muted" style="font-size:11px">CloudTrail Push: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></span>
+              <div class="card-sub mb-8">Lightweight Rust binary (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) with zero code changes — monitors /tmp/ executables, IMDS, and egress.</div>
+              <div class="flex flex-wrap gap-8 mb-10">
+                <a class="btn primary sm" href="/rastro-assets/rastro-serverless-ext-linux-amd64" download="rastro-serverless-ext-linux-amd64">Download Serverless Ext</a>
+                <button class="btn sm" onclick="copyServerlessSnippet()">Copy Layer / Sidecar Env</button>
               </div>
+              <div id="sls-ext-meta" class="mono code-strip">
+                <div>Endpoint: <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
+                <div>Build Lambda Layer ZIP: <code>deploy/serverless/build-lambda-layer.sh</code></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subcard mb-12">
+            <div class="flex justify-between items-center flex-wrap gap-8 mb-8">
+              <div>
+                <h4 class="m-0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
+                <div class="card-sub" id="cwpp-summary-line">Inspecting Kubernetes/Docker workloads across unified Rust sensors...</div>
+              </div>
+              <button class="btn sm" onclick="loadCwppCloud()">Refresh Workloads</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Host / Node</th><th>Pod / Container</th><th>Namespace &amp; Runtime</th><th>Image</th><th>Security Posture Flags</th><th>Risk</th><th>Scanned (WIB)</th></tr></thead>
+                <tbody id="cwpp-workloads-tb"><tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <div class="flex justify-between items-center gap-8 mb-8">
+              <h4 class="m-0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
+              <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
+              <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
+              <label class="flex gap-6 items-center pt-8"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
+              <label class="flex gap-6 items-center pt-8"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+            </div>
+            <div class="flex flex-wrap gap-8 items-center">
+              <button class="btn primary sm" onclick="saveCloudCfg()">Save Cloud Poller Config</button>
+              <span class="mono muted txt-sm">CloudTrail Push: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></span>
             </div>
           </div>
         </div>
@@ -2224,21 +2299,24 @@
       }
     } catch (e) {}
 
+    function toggleMobileNav() {
+      const sb = document.getElementById('main-sidebar'), bd = document.getElementById('mobile-nav-backdrop');
+      const open = !(sb?.classList.contains('mobile-open'));
+      sb?.classList.toggle('mobile-open', open);
+      bd?.classList.toggle('open', open);
+    }
+    function closeMobileNav() {
+      document.getElementById('main-sidebar')?.classList.remove('mobile-open');
+      document.getElementById('mobile-nav-backdrop')?.classList.remove('open');
+    }
+
     function goShortcut(kind, el) {
-      if (kind === 'cwpp') {
-        go('automation', el);
-        switchTab('auto', 'auto-cloud-tab', null);
-        document.getElementById('view-title').textContent = 'Exposure, CWPP & PQC — Cloud & Kubernetes CWPP';
-        loadCwppCloud();
-      } else if (kind === 'pqc') {
-        go('exposure', el);
-        switchTab('exp', 'exp-pqc-tab', null);
-        document.getElementById('view-title').textContent = 'Exposure, CWPP & PQC — PQC Audit (CBOM)';
-        loadPqcAudit();
-      }
+      if (kind === 'cwpp') go('cwpp', el || document.querySelector('.nav-item[data-view="cwpp"]'));
+      else if (kind === 'pqc') go('pqc', el || document.querySelector('.nav-item[data-view="pqc"]'));
     }
 
     function go(view, el) {
+      closeMobileNav();
       document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
       if (el) el.classList.add('active');
@@ -2252,16 +2330,18 @@
         search: 'SIEM & Threat Intel — Log Explorer',
         correlations: 'SIEM & Threat Intel — Attack Graph & Rules',
         edr: 'EDR & Active Response — Fleet & RTR',
-        exposure: 'Exposure, CWPP & PQC — Vulnerability Management',
+        exposure: 'Exposure & Vuln Management — Attack Surface & CVEs',
+        pqc: 'Post-Quantum Cryptography — PQC Audit & CBOM',
+        cwpp: 'Cloud Workload Protection — K8s, Containers & Serverless',
         ndr: 'SIEM & Threat Intel — NDR Detections',
         mitre: 'SIEM & Threat Intel — MITRE ATT&CK',
         iocs: 'SIEM & Threat Intel — IOC Sweep & TI',
-        cases: 'Command & Agentic SOC — Incident Cases',
+        cases: 'Command & Agentic SOC — Investigations',
         approvals: 'Command & Agentic SOC — HITL Approvals',
         advisor: 'Command & Agentic SOC — Agentic SOC',
         reports: 'Command & Agentic SOC — Unified Reports',
         seams: 'Platform — Seam Registry (Pull)',
-        automation: 'Platform — SOAR, Drift & CWPP',
+        automation: 'Platform — SOAR, Fleet & Drift',
         governance: 'Platform — Governance & FinOps',
         settings: 'Platform — Settings & Connectors',
         docs: 'Platform — Docs Portal'
@@ -2272,6 +2352,8 @@
       if (view === 'ndr') loadNDR();
       if (view === 'edr') loadEdr();
       if (view === 'exposure') loadExposure();
+      if (view === 'pqc') loadPqcAudit();
+      if (view === 'cwpp') loadCwppCloud();
       if (view === 'correlations') loadCorrelations();
       if (view === 'iocs') loadIocs();
       if (view === 'mitre') loadMitre();
@@ -2575,6 +2657,7 @@
       renderCorrelationRules(rules);
       loadGraph();
       loadEntityRisk();
+      _syncCorrTargetInvestigations();
 
       document.getElementById('corr-rt-body').innerHTML = rt.map(x => `<tr>
         <td class="mono">${esc(x.ts_wib || fmtWIB(x.ts))}</td>
@@ -2633,16 +2716,17 @@
       box.innerHTML = incidents.map((inc, idx) => `
         <div class="inc-card ${inc.severity === 'critical' ? 'crit' : 'high'}">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
-            <div>
+            <div class="flex items-center gap-6 flex-wrap">
+              <input type="checkbox" class="corr-story-cb" value="${esc(inc.incident_id)}" title="Select to collect into Investigation" />
               <span class="lvl ${inc.severity === 'critical' ? 'crit' : 'high'}">${esc((inc.severity||'high').toUpperCase())} · RISK ${inc.risk_score}/100</span>
-              <b style="margin-left:8px; font-size:14px">${esc(inc.rule_name)}</b>
-              <span class="mono" style="color:var(--muted); margin-left:6px">(${esc(inc.rule_id)})</span>
+              <b style="font-size:13.5px">${esc(inc.rule_name)}</b>
+              <span class="mono muted txt-sm">(${esc(inc.rule_id)})</span>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${(inc.sources||[]).map(s => `<span class="pill ok">${esc(s.toUpperCase())}</span>`).join('')}
               <span class="pill">${inc.event_count} events · ${inc.span_seconds}s span</span>
               <button class="btn sm" onclick="switchTab('corr','corr-graph-tab',null);loadGraph('','${esc(inc.incident_id)}')">View Falcon Graph</button>
-              <button class="btn sm good" onclick="escalateIncident('${esc(inc.incident_id)}')">Create Case</button>
+              <button class="btn sm good" onclick="escalateIncident('${esc(inc.incident_id)}')">New Investigation</button>
               <button class="btn sm primary" onclick="analyzeStory('${esc(inc.incident_id)}', ${idx})">AI Root-Cause</button>
             </div>
           </div>
@@ -2707,12 +2791,57 @@
       loadHealth();
     }
 
+    async function _syncCorrTargetInvestigations() {
+      const sel = document.getElementById('corr-target-inv');
+      if (!sel) return;
+      try {
+        const tid = document.getElementById('active-tenant')?.value || '';
+        const d = await fetch(`/rastro-api/cases?tenant_id=${encodeURIComponent(tid)}`).then(r=>r.json());
+        const opts = (d.cases || []).filter(c => c.status !== 'RESOLVED' && c.status !== 'CLOSED')
+          .map(c => `<option value="${esc(c.case_id)}">${esc(c.case_id)} — ${esc(String(c.title||'').slice(0,48))}</option>`).join('');
+        sel.innerHTML = `<option value="">Attach checked to existing investigation...</option>${opts}`;
+      } catch (e) {}
+    }
+
+    async function collectSelectedStories(mode='new') {
+      const checked = Array.from(document.querySelectorAll('.corr-story-cb:checked')).map(c => c.value);
+      if (!checked.length) { showToast('Select at least one Correlation / Retrospection detection checkbox first.', 'warn'); return; }
+      const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
+      if (mode === 'attach') {
+        const cid = document.getElementById('corr-target-inv')?.value || '';
+        if (!cid) { showToast('Choose a target Investigation from the dropdown.', 'warn'); return; }
+        const r = await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/attach`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({incident_ids: checked}) });
+        const d = await r.json();
+        if (!r.ok) { showToast(d.error || 'Failed to attach detections', 'crit'); return; }
+        _activeInvestigationId = cid;
+        showToast(`Attached ${checked.length} correlated story(s) to ${cid}.`);
+        go('cases', document.querySelector('[data-view=cases]'));
+      } else {
+        const firstInc = _corrIncidents.find(x => x.incident_id === checked[0]);
+        const title = checked.length === 1 && firstInc ? `[${firstInc.rule_name}] ${firstInc.entity_ip}` : `Correlated Investigation (${checked.length} Detections)`;
+        const r = await fetch('/rastro-api/cases', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+          title,
+          severity: checked.some(id => (_corrIncidents.find(x=>x.incident_id===id)||{}).severity === 'critical') ? 'critical' : 'high',
+          entity_ip: firstInc?.entity_ip || '',
+          summary: `Collected ${checked.length} detection(s) from Correlation & Retrospection Rules.`,
+          incident_ids: checked,
+          tenant_id: tid,
+        })});
+        const d = await r.json();
+        if (!r.ok) { showToast(d.error || 'Failed to create investigation', 'crit'); return; }
+        _activeInvestigationId = d.case.case_id;
+        showToast(`Created Investigation ${d.case.case_id} with ${checked.length} collected detection(s).`);
+        go('cases', document.querySelector('[data-view=cases]'));
+      }
+    }
+
     async function escalateIncident(iid) {
       const tid = document.getElementById('active-tenant')?.value || 'rastro-hq';
       const r = await fetch('/rastro-api/cases/from-incident', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({incident_id: iid, tenant_id: tid}) });
       const d = await r.json();
-      if (!r.ok) { alert(d.error || 'Failed'); return; }
-      alert(`Case ${d.case.case_id} created! Opening Incident Cases.`);
+      if (!r.ok) { showToast(d.error || 'Failed', 'crit'); return; }
+      _activeInvestigationId = d.case.case_id;
+      showToast(`Investigation ${d.case.case_id} created.`);
       go('cases', document.querySelector('[data-view=cases]'));
     }
 
@@ -3582,47 +3711,300 @@
       box.innerHTML = renderRichHtml(lines.join('\n')); loadIocs();
     }
 
+    let _casesCache = [], _activeInvestigationId = '', _invPickerOpen = false;
     async function loadCases() {
       const tid = document.getElementById('active-tenant')?.value || '';
       const d = await fetch(`/rastro-api/cases?tenant_id=${encodeURIComponent(tid)}`).then(r=>r.json());
+      _casesCache = d.cases || [];
       const k = d.kpis || {};
-      document.getElementById('nav-case-cnt').textContent = k.open || 0;
-      document.getElementById('case-kpis').innerHTML = `
-        <div class="kpi"><div class="lbl">Total Cases</div><div class="val">${k.total||0}</div></div>
-        <div class="kpi warn"><div class="lbl">Open Cases</div><div class="val txt-warn">${k.open||0}</div></div>
-        <div class="kpi ok"><div class="lbl">Resolved Cases</div><div class="val txt-ok">${k.resolved||0}</div></div>
-        <div class="kpi sky"><div class="lbl">Avg MTTA / MTTR</div><div class="val txt-accent">${k.avg_mtta_min||0}m / ${k.avg_mttr_min||0}m</div></div>`;
-      document.getElementById('cases-body').innerHTML = (d.cases||[]).map(c => `
-        <tr>
-          <td class="mono"><b>${esc(c.case_id)}</b><br/>${esc(c.created_at_wib)}</td>
-          <td><b>${esc(c.title)}</b><br/><span class="mono muted">Entity: ${esc(c.entity_ip||'-')} · Tenant: ${esc(c.tenant_id)}</span></td>
-          <td><span class="lvl ${c.severity==='critical'?'crit':'high'}">${esc(c.severity.toUpperCase())}</span><br/><span class="pill ${c.sla_status==='BREACHED'?'crit':'ok'}">${esc(c.sla_status)} (${c.sla_minutes}m)</span><br/><span class="mono txt-sm">MTTA:${c.mtta_minutes??'-'}m MTTR:${c.mttr_minutes??'-'}m</span></td>
-          <td>
-            <select onchange="updateCaseStatus('${esc(c.case_id)}', this.value)" style="width:140px; padding:4px 6px; font-size:12px">
-              ${['OPEN','INVESTIGATING','CONTAINED','RESOLVED'].map(st => `<option value="${st}" ${c.status===st?'selected':''}>${st}</option>`).join('')}
-            </select>
-            <div class="mono" style="margin-top:4px; color:var(--muted)">Assignee: ${esc(c.assignee)}</div>
-          </td>
-          <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px">
-              <a class="btn sm good" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html" target="_blank">HTML / Print PDF</a>
-              <a class="btn sm" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html?download=1">Download</a>
-              <button class="btn sm" onclick="addCaseNote('${esc(c.case_id)}')">+ Note</button>
-            </div>
-            <div class="mono txt-sm muted">${(c.notes||[]).slice(-1).map(n=>`[${esc(n.ts_wib)}] ${esc(n.note)}`).join('')}</div>
-          </td>
-        </tr>`).join('') || '<tr><td colspan="5" class="muted">No incident cases yet.</td></tr>';
+      if (document.getElementById('nav-case-cnt')) document.getElementById('nav-case-cnt').textContent = k.open || 0;
+      const kEl = document.getElementById('case-kpis');
+      if (kEl) {
+        kEl.innerHTML = `
+          <div class="kpi"><div class="lbl">Investigations</div><div class="val">${k.total||0}</div></div>
+          <div class="kpi warn"><div class="lbl">Active / Open</div><div class="val txt-warn">${k.open||0}</div></div>
+          <div class="kpi ok"><div class="lbl">Resolved</div><div class="val txt-ok">${k.resolved||0}</div></div>
+          <div class="kpi sky"><div class="lbl">Avg MTTA / MTTR</div><div class="val txt-accent">${k.avg_mtta_min||0}m / ${k.avg_mttr_min||0}m</div></div>`;
+      }
+      if (!_activeInvestigationId || !_casesCache.some(c => c.case_id === _activeInvestigationId)) {
+        _activeInvestigationId = _casesCache[0]?.case_id || '';
+      }
+      renderInvestigationList();
+      renderActiveInvestigation();
     }
-    async function createManualCase() {
-      const title = prompt('Case Title:', 'Suspicious Multi-Stage Intrusion Investigation'); if (!title) return;
-      const entity_ip = prompt('Primary Entity IP (optional):', '10.100.31.110') || '';
-      await fetch('/rastro-api/cases', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title, entity_ip, severity:'high', tenant_id: document.getElementById('active-tenant')?.value || 'rastro-hq'}) });
+
+    function renderInvestigationList() {
+      const box = document.getElementById('cases-list');
+      if (!box) return;
+      const stFilt = document.getElementById('inv-filter-status')?.value || '';
+      const qFilt = (document.getElementById('inv-filter-q')?.value || '').trim().toLowerCase();
+      const filtered = _casesCache.filter(c => {
+        if (stFilt && c.status !== stFilt) return false;
+        if (qFilt) {
+          const hay = `${c.case_id} ${c.title} ${c.entity_ip} ${c.assignee}`.toLowerCase();
+          if (!hay.includes(qFilt)) return false;
+        }
+        return true;
+      });
+      box.innerHTML = filtered.length ? filtered.map(c => {
+        const isAct = c.case_id === _activeInvestigationId;
+        const sevCls = c.severity === 'critical' ? 'crit' : (c.severity === 'high' ? 'high' : 'med');
+        const stCls = (c.status === 'RESOLVED' || c.status === 'CLOSED') ? 'ok' : (c.status === 'INVESTIGATING' ? 'info' : 'warn');
+        const evCnt = (c.evidence || []).length;
+        return `<div class="inv-item ${isAct ? 'active' : ''}" onclick="selectInvestigation('${esc(c.case_id)}')">
+          <div class="flex justify-between items-center gap-6 mb-4">
+            <span class="mono fw-700 txt-accent">${esc(c.case_id)}</span>
+            <div class="flex gap-4">
+              <span class="lvl ${sevCls}">${esc(String(c.severity||'high').toUpperCase())}</span>
+              <span class="pill ${stCls}">${esc(c.status)}</span>
+            </div>
+          </div>
+          <div class="fw-600 txt-hi mb-4">${esc(c.title)}</div>
+          <div class="flex justify-between items-center txt-xs muted mono">
+            <span>${esc(c.entity_ip || 'No Entity IP')} · ${evCnt} detections</span>
+            <span>${esc(c.created_at_wib || '')}</span>
+          </div>
+        </div>`;
+      }).join('') : '<div class="muted txt-sm p-10">No investigations match current filter. Click "+ New Investigation" to open one and collect detections.</div>';
+    }
+
+    function selectInvestigation(cid) {
+      _activeInvestigationId = cid;
+      _invPickerOpen = false;
+      renderInvestigationList();
+      renderActiveInvestigation();
+    }
+
+    function renderActiveInvestigation() {
+      const pane = document.getElementById('inv-detail-pane');
+      if (!pane) return;
+      const c = _casesCache.find(x => x.case_id === _activeInvestigationId);
+      if (!c) {
+        pane.innerHTML = '<div class="muted txt-sm">No investigation selected. Click <b>+ New Investigation</b> above or collect detections from <b>Attack Graph &amp; Rules -> Incident Stories</b>.</div>';
+        return;
+      }
+      const evRows = (c.evidence || []).map((ev, idx) => {
+        const mts = (ev.mitre_ids || []).map(m => `<span class="chip" onclick="jumpSearch('mitre:${esc(m)}')">${esc(m)}</span>`).join(' ');
+        const lvl = Number(ev.rule_level || 0);
+        return `<tr>
+          <td class="mono txt-sm">${esc(ev.ts_wib || fmtWIB(ev.ts) || '-')}</td>
+          <td><span class="pill">${esc(String(ev.source||'siem').toUpperCase())}</span>${ev.rule_id ? `<div class="mono txt-xs muted">${esc(ev.rule_id)}</div>` : ''}</td>
+          <td><span class="lvl ${lvlClass(lvl)}">L${lvl}</span></td>
+          <td><b>${esc(ev.title || '-')}</b>${ev.rule_name ? `<div class="muted txt-xs">Rule: ${esc(ev.rule_name)}</div>` : ''}</td>
+          <td class="mono txt-sm">${esc(ev.entity_ip || '-')}</td>
+          <td>${mts || '<span class="muted">-</span>'}</td>
+          <td><button class="btn sm danger" onclick="detachEvidenceItem('${esc(c.case_id)}', ${idx})">Remove</button></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="7" class="muted">No detections collected yet. Click "+ Collect Detections (Correlation &amp; Retrospection)" below to attach findings.</td></tr>';
+
+      const notesHtml = (c.notes || []).slice().reverse().map(n => `
+        <div class="inc-step">
+          <span class="mono txt-accent">${esc(n.ts_wib || '-')}</span>
+          <span class="pill">${esc(n.author || 'analyst')}</span>
+          <span class="txt-hi">${esc(n.note || '')}</span>
+        </div>`).join('') || '<div class="muted txt-sm">No investigation notes recorded yet.</div>';
+
+      const mitreTags = (c.mitre_techniques || []).map(m => `<span class="chip" onclick="jumpSearch('mitre:${esc(m)}')">${esc(m)}</span>`).join(' ');
+      const srcTags = (c.sources || []).map(s => `<span class="pill ok">${esc(String(s).toUpperCase())}</span>`).join(' ');
+
+      pane.innerHTML = `
+        <div class="card-hdr">
+          <div>
+            <div class="flex items-center gap-8 flex-wrap">
+              <span class="mono fw-700 txt-accent">${esc(c.case_id)}</span>
+              <span class="pill ${c.sla_status==='BREACHED'?'crit':'ok'}">${esc(c.sla_status)} (${c.sla_minutes}m)</span>
+              <span class="mono txt-xs muted">MTTA: ${c.mtta_minutes??'-'}m · MTTR: ${c.mttr_minutes??'-'}m</span>
+            </div>
+            <div class="muted txt-xs mono mt-4">Opened: ${esc(c.created_at_wib||'-')} · Updated: ${esc(c.updated_at_wib||'-')} · Tenant: ${esc(c.tenant_id||'rastro-hq')}</div>
+          </div>
+          <div class="action-row">
+            <a class="btn sm good" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html" target="_blank">HTML / Print PDF</a>
+            <a class="btn sm" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html?download=1">Download .html</a>
+            <button class="btn sm danger" onclick="deleteActiveInvestigation('${esc(c.case_id)}')">Delete</button>
+          </div>
+        </div>
+
+        <div class="grid-2 gap-8 mb-8">
+          <div class="field"><label>Investigation Title</label><input id="inv-ed-title" type="text" value="${esc(c.title)}" /></div>
+          <div class="field"><label>Primary Entity IPs (e.g. ip1 &lt;-&gt; ip2)</label><input id="inv-ed-ip" type="text" class="mono" value="${esc(c.entity_ip||'')}" /></div>
+        </div>
+        <div class="kpi-grid mb-8" style="background:var(--input-bg)">
+          <div class="p-10"><label class="txt-xs muted" style="display:block;margin-bottom:3px">Status</label>
+            <select id="inv-ed-status" class="w-full">${['OPEN','INVESTIGATING','CONTAINED','RESOLVED','CLOSED'].map(st=>`<option value="${st}" ${c.status===st?'selected':''}>${st}</option>`).join('')}</select>
+          </div>
+          <div class="p-10"><label class="txt-xs muted" style="display:block;margin-bottom:3px">Severity</label>
+            <select id="inv-ed-sev" class="w-full">${['critical','high','medium','low'].map(sv=>`<option value="${sv}" ${c.severity===sv?'selected':''}>${sv.toUpperCase()}</option>`).join('')}</select>
+          </div>
+          <div class="p-10"><label class="txt-xs muted" style="display:block;margin-bottom:3px">Assignee</label>
+            <input id="inv-ed-assignee" type="text" value="${esc(c.assignee||'')}" />
+          </div>
+          <div class="p-10"><label class="txt-xs muted" style="display:block;margin-bottom:3px">SLA (Minutes)</label>
+            <input id="inv-ed-sla" type="number" min="5" max="10080" value="${Number(c.sla_minutes||60)}" />
+          </div>
+        </div>
+        <div class="field"><label>Investigation Summary / Root-Cause Analysis</label><textarea id="inv-ed-summary" rows="3">${esc(c.summary || c.ai_report_md || '')}</textarea></div>
+        <div class="flex flex-wrap justify-between items-center gap-8 mb-12">
+          <div class="flex flex-wrap gap-6 items-center">${srcTags} ${mitreTags}</div>
+          <button class="btn primary sm" onclick="saveInvestigationEdits('${esc(c.case_id)}')">Save Investigation Changes</button>
+        </div>
+
+        <div class="border-t pt-8 mb-12">
+          <div class="card-hdr mb-8">
+            <h4 class="m-0">Collected Detections &amp; Evidence (${(c.evidence||[]).length})</h4>
+            <button class="btn sm good" onclick="toggleInvAttachPicker('${esc(c.case_id)}')">+ Collect Detections (Correlation &amp; Retrospection)</button>
+          </div>
+          <div id="inv-attach-panel" class="inv-picker hidden">
+            <div class="flex justify-between items-center gap-8 mb-8 flex-wrap">
+              <b class="txt-sm">Select Correlation / Retrospection Stories to Collect:</b>
+              <div class="flex gap-6">
+                <button class="btn sm" onclick="runRetroAndReloadPicker('${esc(c.case_id)}')">Run Retrospection Scan</button>
+                <button class="btn sm primary" onclick="attachSelectedToInvestigation('${esc(c.case_id)}')">Attach Selected Detections</button>
+              </div>
+            </div>
+            <div id="inv-attach-list" class="muted txt-sm">Loading correlated detections...</div>
+          </div>
+          <div class="tbl-wrap" style="max-height:320px">
+            <table>
+              <thead><tr><th>Time (WIB)</th><th>Source / Rule</th><th>Lvl</th><th>Detection Title</th><th>Entity IP</th><th>MITRE</th><th>Action</th></tr></thead>
+              <tbody>${evRows}</tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="border-t pt-8">
+          <h4 class="m-0 mb-8">Analyst Investigation Log</h4>
+          <div class="flex gap-6 mb-8 flex-wrap">
+            <input id="inv-note-in" type="text" class="search-input" placeholder="Record investigation finding, hypothesis, or action (saved with WIB timestamp)..." onkeydown="if(event.key==='Enter') addCaseNoteInline('${esc(c.case_id)}')" />
+            <button class="btn primary sm" onclick="addCaseNoteInline('${esc(c.case_id)}')">+ Add Note</button>
+          </div>
+          <div class="inc-steps scroll-240">${notesHtml}</div>
+        </div>`;
+    }
+
+    async function _populateCorrelationPicker(targetElId) {
+      const box = document.getElementById(targetElId);
+      if (!box) return;
+      box.innerHTML = '<span class="muted txt-sm">Loading Correlation & Retrospection stories...</span>';
+      try {
+        const d = await fetch('/rastro-api/correlations/incidents').then(r=>r.json());
+        const stories = d.incidents || [];
+        if (!stories.length) {
+          box.innerHTML = '<span class="muted txt-sm">No correlated/retrospective stories found in ClickHouse yet. Click "Run Retrospection Scan" to evaluate rules over telemetry.</span>';
+          return;
+        }
+        box.innerHTML = stories.map(inc => `
+          <label class="flex items-start gap-8 p-10 mb-4" style="background:var(--surface);border:1px solid var(--border);border-radius:4px;cursor:pointer">
+            <input type="checkbox" class="${targetElId}-cb" value="${esc(inc.incident_id)}" style="margin-top:2px" />
+            <div class="flex-1">
+              <div class="flex flex-wrap items-center gap-6">
+                <span class="lvl ${inc.severity==='critical'?'crit':'high'}">${esc(String(inc.severity||'high').toUpperCase())}</span>
+                <b class="txt-hi">${esc(inc.rule_name)}</b>
+                <span class="mono txt-xs muted">${esc(inc.entity_ip)} · ${inc.event_count} events · ${esc(inc.last_seen_wib || fmtWIB(inc.last_seen))}</span>
+              </div>
+              <div class="txt-xs muted mt-4">${esc(String(inc.story_summary||'').slice(0,140))}</div>
+            </div>
+          </label>`).join('');
+      } catch (e) {
+        box.innerHTML = '<span class="txt-crit txt-sm">Failed to load correlation stories.</span>';
+      }
+    }
+
+    function toggleNewInvestigationForm(forceState) {
+      const box = document.getElementById('inv-create-box');
+      if (!box) return;
+      const show = forceState !== undefined ? forceState : box.classList.contains('hidden');
+      box.classList.toggle('hidden', !show);
+      if (show) _populateCorrelationPicker('inv-new-corr-list');
+    }
+
+    async function saveNewInvestigation() {
+      const title = document.getElementById('inv-new-title')?.value.trim();
+      if (!title) { showToast('Investigation Title is required.', 'warn'); return; }
+      const incIds = Array.from(document.querySelectorAll('.inv-new-corr-list-cb:checked')).map(c => c.value);
+      const r = await fetch('/rastro-api/cases', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+        title,
+        severity: document.getElementById('inv-new-sev')?.value || 'high',
+        entity_ip: document.getElementById('inv-new-ip')?.value.trim() || '',
+        summary: document.getElementById('inv-new-summary')?.value.trim() || '',
+        incident_ids: incIds,
+        tenant_id: document.getElementById('active-tenant')?.value || 'rastro-hq',
+      })});
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Failed to create investigation', 'crit'); return; }
+      document.getElementById('inv-new-title').value = '';
+      document.getElementById('inv-new-ip').value = '';
+      document.getElementById('inv-new-summary').value = '';
+      toggleNewInvestigationForm(false);
+      _activeInvestigationId = d.case?.case_id || '';
+      showToast(`Created investigation ${_activeInvestigationId}.`);
       loadCases(); loadHealth();
     }
-    async function updateCaseStatus(cid, status) { await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({status}) }); loadCases(); loadHealth(); }
-    async function addCaseNote(cid) {
-      const note = prompt('Investigation Note (recorded with WIB timestamp):'); if (!note) return;
-      await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/notes`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({note}) }); loadCases();
+
+    async function saveInvestigationEdits(cid) {
+      const payload = {
+        title: document.getElementById('inv-ed-title')?.value.trim(),
+        entity_ip: document.getElementById('inv-ed-ip')?.value.trim(),
+        status: document.getElementById('inv-ed-status')?.value,
+        severity: document.getElementById('inv-ed-sev')?.value,
+        assignee: document.getElementById('inv-ed-assignee')?.value.trim(),
+        sla_minutes: Number(document.getElementById('inv-ed-sla')?.value || 60),
+        summary: document.getElementById('inv-ed-summary')?.value,
+      };
+      const r = await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Failed to update investigation', 'crit'); return; }
+      showToast(`Saved changes to ${cid}.`);
+      loadCases(); loadHealth();
+    }
+
+    async function deleteActiveInvestigation(cid) {
+      if (!confirm(`Delete investigation ${cid} permanently from ClickHouse?`)) return;
+      const r = await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}`, { method:'DELETE' });
+      if (!r.ok) { showToast('Failed to delete investigation', 'crit'); return; }
+      if (_activeInvestigationId === cid) _activeInvestigationId = '';
+      showToast(`Deleted investigation ${cid}.`);
+      loadCases(); loadHealth();
+    }
+
+    function toggleInvAttachPicker(cid) {
+      const p = document.getElementById('inv-attach-panel');
+      if (!p) return;
+      _invPickerOpen = p.classList.contains('hidden');
+      p.classList.toggle('hidden', !_invPickerOpen);
+      if (_invPickerOpen) _populateCorrelationPicker('inv-attach-list');
+    }
+
+    async function runRetroAndReloadPicker(cid) {
+      await fetch('/rastro-api/correlations/retrospect', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({range:'30d', save:true}) });
+      _populateCorrelationPicker('inv-attach-list');
+      showToast('Retrospection scan refreshed correlated stories.');
+    }
+
+    async function attachSelectedToInvestigation(cid) {
+      const ids = Array.from(document.querySelectorAll('.inv-attach-list-cb:checked')).map(c => c.value);
+      if (!ids.length) { showToast('Select at least one detection to attach.', 'warn'); return; }
+      const r = await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/attach`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({incident_ids: ids}) });
+      const d = await r.json();
+      if (!r.ok) { showToast(d.error || 'Attach failed', 'crit'); return; }
+      showToast(`Attached ${ids.length} detection story(s) to ${cid}.`);
+      loadCases();
+    }
+
+    async function detachEvidenceItem(cid, idx) {
+      const r = await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/detach`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({index: idx}) });
+      if (!r.ok) { showToast('Failed to remove detection', 'crit'); return; }
+      showToast('Removed detection from investigation.');
+      loadCases();
+    }
+
+    async function addCaseNoteInline(cid) {
+      const inp = document.getElementById('inv-note-in');
+      const note = inp?.value.trim();
+      if (!note) return;
+      await fetch(`/rastro-api/cases/${encodeURIComponent(cid)}/notes`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({note}) });
+      inp.value = '';
+      showToast('Investigation note recorded (WIB).');
+      loadCases();
     }
 
     function showToast(msg, kind='ok', ms=3800) {
@@ -3640,13 +4022,13 @@
       { label: 'ClickHouse Fast Search', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
       { label: 'Attack Graph & Correlations', hint: 'Falcon tree & RBA entities', run: () => go('correlations') },
       { label: 'EDR Fleet & Kernel Telemetry', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
-      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, PQC CBOM', run: () => go('exposure') },
-      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => goShortcut('pqc', document.querySelector('[data-shortcut=pqc]')) },
-      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => goShortcut('cwpp', document.querySelector('[data-shortcut=cwpp]')) },
+      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, Open Ports', run: () => go('exposure') },
+      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => go('pqc') },
+      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => go('cwpp') },
       { label: 'NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
       { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
       { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
-      { label: 'Incident Cases & HTML Reports', hint: 'MTTA/MTTR SLA', run: () => go('cases') },
+      { label: 'Investigations Workbench & Reports', hint: 'Collect Correlation/Retrospection detections, SLA', run: () => go('cases') },
       { label: 'Unified Security Reports (1d–30d)', hint: 'All-module HTML/PDF & JSON reports', run: () => go('reports') },
       { label: 'HITL Approvals Gate', hint: 'Approve containment & remediation', run: () => go('approvals') },
       { label: 'AI Advisor & SKILL.md Studio', hint: 'Custom agents & SOP playbooks', run: () => go('advisor') },
@@ -3706,12 +4088,11 @@
       el.textContent = msg;
     }
     async function loadAutomation() {
-      const [d, pbs, runs, drifts, cc, tk, man] = await Promise.all([
+      const [d, pbs, runs, drifts, tk, man] = await Promise.all([
         fetch('/rastro-api/automation/status').then(r=>r.json()),
         fetch('/rastro-api/playbooks').then(r=>r.json()),
         fetch('/rastro-api/playbooks/runs').then(r=>r.json()),
         fetch('/rastro-api/exposure/drifts').then(r=>r.json()),
-        fetch('/rastro-api/cloud/config').then(r=>r.json()),
         fetch('/rastro-api/ticketing/config').then(r=>r.json()),
         fetch('/rastro-assets/rastro-agent-manifest.json').then(r=>r.ok?r.json():{}).catch(()=>({})),
       ]);
@@ -3758,15 +4139,6 @@
         <td>${dr.notified ? 'Yes' : 'No'}</td>
       </tr>`).join('') || '<tr><td colspan="6" class="muted">No exposure drifts recorded yet.</td></tr>';
 
-      document.getElementById('cld-tok').value = cc.cloud_ingest_token || '';
-      const ms = (cc.cloud_connectors || {}).entra_id || {}, gw = (cc.cloud_connectors || {}).google_workspace || {};
-      document.getElementById('cld-ms-tid').value = ms.tenant_id || '';
-      document.getElementById('cld-ms-cid').value = ms.client_id || '';
-      document.getElementById('cld-ms-sec').value = ms.client_secret || '';
-      document.getElementById('cld-ms-en').checked = !!ms.enabled;
-      document.getElementById('cld-gws-tok').value = gw.access_token || '';
-      document.getElementById('cld-gws-en').checked = !!gw.enabled;
-
       const tcfg = tk.ticketing || {};
       document.getElementById('tk-prov').value = tcfg.provider || 'jira';
       document.getElementById('tk-mode').value = tcfg.mode || 'dry_run';
@@ -3774,16 +4146,34 @@
       document.getElementById('tk-proj').value = tcfg.project_key || 'SEC';
       document.getElementById('tk-tok').value = tcfg.api_token || '';
       document.getElementById('tk-en').checked = !!tcfg.enabled;
-      loadCwppCloud();
+    }
+
+    function showCwppBanner(msg, isErr=false) {
+      showToast(msg, isErr ? 'crit' : 'ok');
+      const el = document.getElementById('cwpp-action-banner');
+      if (!el) return;
+      el.style.display = 'block';
+      el.style.borderColor = isErr ? 'var(--crit)' : 'var(--ok)';
+      el.textContent = msg;
     }
 
     let _cachedK8sYaml = '';
     async function loadCwppCloud() {
       try {
-        const [wl, ds] = await Promise.all([
+        const [wl, ds, cc] = await Promise.all([
           fetch('/rastro-api/cwpp/workloads').then(r=>r.json()),
           fetch('/rastro-api/cwpp/k8s-daemonset').then(r=>r.json()),
+          fetch('/rastro-api/cloud/config').then(r=>r.json()),
         ]);
+        if (document.getElementById('cld-tok')) document.getElementById('cld-tok').value = cc.cloud_ingest_token || '';
+        const ms = (cc.cloud_connectors || {}).entra_id || {}, gw = (cc.cloud_connectors || {}).google_workspace || {};
+        if (document.getElementById('cld-ms-tid')) document.getElementById('cld-ms-tid').value = ms.tenant_id || '';
+        if (document.getElementById('cld-ms-cid')) document.getElementById('cld-ms-cid').value = ms.client_id || '';
+        if (document.getElementById('cld-ms-sec')) document.getElementById('cld-ms-sec').value = ms.client_secret || '';
+        if (document.getElementById('cld-ms-en')) document.getElementById('cld-ms-en').checked = !!ms.enabled;
+        if (document.getElementById('cld-gws-tok')) document.getElementById('cld-gws-tok').value = gw.access_token || '';
+        if (document.getElementById('cld-gws-en')) document.getElementById('cld-gws-en').checked = !!gw.enabled;
+
         _cachedK8sYaml = ds.yaml || '';
         const ext = ds.serverless_extension || {};
         if (ext.version && document.getElementById('sls-ext-badge')) {
@@ -3796,6 +4186,11 @@
             <div>Endpoint: <code>POST ${esc(ds.server_url||'')}/rastro-api/ingest/serverless?provider=aws_lambda</code></div>`;
         }
         const sum = wl.summary || {};
+        if (document.getElementById('cwpp-k-tot')) document.getElementById('cwpp-k-tot').textContent = sum.total || 0;
+        if (document.getElementById('cwpp-k-hosts')) document.getElementById('cwpp-k-hosts').textContent = `Across ${sum.hosts||0} host(s)`;
+        if (document.getElementById('cwpp-k-priv')) document.getElementById('cwpp-k-priv').textContent = sum.privileged || 0;
+        if (document.getElementById('cwpp-k-esc')) document.getElementById('cwpp-k-esc').textContent = sum.host_escape || 0;
+        if (document.getElementById('cwpp-k-root')) document.getElementById('cwpp-k-root').textContent = sum.run_as_root || 0;
         if (document.getElementById('cwpp-summary-line')) {
           document.getElementById('cwpp-summary-line').textContent = `Containers: ${sum.total||0} across ${sum.hosts||0} host(s) · Privileged: ${sum.privileged||0} · Host Escape/Socket: ${sum.host_escape||0} · Run as Root: ${sum.run_as_root||0}`;
         }
@@ -3820,9 +4215,9 @@
     }
     async function copyK8sDaemonSetYaml() {
       if (!_cachedK8sYaml) await loadCwppCloud();
-      if (!_cachedK8sYaml) { showAutoBanner('DaemonSet YAML unavailable.', true); return; }
+      if (!_cachedK8sYaml) { showCwppBanner('DaemonSet YAML unavailable.', true); return; }
       await navigator.clipboard.writeText(_cachedK8sYaml);
-      showAutoBanner('Copied K8s DaemonSet YAML (pre-filled with server URL & agent token).');
+      showCwppBanner('Copied K8s DaemonSet YAML (pre-filled with server URL & agent token).');
     }
     function downloadK8sDaemonSetYaml() {
       window.location.href = '/rastro-api/cwpp/k8s-daemonset?download=1';
@@ -3831,7 +4226,7 @@
       const tok = document.getElementById('cld-tok')?.value || 'YOUR_INGEST_TOKEN';
       const sn = `RASTRO_SERVER_URL=https://10.100.31.111\nRASTRO_INGEST_TOKEN=${tok}\nRASTRO_PROVIDER=aws_lambda\nRASTRO_INSECURE=true`;
       await navigator.clipboard.writeText(sn);
-      showAutoBanner('Copied Serverless CWPP environment variables to clipboard.');
+      showCwppBanner('Copied Serverless CWPP environment variables to clipboard.');
     }
     async function runHeartbeatNow() { await fetch('/rastro-api/automation/run-heartbeat', {method:'POST'}); showToast('Sensor heartbeats checked.'); loadAutomation(); }
     async function runRetroNow() { const d = await fetch('/rastro-api/automation/run-retrospect-now', {method:'POST'}).then(r=>r.json()); showToast(`Auto-retrospect scanned ${d.scanned_events} events -> ${d.incidents_found} stories.`); loadAutomation(); }
@@ -3874,20 +4269,12 @@
         entra_id: { enabled: document.getElementById('cld-ms-en').checked, tenant_id: document.getElementById('cld-ms-tid').value.trim(), client_id: document.getElementById('cld-ms-cid').value.trim(), client_secret: document.getElementById('cld-ms-sec').value.trim() },
         google_workspace: { enabled: document.getElementById('cld-gws-en').checked, access_token: document.getElementById('cld-gws-tok').value.trim() },
       })});
-      if (r.ok) showAutoBanner('Cloud Identity poller settings saved.');
+      if (r.ok) showCwppBanner('Cloud Identity poller settings saved.');
     }
     async function pollCloudNow() {
       const d = await fetch('/rastro-api/cloud/poll-now', {method:'POST'}).then(r=>r.json());
-      showAutoBanner(`Cloud poll: ${JSON.stringify(d)}`);
-    }
-    async function sendCloudTest(kind) {
-      const ep = kind === 'k8s' ? '/rastro-api/ingest/k8s-audit' : '/rastro-api/ingest/serverless?provider=aws_lambda';
-      const body = kind === 'k8s'
-        ? {verb:'create', user:{username:'dev-user'}, sourceIPs:['10.100.31.50'], objectRef:{resource:'pods', namespace:'default', name:'priv-debug'}, requestObject:{spec:{containers:[{securityContext:{privileged:true}}]}}}
-        : {function_name:'auth-worker', eventName:'UpdateFunctionConfiguration', message:'curl http://169.254.169.254/latest/meta-data/', sourceIPAddress:'10.100.31.60'};
-      const d = await fetch(ep, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(r=>r.json());
-      showAutoBanner(`Test ${kind} ingest: ${JSON.stringify(d)}`);
-      loadHealth();
+      showCwppBanner(`Cloud poll completed: ${d.polled_events ?? 0} event(s) ingested.`);
+      loadCwppCloud();
     }
 
     async function loadApprovals() {
@@ -4392,7 +4779,7 @@
           <td><div class="bar-wrap"><div class="bar-track"><div class="bar-fill ${riskCls}" style="width:${Math.min(100,a.exposure_score||0)}%"></div></div><span class="pill ${riskCls}">${a.exposure_score}/100</span></div></td>
           <td><span class="pill crit">KEV:${a.kev_count||0}</span> C:${a.cve_critical||0} H:${a.cve_high||0}</td>
           <td class="mono txt-sm">${esc(a.scanned_at_wib || '-')}</td>
-          <td><button class="btn sm primary" onclick="_expSelectedAsset='${esc(a.asset_id)}';switchTab('exp','exp-findings-tab',null);loadExposureFindings()">Inspect</button> ${scanBtn}</td>
+          <td><div class="action-row"><button class="btn sm primary" onclick="_expSelectedAsset='${esc(a.asset_id)}';switchTab('exp','exp-findings-tab',null);loadExposureFindings()">Inspect</button>${scanBtn}</div></td>
         </tr>`;
       }).join('') : '<tr><td colspan="9" class="muted">No exposure assets scanned yet. Click Trigger Rust Agent Scan or Run Network/TLS Probe.</td></tr>';
 
@@ -4409,7 +4796,16 @@
         <td class="mono">${s.duration_ms} ms</td>
       </tr>`).join('') : '<tr><td colspan="8" class="muted">No exposure scans recorded yet.</td></tr>';
 
-      await Promise.all([loadExposureFindings(), loadExposurePosture(), loadPqcAudit()]);
+      await Promise.all([loadExposureFindings(), loadExposurePosture()]);
+    }
+
+    function showPqcBanner(msg, isErr=false) {
+      showToast(msg, isErr ? 'crit' : 'ok');
+      const el = document.getElementById('pqc-action-banner');
+      if (!el) return;
+      el.style.display = 'block';
+      el.style.borderColor = isErr ? 'var(--crit)' : 'var(--ok)';
+      el.textContent = msg;
     }
 
     function pqcGradeBadge(grade) {
@@ -4460,12 +4856,12 @@
     async function runPqcAuditScan() {
       const target = document.getElementById('pqc-scan-target')?.value.trim() || '10.100.31.111';
       const ports = document.getElementById('pqc-scan-ports')?.value.trim() || '';
-      showExpBanner(`Running PQC readiness audit (TLS 1.3 ML-KEM & SSH KEXINIT) against ${target}...`);
+      showPqcBanner(`Running PQC readiness audit (TLS 1.3 ML-KEM & SSH KEXINIT) against ${target}...`);
       const r = await fetch('/rastro-api/pqc/scan', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({target, ports}) });
       const d = await r.json();
-      if (!r.ok) { showExpBanner('PQC audit failed: ' + (d.error || r.status), true); return; }
-      showExpBanner(`PQC audit completed in ${d.duration_ms}ms: ${d.pqc_items_audited} crypto services inspected (${d.hybrid_pqc_ready} Hybrid-PQC Ready, ${d.hndl_high_critical} HNDL Risk).`);
-      loadExposure(true);
+      if (!r.ok) { showPqcBanner('PQC audit failed: ' + (d.error || r.status), true); return; }
+      showPqcBanner(`PQC audit completed in ${d.duration_ms}ms · ${d.pqc_items_audited} crypto services inspected · ${d.hybrid_pqc_ready} Hybrid-PQC Ready · ${d.hndl_high_critical} HNDL Risk`);
+      loadPqcAudit();
     }
 
     function exportCycloneDxCbom() {
@@ -4533,7 +4929,8 @@
       const r = await fetch('/rastro-api/exposure/scan/agent', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({sensor_id: sensorId}) });
       const d = await r.json();
       if (!r.ok) { showExpBanner('Agent scan failed: ' + (d.error || r.status), true); return; }
-      showExpBanner(`Agent scan completed (${d.scanned} sensor): ${JSON.stringify((d.results||[])[0]?.summary || d)}`);
+      const s = (d.results || [])[0]?.summary || {};
+      showExpBanner(`Agent scan completed (${d.scanned || 0} sensor) · ${s.packages_count || 0} pkgs · ${s.open_findings || 0} findings · ${s.kev_count || 0} KEV · ${s.open_ports_count || 0} ports · ${s.pqc_items || 0} PQC items · CIS ${s.posture_score ?? '-'}% (${s.duration_ms || 0} ms)`);
       loadExposure(true);
     }
 

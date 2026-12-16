@@ -75,11 +75,14 @@ from soc_platform import (
     DEFAULT_RBAC,
     DEFAULT_TENANTS,
     add_iocs,
+    attach_detections_to_case,
     build_attack_graph,
     check_sensor_heartbeats,
     compute_entity_risk_scores,
     create_case_from_incident,
+    delete_case,
     delete_ioc,
+    detach_evidence_from_case,
     dry_run_correlation_rule,
     execute_live_containment,
     get_case,
@@ -2549,9 +2552,13 @@ def cases_endpoint():
         "sla_minutes": int(body.get("sla_minutes") or 60),
         "summary": str(body.get("summary") or ""),
         "ai_report_md": str(body.get("ai_report_md") or body.get("summary") or ""),
-        "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": request.rastro_user, "note": "Case opened manually"}],
+        "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": request.rastro_user, "note": "Investigation opened"}],
     }
     upsert_case(ch_insert, rec)
+    inc_ids = body.get("incident_ids") or []
+    al_ids = body.get("alert_ids") or []
+    if inc_ids or al_ids:
+        attach_detections_to_case(ch_query, ch_insert, cid, incident_ids=inc_ids, alert_ids=al_ids, actor=request.rastro_user)
     append_audit("case_mgmt", request.rastro_user, "human", "create_case", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "case": get_case(ch_query, cid)})
 
@@ -2574,7 +2581,7 @@ def case_from_incident_endpoint():
     return jsonify({"ok": True, "case": c})
 
 
-@app.route("/rastro-api/cases/<cid>", methods=["GET", "PATCH"])
+@app.route("/rastro-api/cases/<cid>", methods=["GET", "PATCH", "DELETE"])
 @require_auth(is_api=True)
 def case_detail_endpoint(cid):
     cfg = load_config()
@@ -2585,11 +2592,52 @@ def case_detail_endpoint(cid):
         return jsonify({"case": c})
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
+    if request.method == "DELETE":
+        c = get_case(ch_query, cid)
+        if not c:
+            return jsonify({"error": "Investigation not found"}), 404
+        delete_case(ch_query, cid)
+        append_audit("case_mgmt", request.rastro_user, "human", "delete_case", target=cid, policy_decision="ALLOW")
+        return jsonify({"ok": True, "deleted": cid})
     body = request.get_json(silent=True) or {}
     c = update_case(ch_query, ch_insert, cid, body, actor=request.rastro_user)
     if not c:
         return jsonify({"error": "Case not found"}), 404
     append_audit("case_mgmt", request.rastro_user, "human", f"update_case:{c['status']}", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "case": c})
+
+
+@app.route("/rastro-api/cases/<cid>/attach", methods=["POST"])
+@require_auth(is_api=True)
+def case_attach_detections_endpoint(cid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    inc_ids = body.get("incident_ids") or []
+    al_ids = body.get("alert_ids") or []
+    if not inc_ids and not al_ids:
+        return jsonify({"error": "incident_ids or alert_ids is required"}), 400
+    c = attach_detections_to_case(ch_query, ch_insert, cid, incident_ids=inc_ids, alert_ids=al_ids, actor=request.rastro_user)
+    if not c:
+        return jsonify({"error": "Investigation not found"}), 404
+    append_audit("case_mgmt", request.rastro_user, "human", "attach_detections", target=cid, policy_decision="ALLOW", evidence_refs=",".join(inc_ids or al_ids)[:120])
+    return jsonify({"ok": True, "case": c})
+
+
+@app.route("/rastro-api/cases/<cid>/detach", methods=["POST"])
+@require_auth(is_api=True)
+def case_detach_evidence_endpoint(cid):
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    if "index" not in body:
+        return jsonify({"error": "index is required"}), 400
+    c = detach_evidence_from_case(ch_query, ch_insert, cid, int(body["index"]), actor=request.rastro_user)
+    if not c:
+        return jsonify({"error": "Investigation not found"}), 404
+    append_audit("case_mgmt", request.rastro_user, "human", "detach_detection", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "case": c})
 
 

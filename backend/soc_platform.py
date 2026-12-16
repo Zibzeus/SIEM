@@ -304,9 +304,12 @@ def update_case(ch_query, ch_insert, case_id, patch, actor="admin"):
                 cur["ack_ts"] = now_s
             if not cur.get("resolved_ts"):
                 cur["resolved_ts"] = now_s
-    for fld in ("title", "severity", "assignee", "summary", "ai_report_md"):
+    for fld in ("title", "severity", "assignee", "summary", "ai_report_md", "entity_ip", "incident_id"):
         if fld in patch and patch[fld] is not None:
             cur[fld] = patch[fld]
+    for lf in ("sources", "mitre_tactics", "mitre_techniques", "evidence"):
+        if lf in patch and isinstance(patch[lf], list):
+            cur[lf] = patch[lf]
     if "sla_minutes" in patch and patch["sla_minutes"] is not None:
         cur["sla_minutes"] = int(patch["sla_minutes"])
     if patch.get("note"):
@@ -315,6 +318,182 @@ def update_case(ch_query, ch_insert, case_id, patch, actor="admin"):
         ]
     upsert_case(ch_insert, cur)
     return get_case(ch_query, case_id)
+
+
+def attach_detections_to_case(ch_query, ch_insert, case_id, incident_ids=None, alert_ids=None, actor="admin"):
+    """Collect and merge correlated/retrospective incidents or raw SIEM alerts into an investigation."""
+    cur = get_case(ch_query, case_id)
+    if not cur:
+        return None
+    now_s = _utc_ms_now()
+    evidence = list(cur.get("evidence") or [])
+    seen_keys = set()
+    for ev in evidence:
+        aid = str(ev.get("alert_id") or "").strip()
+        if aid:
+            seen_keys.add(("alert", aid))
+        else:
+            seen_keys.add(("ev", str(ev.get("ts") or ""), str(ev.get("title") or "")))
+
+    sources = set(cur.get("sources") or [])
+    tactics = set(cur.get("mitre_tactics") or [])
+    techs = set(cur.get("mitre_techniques") or [])
+    ips = [x.strip() for x in str(cur.get("entity_ip") or "").split("<->") if x.strip()]
+    added = 0
+
+    for iid in [str(x).strip() for x in (incident_ids or []) if str(x).strip()]:
+        rows = (
+            ch_query(
+                """
+                SELECT
+                    incident_id, rule_id, rule_name, severity, entity_ip, entity_host,
+                    sources, mitre_tactics, mitre_techniques, toString(ci.first_seen) AS first_seen,
+                    story_summary, timeline_json
+                FROM rastrosoc.correlated_incidents AS ci FINAL
+                WHERE incident_id = {iid:String}
+                LIMIT 1
+                """,
+                {"iid": iid},
+            ).get("data")
+            or []
+        )
+        if not rows:
+            continue
+        r = rows[0]
+        try:
+            r_srcs = json.loads(r.get("sources") or "[]")
+            r_tacs = json.loads(r.get("mitre_tactics") or "[]")
+            r_techs = json.loads(r.get("mitre_techniques") or "[]")
+            tl = json.loads(r.get("timeline_json") or "[]")
+        except Exception:
+            r_srcs, r_tacs, r_techs, tl = [], [], [], []
+        sources.update(r_srcs)
+        tactics.update(r_tacs)
+        techs.update(r_techs)
+        for p in str(r.get("entity_ip") or "").split("<->"):
+            p = p.strip()
+            if p and p not in ips:
+                ips.append(p)
+        if not cur.get("incident_id"):
+            cur["incident_id"] = iid
+
+        if tl:
+            for item in tl:
+                aid = str(item.get("alert_id") or "").strip()
+                k = ("alert", aid) if aid else ("ev", str(item.get("ts") or ""), str(item.get("title") or ""))
+                if k in seen_keys:
+                    continue
+                seen_keys.add(k)
+                entry = dict(item)
+                entry["incident_id"] = iid
+                entry["rule_id"] = r.get("rule_id") or ""
+                entry["rule_name"] = r.get("rule_name") or ""
+                entry["origin"] = "correlation_retrospection"
+                if not entry.get("ts_wib") and entry.get("ts"):
+                    entry["ts_wib"] = utc_str_to_wib(entry.get("ts"))
+                evidence.append(entry)
+                added += 1
+        else:
+            k = ("ev", str(r.get("first_seen") or ""), str(r.get("rule_name") or iid))
+            if k not in seen_keys:
+                seen_keys.add(k)
+                evidence.append({
+                    "ts": r.get("first_seen") or "",
+                    "ts_wib": utc_str_to_wib(r.get("first_seen")),
+                    "source": ",".join(r_srcs) or "correlation",
+                    "rule_level": 12 if str(r.get("severity")).lower() == "critical" else 9,
+                    "title": r.get("story_summary") or r.get("rule_name") or iid,
+                    "entity_ip": r.get("entity_ip") or "",
+                    "mitre_ids": r_techs,
+                    "incident_id": iid,
+                    "rule_id": r.get("rule_id") or "",
+                    "rule_name": r.get("rule_name") or "",
+                    "origin": "correlation_retrospection",
+                })
+                added += 1
+
+    for aid in [str(x).strip() for x in (alert_ids or []) if str(x).strip()]:
+        arows = (
+            ch_query(
+                """
+                SELECT alert_id, toString(a.ts) AS ts, source, source_ip, src_ip, dst_ip,
+                       rule_id, rule_level, rule_description, det_title, mitre_ids
+                FROM rastrosoc.alerts AS a
+                WHERE alert_id = {aid:String}
+                LIMIT 1
+                """,
+                {"aid": aid},
+            ).get("data")
+            or []
+        )
+        if not arows:
+            continue
+        a = arows[0]
+        k = ("alert", aid)
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        src_val = a.get("source") or "siem"
+        sources.add(src_val)
+        mids = a.get("mitre_ids") or []
+        techs.update(mids)
+        eip = a.get("src_ip") or a.get("source_ip") or ""
+        if eip and eip not in ips:
+            ips.append(eip)
+        evidence.append({
+            "alert_id": aid,
+            "ts": a.get("ts") or "",
+            "ts_wib": utc_str_to_wib(a.get("ts")),
+            "source": src_val,
+            "rule_level": int(a.get("rule_level") or 0),
+            "title": a.get("det_title") or a.get("rule_description") or aid,
+            "entity_ip": eip,
+            "mitre_ids": mids,
+            "rule_id": a.get("rule_id") or "",
+            "origin": "siem_alert",
+        })
+        added += 1
+
+    cur["evidence"] = evidence
+    cur["sources"] = sorted(sources)
+    cur["mitre_tactics"] = sorted(tactics)
+    cur["mitre_techniques"] = sorted(techs)
+    if ips:
+        cur["entity_ip"] = " <-> ".join(ips[:6])
+    cur["notes"] = list(cur.get("notes") or []) + [
+        {"ts_wib": utc_str_to_wib(now_s), "author": actor, "note": f"Collected {added} detection(s) into investigation (total evidence: {len(evidence)})"}
+    ]
+    upsert_case(ch_insert, cur)
+    return get_case(ch_query, case_id)
+
+
+def detach_evidence_from_case(ch_query, ch_insert, case_id, index, actor="admin"):
+    """Remove an attached detection item by list index from an investigation."""
+    cur = get_case(ch_query, case_id)
+    if not cur:
+        return None
+    evidence = list(cur.get("evidence") or [])
+    idx = int(index)
+    if idx < 0 or idx >= len(evidence):
+        return cur
+    removed = evidence.pop(idx)
+    cur["evidence"] = evidence
+    now_s = _utc_ms_now()
+    cur["notes"] = list(cur.get("notes") or []) + [
+        {"ts_wib": utc_str_to_wib(now_s), "author": actor, "note": f"Removed detection from investigation: {str(removed.get('title') or '')[:80]}"}
+    ]
+    upsert_case(ch_insert, cur)
+    return get_case(ch_query, case_id)
+
+
+def delete_case(ch_query, case_id):
+    """Delete an investigation case synchronously from ClickHouse."""
+    ch_query(
+        "ALTER TABLE rastrosoc.cases DELETE WHERE case_id = {cid:String} SETTINGS mutations_sync = 1",
+        {"cid": str(case_id)},
+        fmt=None,
+    )
+    return True
 
 
 # ------------------------------------------------------------------ #2 Attack Graph & Entity Risk Scoring (RBA)
