@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus Agent Studio & Per-Company Governance Engine: Custom SKILL.md, Custom AI Agents, and Multi-Tenant Policy Profiles."""
+"""Rastro Agent Studio & Per-Company Governance Engine: Custom SKILL.md, Custom AI Agents, and Multi-Tenant Policy Profiles."""
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -48,7 +48,7 @@ IOA-003 (Volume Shadow Copy deletion), mass encryption activity, LSASS credentia
 ## Actions
 1. Immediately request **Host Isolation** (Tier 2 HITL Approval) for affected endpoints.
 2. Block C2 / exfiltration IPs at firewall connectors after human approval.
-3. Preserve forensic timeline in **WIB** and escalate to a Virtus Incident Case for UU PDP 3x24h SLA tracking.
+3. Preserve forensic timeline in **WIB** and escalate to a Rastro Incident Case for UU PDP 3x24h SLA tracking.
 """,
     "compliance_audit": """# Enterprise Compliance & Audit Verification SOP
 
@@ -108,7 +108,7 @@ DEFAULT_AGENTS = [
         "description": "Synthesizes board-level security posture, MITRE coverage, SLA KPIs, and regulatory compliance.",
         "model_slot": "triage",
         "model_override": "",
-        "system_prompt": "You are Virtus CISO Advisor. Write crisp executive briefings citing real compliance scores, open cases, and MITRE coverage.",
+        "system_prompt": "You are Rastro CISO Advisor. Write crisp executive briefings citing real compliance scores, open cases, and MITRE coverage.",
         "skills": ["executive-briefing"],
         "tools": ["get_compliance_posture", "get_mitre_matrix", "list_cases"],
         "tenant_id": "*",
@@ -220,8 +220,8 @@ INDUSTRY_PRESETS = {
 
 def resolve_tenant_governance(tenant_id, cfg):
     """Merge per-company policy & governance overrides onto global defaults."""
-    tid = str(tenant_id or "virtus-hq").strip() or "virtus-hq"
-    tenants = cfg.get("tenants") or [{"id": "virtus-hq", "name": "Virtus HQ (Default)", "cidrs": ["10.100.0.0/16"], "sla_minutes": 60}]
+    tid = str(tenant_id or "rastro-hq").strip() or "rastro-hq"
+    tenants = cfg.get("tenants") or [{"id": "rastro-hq", "name": "Rastro HQ (Default)", "cidrs": ["10.100.0.0/16"], "sla_minutes": 60}]
     ten_obj = next((t for t in tenants if t.get("id") == tid), tenants[0])
 
     g_pol = cfg.get("policy") or {}
@@ -269,7 +269,7 @@ def resolve_tenant_governance(tenant_id, cfg):
     }
 
 
-def evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id="virtus-hq"):
+def evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id="rastro-hq"):
     """Evaluate dynamic per-company compliance frameworks + custom company controls."""
     profile = resolve_tenant_governance(tenant_id, cfg)
     pol = profile["policy"]
@@ -277,19 +277,19 @@ def evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id=
     enabled_fws = gov["enabled_frameworks"]
 
     try:
-        a_stats = (ch_query("SELECT count() AS total, uniqExact(source_ip) AS sensors FROM virtus_siem.alerts").get("data") or [{}])[0]
+        a_stats = (ch_query("SELECT count() AS total, uniqExact(source_ip) AS sensors FROM rastrosoc.alerts").get("data") or [{}])[0]
     except Exception:
         a_stats = {"total": 0, "sensors": 0}
     try:
-        case_rows = ch_query("SELECT status, sla_minutes FROM virtus_siem.cases FINAL").get("data") or []
+        case_rows = ch_query("SELECT status, sla_minutes FROM rastrosoc.cases FINAL").get("data") or []
     except Exception:
         case_rows = []
     try:
-        ioc_cnt = int((ch_query("SELECT count() AS c FROM virtus_siem.ioc_watchlist FINAL").get("data") or [{}])[0].get("c") or 0)
+        ioc_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.ioc_watchlist FINAL").get("data") or [{}])[0].get("c") or 0)
     except Exception:
         ioc_cnt = 0
     try:
-        corr_cnt = int((ch_query("SELECT count() AS c FROM virtus_siem.correlated_incidents FINAL").get("data") or [{}])[0].get("c") or 0)
+        corr_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.correlated_incidents FINAL").get("data") or [{}])[0].get("c") or 0)
     except Exception:
         corr_cnt = 0
 

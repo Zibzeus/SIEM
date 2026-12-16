@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus RTR (CrowdStrike Falcon Real Time Response) Engine:
+"""Rastro RTR (CrowdStrike Falcon Real Time Response) Engine:
 Interactive endpoint command shell, live inventory/telemetry triage, cloud scripts & RBAC/Audit."""
 import base64
 import hashlib
@@ -20,11 +20,11 @@ from edr_ioa import DEFAULT_IOA_RULES, get_sensor_telemetry, list_edr_agents, sc
 from mitre_seams import _get_endpoint_jwt
 
 RTR_VERSION = "2.0.0"
-RTR_SESSIONS_DIR = "/var/lib/virtus-siem/rtr_sessions"
-RTR_JOBS_DIR = "/var/lib/virtus-siem/rtr_jobs"
-RTR_STATUS_PATH = "/var/lib/virtus-siem/rtr_status.json"
+RTR_SESSIONS_DIR = "/var/lib/rastrosoc/rtr_sessions"
+RTR_JOBS_DIR = "/var/lib/rastrosoc/rtr_jobs"
+RTR_STATUS_PATH = "/var/lib/rastrosoc/rtr_status.json"
 SHARED_DEFAULT_DIR = "/var/ossec/etc/shared/default"
-VIRTUS_ASSETS_DIR = "/var/www/virtus-assets"
+RASTRO_ASSETS_DIR = "/var/www/rastro-assets"
 
 DEFAULT_RTR_SCRIPTS = [
     {
@@ -96,8 +96,8 @@ RTR_COMMANDS_META = sorted(list(READ_VERBS | ACTIVE_VERBS | ADMIN_VERBS))
 
 def _clean_rtr_output(val):
     s = str(val or "")
-    s = re.sub(r"\bwazuh\b", "virtus-siem-core", s, flags=re.IGNORECASE)
-    return re.sub(r"wazuh", "virtus", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bwazuh\b", "rastrosoc-core", s, flags=re.IGNORECASE)
+    return re.sub(r"wazuh", "rastro", s, flags=re.IGNORECASE)
 
 
 def _utc_now_ms():
@@ -211,7 +211,7 @@ def _resolve_sensor(cfg, sensor_id_or_name):
     if not s:
         s = {
             "id": "000",
-            "name": "virtus-siem-core",
+            "name": "rastrosoc-core",
             "ip": "10.100.31.111",
             "os": "Ubuntu 22.04",
             "platform": "ubuntu",
@@ -224,7 +224,7 @@ def _resolve_sensor(cfg, sensor_id_or_name):
 def create_rtr_session(cfg, ch_insert, sensor_id, operator):
     sensor = _resolve_sensor(cfg, sensor_id)
     is_win = "win" in str(sensor.get("platform") or sensor.get("os") or "").lower()
-    default_cwd = "C:\\" if is_win else ("/opt/virtus-siem" if sensor.get("is_core") else "/root")
+    default_cwd = "C:\\" if is_win else ("/opt/rastrosoc" if sensor.get("is_core") else "/root")
     now_utc = _utc_now_ms()
     sess = {
         "session_id": "rtr-" + uuid.uuid4().hex[:10],
@@ -246,7 +246,7 @@ def create_rtr_session(cfg, ch_insert, sensor_id, operator):
     save_rtr_session(sess)
     try:
         ch_insert(
-            "virtus_siem.rtr_sessions",
+            "rastrosoc.rtr_sessions",
             [
                 {
                     "session_id": sess["session_id"],
@@ -310,7 +310,7 @@ def list_rtr_history(ch_query, sensor_id="", session_id="", limit=80):
             SELECT cmd_id, session_id, sensor_id, sensor_name, toString(c.ts) AS ts,
                    operator, command, tier, transport, exit_code, duration_ms,
                    stdout, stderr, policy_decision
-            FROM virtus_siem.rtr_commands AS c
+            FROM rastrosoc.rtr_commands AS c
             {where_sql}
             ORDER BY c.ts DESC
             LIMIT {lim}
@@ -340,13 +340,13 @@ def build_rtr_deploy_snippet(os_type="windows", server_ip="10.100.31.111"):
     if "win" in ok:
         cmd = (
             f"[Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
-            f"$u=\"$env:TEMP\\virtus-self-update.ps1\"; "
-            f"Invoke-WebRequest -Uri \"https://{srv}/virtus-assets/virtus-self-update.ps1\" -OutFile $u -UseBasicParsing; "
+            f"$u=\"$env:TEMP\\rastro-self-update.ps1\"; "
+            f"Invoke-WebRequest -Uri \"https://{srv}/rastro-assets/rastro-self-update.ps1\" -OutFile $u -UseBasicParsing; "
             f"& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $u -ServerIP \"{srv}\""
         )
         notes = "1-Time Legacy Bootstrap: installs thin launcher + RTR Core v2.0 + hourly Auto-Updater task (self-updates whenever server is reachable)."
     else:
-        cmd = f"curl -skL 'https://{srv}/virtus-assets/virtus-self-update.sh' | sudo bash -s -- --server {srv}"
+        cmd = f"curl -skL 'https://{srv}/rastro-assets/rastro-self-update.sh' | sudo bash -s -- --server {srv}"
         notes = "1-Time Legacy Bootstrap: installs thin launcher + RTR Core v2.0 + hourly cron auto-updater on legacy Linux/macOS sensors."
     return {"os": "windows" if "win" in ok else "linux", "server_ip": srv, "command": cmd, "notes": notes}
 
@@ -364,8 +364,8 @@ def _sha256_file(path):
 
 def sync_rtr_core_to_shared(cfg):
     """Build manifest & push RTR Core scripts into /var/ossec/etc/shared/default/ (1514/TCP auto-sync)."""
-    ps1_src = os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-core.ps1")
-    py_src = os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-core.py")
+    ps1_src = os.path.join(RASTRO_ASSETS_DIR, "rastro-rtr-core.ps1")
+    py_src = os.path.join(RASTRO_ASSETS_DIR, "rastro-rtr-core.py")
     sha_ps1 = _sha256_file(ps1_src) if os.path.exists(ps1_src) else ""
     sha_py = _sha256_file(py_src) if os.path.exists(py_src) else ""
     manifest = {
@@ -377,24 +377,24 @@ def sync_rtr_core_to_shared(cfg):
     man_json = json.dumps(manifest, indent=2)
 
     synced = []
-    if os.path.isdir(VIRTUS_ASSETS_DIR):
-        with open(os.path.join(VIRTUS_ASSETS_DIR, "virtus-rtr-manifest.json"), "w") as f:
+    if os.path.isdir(RASTRO_ASSETS_DIR):
+        with open(os.path.join(RASTRO_ASSETS_DIR, "rastro-rtr-manifest.json"), "w") as f:
             f.write(man_json)
-        synced.append("virtus-rtr-manifest.json (https)")
+        synced.append("rastro-rtr-manifest.json (https)")
 
     if os.path.isdir(SHARED_DEFAULT_DIR):
-        for fname in ("virtus-rtr-core.ps1", "virtus-rtr-core.py"):
-            src_f = os.path.join(VIRTUS_ASSETS_DIR, fname)
+        for fname in ("rastro-rtr-core.ps1", "rastro-rtr-core.py"):
+            src_f = os.path.join(RASTRO_ASSETS_DIR, fname)
             dst_f = os.path.join(SHARED_DEFAULT_DIR, fname)
             if os.path.exists(src_f):
                 shutil.copy2(src_f, dst_f)
                 os.chmod(dst_f, 0o660)
                 synced.append(f"{fname} (shared/default)")
-        dst_man = os.path.join(SHARED_DEFAULT_DIR, "virtus-rtr-manifest.json")
+        dst_man = os.path.join(SHARED_DEFAULT_DIR, "rastro-rtr-manifest.json")
         with open(dst_man, "w") as f:
             f.write(man_json)
         os.chmod(dst_man, 0o660)
-        synced.append("virtus-rtr-manifest.json (shared/default)")
+        synced.append("rastro-rtr-manifest.json (shared/default)")
 
     return {"ok": True, "rtr_version": RTR_VERSION, "synced_files": synced, **manifest}
 
@@ -416,17 +416,17 @@ def probe_sensor_rtr(cfg, sensor_id):
 
     is_win = "win" in str(sensor.get("platform") or sensor.get("os") or "").lower()
     job_id = "probe-" + uuid.uuid4().hex[:10]
-    ar_cmd = "!virtus-rtr.cmd" if is_win else "!virtus-rtr"
+    ar_cmd = "!rastro-rtr.cmd" if is_win else "!rastro-rtr"
     siem_ip = "10.100.31.111"
     for s in (cfg.get("seams") or []):
-        if s.get("id") == "edr-virtus" and s.get("ip"):
+        if s.get("id") == "edr-rastro" and s.get("ip"):
             siem_ip = s["ip"]
             break
     rtr_payload = {
         "action": "ping",
         "job_id": job_id,
         "sensor_id": aid,
-        "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
+        "callback_url": f"https://{siem_ip}/rastro-api/rtr/callback",
         "token": cfg.get("rtr_callback_token", ""),
     }
     try:
@@ -458,7 +458,7 @@ def probe_sensor_rtr(cfg, sensor_id):
 
 
 def _controller_get(cfg, path):
-    edr_seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == "edr-virtus"), None)
+    edr_seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == "edr-rastro"), None)
     base_url = ((edr_seam or {}).get("base_url") or "https://127.0.0.1:55000").rstrip("/")
     tok = _get_endpoint_jwt(base_url)
     r = requests.get(f"{base_url}{path}", headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=8)
@@ -468,7 +468,7 @@ def _controller_get(cfg, path):
 
 
 def _controller_put_ar(cfg, agent_id, command_name, alert_data=None, arguments=None):
-    edr_seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == "edr-virtus"), None)
+    edr_seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == "edr-rastro"), None)
     base_url = ((edr_seam or {}).get("base_url") or "https://127.0.0.1:55000").rstrip("/")
     tok = _get_endpoint_jwt(base_url)
     body = {"command": command_name}
@@ -525,7 +525,7 @@ def _help_text(sensor):
     is_win = "win" in str(sensor.get("platform") or sensor.get("os") or "").lower()
     shell_mode = "Local Core Shell" if sensor.get("is_core") else ("Remote Active-Response Shell (Windows)" if is_win else "Remote Active-Response Shell (Linux)")
     return (
-        f"Virtus Real Time Response (RTR) — Sensor #{sensor['id']} ({_clean_rtr_output(sensor['name'])}, {sensor['ip']})\n"
+        f"Rastro Real Time Response (RTR) — Sensor #{sensor['id']} ({_clean_rtr_output(sensor['name'])}, {sensor['ip']})\n"
         f"Shell Transport: {shell_mode}\n\n"
         "LIVE INVENTORY & TELEMETRY COMMANDS (TIER0_READ — Always Instant):\n"
         "  sysinfo                   OS, CPU, RAM & sensor hardware profile\n"
@@ -543,7 +543,7 @@ def _help_text(sensor):
         "  ls [dir] | cat <file>     List files / print file contents\n"
         "  hash <file>               Compute SHA-256 hash of a file\n"
         "  run <cmd> | shell <cmd>   Execute arbitrary OS command on the endpoint\n"
-        "  runscript <name>          Execute saved Virtus Cloud Script on the endpoint\n\n"
+        "  runscript <name>          Execute saved Rastro Cloud Script on the endpoint\n\n"
         "CONTAINMENT & ADMIN COMMANDS (TIER1_ACTIVE / TIER2_ADMIN — Policy + Audit):\n"
         "  kill <pid>                Terminate a running process by PID\n"
         "  blockip <ip>              Block IP via endpoint firewall / route-null\n"
@@ -707,20 +707,20 @@ def _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append
     if verb == "self-update":
         siem_ip = "10.100.31.111"
         for s in (cfg.get("seams") or []):
-            if s.get("id") == "edr-virtus" and s.get("ip"):
+            if s.get("id") == "edr-rastro" and s.get("ip"):
                 siem_ip = s["ip"]
                 break
         if sensor.get("is_core"):
             sync_res = sync_rtr_core_to_shared(cfg)
             return 0, "local-core+shared", f"Core RTR v{RTR_VERSION} synced to 1514/TCP shared/default:\n" + "\n".join(f"- {f}" for f in sync_res.get("synced_files", [])), ""
         job_id = "upd-" + uuid.uuid4().hex[:10]
-        ar_cmd = "!virtus-rtr.cmd" if is_win else "!virtus-rtr"
+        ar_cmd = "!rastro-rtr.cmd" if is_win else "!rastro-rtr"
         rtr_payload = {
             "action": "self_update",
             "job_id": job_id,
             "sensor_id": aid,
             "server_ip": siem_ip,
-            "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
+            "callback_url": f"https://{siem_ip}/rastro-api/rtr/callback",
             "token": cfg.get("rtr_callback_token", ""),
         }
         _controller_put_ar(cfg, aid, ar_cmd, alert_data={"rtr": rtr_payload})
@@ -752,7 +752,7 @@ def _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append
             "proposed_params": json.dumps({"agent_id": aid, "sensor_name": sensor["name"]}),
             "ai_verdict": "Operator RTR Requested",
             "ai_confidence": 99,
-            "ai_summary": f"Operator {operator} initiated isolate from Virtus RTR console on sensor #{aid} ({sensor['name']}).",
+            "ai_summary": f"Operator {operator} initiated isolate from Rastro RTR console on sensor #{aid} ({sensor['name']}).",
             "cited_evidence": f"rtr_session sensor_id={aid} ip={target}",
             "status": "PENDING",
             "decided_by": "",
@@ -761,7 +761,7 @@ def _run_zero_install_cmd(cfg, ch_query, ch_insert, evaluate_policy_gate, append
             "human_verdict": "",
             "execution_result": "",
         }
-        ch_insert("virtus_siem.approval_queue", [approval])
+        ch_insert("rastrosoc.approval_queue", [approval])
         return 0, "hitl-gate", f"Queued HITL Isolation Approval {app_id} for {sensor['name']} ({target}). Review in HITL Approvals.", ""
 
     return None, "", "", ""
@@ -861,14 +861,14 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
                 if any(rx.search(os_cmd) for rx in DANGEROUS_PATTERNS):
                     rc, trans, out, err, pol = 126, "safety-guard", "", "BLOCKED_BY_SAFETY_GUARD: Destructive script payload blocked.", "BLOCKED_BY_SAFETY_GUARD"
                 elif sensor.get("is_core"):
-                    cur_cwd = sess.get("cwd") or "/opt/virtus-siem"
+                    cur_cwd = sess.get("cwd") or "/opt/rastrosoc"
                     if not os.path.isdir(cur_cwd):
                         cur_cwd = "/"
-                    wrapped = f'{os_cmd}\n__rc=$?\necho "___VIRTUS_CWD___:$(pwd)"\nexit $__rc'
+                    wrapped = f'{os_cmd}\n__rc=$?\necho "___RASTRO_CWD___:$(pwd)"\nexit $__rc'
                     p = subprocess.run(["/bin/bash", "-c", wrapped], cwd=cur_cwd, capture_output=True, text=True, timeout=15)
                     raw_out = p.stdout or ""
-                    if "___VIRTUS_CWD___:" in raw_out:
-                        body, _, tail = raw_out.rpartition("___VIRTUS_CWD___:")
+                    if "___RASTRO_CWD___:" in raw_out:
+                        body, _, tail = raw_out.rpartition("___RASTRO_CWD___:")
                         out = body.rstrip("\n")
                         cand = tail.strip().splitlines()[0].strip() if tail.strip() else cur_cwd
                         if cand and os.path.isdir(cand):
@@ -881,10 +881,10 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
                 else:
                     # Dispatch remote Active Response & await callback
                     job_id = "rtrj-" + uuid.uuid4().hex[:10]
-                    ar_cmd = "!virtus-rtr.cmd" if is_win else "!virtus-rtr"
+                    ar_cmd = "!rastro-rtr.cmd" if is_win else "!rastro-rtr"
                     siem_ip = "10.100.31.111"
                     for s in (cfg.get("seams") or []):
-                        if s.get("id") == "edr-virtus" and s.get("ip"):
+                        if s.get("id") == "edr-rastro" and s.get("ip"):
                             siem_ip = s["ip"]
                             break
                     rtr_payload = {
@@ -893,7 +893,7 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
                         "sensor_id": sensor["id"],
                         "cmd_b64": base64.b64encode(os_cmd.encode("utf-8")).decode("ascii"),
                         "cwd": sess.get("cwd") or ("C:\\" if is_win else "/root"),
-                        "callback_url": f"https://{siem_ip}/virtus-api/rtr/callback",
+                        "callback_url": f"https://{siem_ip}/rastro-api/rtr/callback",
                         "token": cfg.get("rtr_callback_token", ""),
                         "timeout": 15,
                     }
@@ -956,7 +956,7 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
     }
     try:
         ch_insert(
-            "virtus_siem.rtr_commands",
+            "rastrosoc.rtr_commands",
             [
                 {
                     "cmd_id": rec["cmd_id"],
@@ -982,7 +982,7 @@ def execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_a
     append_audit(
         "rtr_command",
         operator,
-        "virtus_rtr",
+        "rastro_rtr",
         f"{verb} ({tier})",
         target=f"{sensor['id']}:{_clean_rtr_output(sensor['name'])}",
         policy_decision=pol,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus EDR Sensor Fleet, Process Command-Line Explorer & Behavioral IOA Engine."""
+"""Rastro EDR Sensor Fleet, Process Command-Line Explorer & Behavioral IOA Engine."""
 import hashlib
 import json
 import os
@@ -137,7 +137,7 @@ DEFAULT_IOA_RULES = [
         "tactic": "Defense Evasion",
         "mitre_id": "T1055",
         "severity": "critical",
-        "pattern": r"(?i)(?:ptrace|init_module|finit_module|delete_module|virtus_kernel_|insmod\s+|modprobe\s+)",
+        "pattern": r"(?i)(?:ptrace|init_module|finit_module|delete_module|rastro_kernel_|insmod\s+|modprobe\s+)",
         "description": "Detects low-level Linux kernel syscalls (ptrace process injection, kernel module load, setuid/setgid).",
         "enabled": True,
     },
@@ -147,8 +147,8 @@ DEFAULT_IOA_RULES = [
 def _clean_sensor_name(val):
     s = str(val or "").strip()
     if s.lower() == "wazuh":
-        return "virtus-siem-core"
-    return re.sub(r"wazuh", "virtus", s, flags=re.IGNORECASE)
+        return "rastrosoc-core"
+    return re.sub(r"wazuh", "rastro", s, flags=re.IGNORECASE)
 
 
 def _clean_dict(d):
@@ -164,7 +164,7 @@ def _clean_dict(d):
 
 
 def _load_rtr_status_map():
-    p = "/var/lib/virtus-siem/rtr_status.json"
+    p = "/var/lib/rastrosoc/rtr_status.json"
     try:
         with open(p, "r") as f:
             return json.load(f) or {}
@@ -174,17 +174,17 @@ def _load_rtr_status_map():
 
 def _get_server_baselines(agents_raw):
     """Compute core sensor, RTR manifest, and policy bundle baselines without exposing internal names."""
-    latest_agent_version = "Virtus EDR v4.14.10"
+    latest_agent_version = "Rastro EDR v4.14.10"
     for a in agents_raw or []:
         if str(a.get("id") or "") == "000":
             raw_v = str(a.get("version") or "").strip()
             if raw_v:
-                latest_agent_version = re.sub(r"wazuh", "Virtus EDR", raw_v, flags=re.IGNORECASE)
+                latest_agent_version = re.sub(r"wazuh", "Rastro EDR", raw_v, flags=re.IGNORECASE)
             break
 
     latest_rtr_version = "2.0.0"
     try:
-        with open("/var/www/virtus-assets/virtus-rtr-manifest.json", "r") as mf:
+        with open("/var/www/rastro-assets/rastro-rtr-manifest.json", "r") as mf:
             mdata = json.load(mf) or {}
             if mdata.get("version"):
                 latest_rtr_version = str(mdata["version"]).strip()
@@ -226,7 +226,7 @@ def _extract_os_build(os_info):
 def list_edr_agents(cfg):
     """Fetch enrolled endpoint sensors via local controller API and return white-labeled WIB fleet inventory."""
     seams = cfg.get("seams") or []
-    edr_seam = next((s for s in seams if s.get("id") == "edr-virtus"), None)
+    edr_seam = next((s for s in seams if s.get("id") == "edr-rastro"), None)
     base_url = (edr_seam or {}).get("base_url") or "https://127.0.0.1:55000"
     rtr_map = _load_rtr_status_map()
 
@@ -265,8 +265,8 @@ def list_edr_agents(cfg):
         os_str = _clean_sensor_name(os_str)
         os_arch = _clean_sensor_name(str(os_info.get("arch") or ""))
         os_build = _extract_os_build(os_info)
-        ver_raw = str(a.get("version") or "Virtus EDR v4.14.10")
-        ver = re.sub(r"wazuh", "Virtus EDR", ver_raw, flags=re.IGNORECASE)
+        ver_raw = str(a.get("version") or "Rastro EDR v4.14.10")
+        ver = re.sub(r"wazuh", "Rastro EDR", ver_raw, flags=re.IGNORECASE)
         version_status = "up_to_date" if (ver == latest_agent_ver) else "outdated"
         status_raw = str(a.get("status") or "unknown").lower()
         is_core = aid == "000"
@@ -299,7 +299,7 @@ def list_edr_agents(cfg):
                 "os_arch": os_arch,
                 "os_build": os_build,
                 "platform": _clean_sensor_name(os_plat).lower(),
-                "version": ver or "Virtus EDR v4.14.10",
+                "version": ver or "Rastro EDR v4.14.10",
                 "version_status": version_status,
                 "status": status_raw,
                 "groups": a.get("group") or ["default"],
@@ -347,48 +347,48 @@ def build_installer_instructions(os_type="windows", server_ip="10.100.31.111", s
     sname = re.sub(r"[^a-zA-Z0-9_.-]", "", str(sensor_name or ""))
 
     if os_k == "windows":
-        script_url = f"https://{srv}/virtus-assets/install-virtus-edr.ps1"
+        script_url = f"https://{srv}/rastro-assets/install-rastro-edr.ps1"
         extra = "" if include_cmd_capture else " -SkipSysmon"
         name_arg = f" -SensorName '{sname}'" if sname else ""
         cmd = (
             f"powershell -NoProfile -ExecutionPolicy Bypass -Command \""
             f"[System.Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
             f"iex ((New-Object Net.WebClient).DownloadString('{script_url}'));\" "
-            f"# Or download & run: .\\install-virtus-edr.ps1 -ServerIP {srv}{name_arg} -Group {grp}{extra}"
+            f"# Or download & run: .\\install-rastro-edr.ps1 -ServerIP {srv}{name_arg} -Group {grp}{extra}"
         )
         direct_cmd = (
             f"[Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
-            f"Invoke-WebRequest -Uri '{script_url}' -OutFile \"$env:TEMP\\install-virtus-edr.ps1\"; "
-            f"& \"$env:TEMP\\install-virtus-edr.ps1\" -ServerIP '{srv}'{name_arg} -Group '{grp}'{extra}"
+            f"Invoke-WebRequest -Uri '{script_url}' -OutFile \"$env:TEMP\\install-rastro-edr.ps1\"; "
+            f"& \"$env:TEMP\\install-rastro-edr.ps1\" -ServerIP '{srv}'{name_arg} -Group '{grp}'{extra}"
         )
         features = [
             "Silent MSI install & auto-enroll (port 1515/TCP) + telemetry TLS stream (1514/TCP)",
             "Enables Windows EventID 4688 Process Creation CommandLine + PowerShell 4104 ScriptBlock Logging",
-            "Installs Sysmon64 + Virtus XML (EventID 1 Process/CmdLine, 3 Network, 10 LSASS, 11 File, 13 Registry, 22 DNS)" if include_cmd_capture else "Sysmon skipped (-SkipSysmon); 4688 & 4104 remain active",
+            "Installs Sysmon64 + Rastro XML (EventID 1 Process/CmdLine, 3 Network, 10 LSASS, 11 File, 13 Registry, 22 DNS)" if include_cmd_capture else "Sysmon skipped (-SkipSysmon); 4688 & 4104 remain active",
         ]
     elif os_k == "macos":
-        script_url = f"https://{srv}/virtus-assets/install-virtus-edr-macos.sh"
+        script_url = f"https://{srv}/rastro-assets/install-rastro-edr-macos.sh"
         name_arg = f" --name {sname}" if sname else ""
         direct_cmd = f"curl -skL '{script_url}' | sudo bash -s -- --server {srv}{name_arg} --group {grp}"
         features = [
             "Auto-detects Apple Silicon (arm64) vs Intel (x86_64)",
-            "Installs sensor daemon and enrolls to Virtus SIEM",
+            "Installs sensor daemon and enrolls to RastroSOC",
         ]
     else:
-        script_url = f"https://{srv}/virtus-assets/install-virtus-edr.sh"
+        script_url = f"https://{srv}/rastro-assets/install-rastro-edr.sh"
         name_arg = f" --name {sname}" if sname else ""
         no_aud = "" if include_cmd_capture else " --no-auditd"
         direct_cmd = f"curl -skL '{script_url}' | sudo bash -s -- --server {srv}{name_arg} --group {grp}{no_aud}"
         features = [
             "Auto-detects Ubuntu/Debian (apt) & RHEL/Rocky/CentOS (yum/dnf)",
-            "Configures auditd execve syscall logging (-k virtus_execve) capturing every executed Linux command & arguments" if include_cmd_capture else "auditd capture skipped (--no-auditd)",
+            "Configures auditd execve syscall logging (-k rastro_execve) capturing every executed Linux command & arguments" if include_cmd_capture else "auditd capture skipped (--no-auditd)",
         ]
 
     return {
         "os": os_k,
         "server_ip": srv,
         "script_url": script_url,
-        "sysmon_xml_url": f"https://{srv}/virtus-assets/virtus-sysmon.xml",
+        "sysmon_xml_url": f"https://{srv}/rastro-assets/rastro-sysmon.xml",
         "command": direct_cmd,
         "features": features,
         "ports_required": ["1514/TCP (Encrypted Sensor Telemetry)", "1515/TCP (Zero-Touch Enrollment)", "443/TCP (Installer Script Pull)"],
@@ -527,7 +527,7 @@ def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80
                 proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
                 kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
                 ioa_id, ioa_name, full_log
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where_sql}
             ORDER BY a.ts DESC
             LIMIT {lim}
@@ -541,7 +541,7 @@ def search_process_telemetry(ch_query, q="", host="", time_range="24h", limit=80
     return {"range": time_range, "count": len(out), "processes": out}
 
 
-def _build_falcon_tree_from_rows(rows, root_label="Virtus Sensor Telemetry", root_ip="", root_os=""):
+def _build_falcon_tree_from_rows(rows, root_label="Rastro Sensor Telemetry", root_ip="", root_os=""):
     """Build an interactive CrowdStrike Falcon Threat / Process Execution Tree JSON with WIB & Kernel metadata."""
     sev_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
     nodes_map = {}
@@ -764,7 +764,7 @@ def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=
             "ip": aid_s,
             "os": "Network / Syslog Sensor",
             "platform": "network",
-            "version": "Virtus Stream",
+            "version": "Rastro Stream",
             "status": "active",
             "groups": ["network"],
             "last_keepalive_wib": "-",
@@ -781,7 +781,7 @@ def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=
         clauses.append(
             "((a.agent_id IN ('000', '') AND a.source = 'endpoint') "
             "OR positionCaseInsensitive(a.agent_name, 'wazuh') > 0 "
-            "OR positionCaseInsensitive(a.agent_name, 'virtus') > 0 "
+            "OR positionCaseInsensitive(a.agent_name, 'rastro') > 0 "
             "OR a.source_ip = '10.100.31.111')"
         )
     elif is_enrolled:
@@ -817,7 +817,7 @@ def get_sensor_telemetry(cfg, ch_query, agent_id, q="", time_range="24h", limit=
                 proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
                 kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
                 ioa_id, ioa_name, full_log
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where_sql}
             ORDER BY a.ts DESC
             LIMIT {lim}
@@ -894,7 +894,7 @@ def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", t
         clauses.append("(src_ip = {eip:String} OR dst_ip = {eip:String} OR source_ip = {eip:String})")
     if incident_id.strip():
         inc_rows = ch_query(
-            "SELECT entity_ip FROM virtus_siem.correlated_incidents WHERE incident_id = {iid:String} LIMIT 1",
+            "SELECT entity_ip FROM rastrosoc.correlated_incidents WHERE incident_id = {iid:String} LIMIT 1",
             {"iid": incident_id.strip()},
         ).get("data") or []
         if inc_rows and inc_rows[0].get("entity_ip"):
@@ -912,7 +912,7 @@ def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", t
                 proc_name, proc_cmd, proc_parent, proc_user, proc_pid,
                 kernel_syscall, kernel_ppid, kernel_uid, kernel_cwd, kernel_exe,
                 ioa_id, ioa_name, full_log
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where_sql}
             ORDER BY (ioa_id != '' OR kernel_syscall != '' OR proc_cmd != '') DESC, a.rule_level DESC, a.ts DESC
             LIMIT 120
@@ -921,7 +921,7 @@ def build_falcon_attack_graph(ch_query, host="", entity_ip="", incident_id="", t
         ).get("data")
         or []
     )
-    graph = _build_falcon_tree_from_rows(rows, root_label=host or entity_ip or "virtus-siem-core")
+    graph = _build_falcon_tree_from_rows(rows, root_label=host or entity_ip or "rastrosoc-core")
     graph["range"] = time_range
     graph["filter"] = {"host": host, "entity_ip": entity_ip, "incident_id": incident_id}
     return graph
@@ -938,7 +938,7 @@ def scan_behavioral_ioas(ch_query, ioa_rules, time_range="30d"):
                 toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
                 agent_name, source, source_ip, src_ip, mitre_ids, det_title,
                 proc_name, proc_cmd, proc_parent, proc_user, ioa_id, ioa_name, full_log
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where_sql}
             ORDER BY a.ts DESC
             LIMIT 4000

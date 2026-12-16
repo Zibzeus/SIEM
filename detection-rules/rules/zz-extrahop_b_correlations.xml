@@ -143,7 +143,7 @@
     <same_field>detection.src_ip</same_field>
     <description>Correlated Kill-Chain Burst: $(detection.src_ip) triggered 3+ NDR detections within 10 minutes</description>
     <mitre><id>T1071</id><id>T1021</id></mitre>
-    <group>virtus_correlation,extrahop_correlation,killchain,</group>
+    <group>rastro_correlation,extrahop_correlation,killchain,</group>
   </rule>
 
   <!-- ======================================================================
@@ -155,7 +155,7 @@
     <same_field>detection.src_ip</same_field>
     <description>Correlated IDS Escalation: $(detection.src_ip) triggered IDS alert followed by High/Critical NDR detection within 15m</description>
     <mitre><id>T1190</id><id>T1071</id></mitre>
-    <group>virtus_correlation,extrahop_correlation,escalation,</group>
+    <group>rastro_correlation,extrahop_correlation,escalation,</group>
   </rule>
 
   <!-- ======================================================================
@@ -166,7 +166,7 @@
     <if_sid>101050</if_sid>
     <description>Correlated Cross-Source Incident: Endpoint PAM login (5501) followed by NDR detection within 15m</description>
     <mitre><id>T1078</id><id>T1021</id></mitre>
-    <group>virtus_correlation,cross_source_correlation,</group>
+    <group>rastro_correlation,cross_source_correlation,</group>
   </rule>
 
   <!-- ======================================================================
@@ -176,7 +176,7 @@
     <if_matched_sid>101052</if_matched_sid>
     <description>Correlated Critical Campaign: 2+ Critical NDR detections (risk>=80) observed within 10 minutes</description>
     <mitre><id>T1071</id><id>T1486</id></mitre>
-    <group>virtus_correlation,extrahop_correlation,critical_campaign,</group>
+    <group>rastro_correlation,extrahop_correlation,critical_campaign,</group>
   </rule>
 
 </group>

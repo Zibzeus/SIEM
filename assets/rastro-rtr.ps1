@@ -1,4 +1,4 @@
-# Virtus EDR Real Time Response (RTR) Core Engine v2.0.0 (Windows PowerShell)
+# Rastro EDR Real Time Response (RTR) Core Engine v2.0.0 (Windows PowerShell)
 param([string]$CoreSource = "local")
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -23,11 +23,11 @@ if (-not $rtr -or -not $rtr.job_id -or -not $rtr.callback_url) { exit 0 }
 Add-Type @"
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
-public class VirtusRtrTrustAll : ICertificatePolicy {
+public class RastroRtrTrustAll : ICertificatePolicy {
     public bool CheckValidationResult(ServicePoint s, X509Certificate c, WebRequest w, int p) { return true; }
 }
 "@
-[System.Net.ServicePointManager]::CertificatePolicy = New-Object VirtusRtrTrustAll
+[System.Net.ServicePointManager]::CertificatePolicy = New-Object RastroRtrTrustAll
 
 $jobId = [string]$rtr.job_id
 $sensorId = [string]$rtr.sensor_id
@@ -51,7 +51,7 @@ function Send-RtrCallback($exitCode, $stdout, $stderr, $newCwd, $durMs) {
     duration_ms = [int]$durMs
   } | ConvertTo-Json -Compress
   try {
-    Invoke-RestMethod -Uri $cbUrl -Method Post -Headers @{ "X-Virtus-RTR-Token" = $token } -ContentType "application/json" -Body $body -TimeoutSec 10 | Out-Null
+    Invoke-RestMethod -Uri $cbUrl -Method Post -Headers @{ "X-Rastro-RTR-Token" = $token } -ContentType "application/json" -Body $body -TimeoutSec 10 | Out-Null
   } catch {}
 }
 
@@ -63,9 +63,9 @@ if ($action -eq "ping") {
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 if ($action -eq "self_update") {
   $srv = if ($rtr.server_ip) { [string]$rtr.server_ip } else { "10.100.31.111" }
-  $tmpUpd = "$env:TEMP\virtus-self-update.ps1"
+  $tmpUpd = "$env:TEMP\rastro-self-update.ps1"
   try {
-    Invoke-WebRequest -Uri "https://$srv/virtus-assets/virtus-self-update.ps1" -OutFile $tmpUpd -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$srv/rastro-assets/rastro-self-update.ps1" -OutFile $tmpUpd -UseBasicParsing
     $outStr = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmpUpd -ServerIP $srv 2>&1 | Out-String
     $sw.Stop()
     Send-RtrCallback 0 $outStr "" $cwd $sw.ElapsedMilliseconds

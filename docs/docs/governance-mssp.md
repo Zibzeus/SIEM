@@ -1,6 +1,6 @@
 # Governance per Perusahaan, HITL, MSSP & Watchdog
 
-Setiap perusahaan/tenant di **Virtus SIEM** memiliki kebijakan otonom: batas SLA, residensi data AI, daftar *Protected Assets*, framework kepatuhan, serta gerbang persetujuan manusia (**Human-in-the-Loop / HITL**) sebelum aksi respons dieksekusi ke firewall maupun EDR.
+Setiap perusahaan/tenant di **RastroSOC** memiliki kebijakan otonom: batas SLA, residensi data AI, daftar *Protected Assets*, framework kepatuhan, serta gerbang persetujuan manusia (**Human-in-the-Loop / HITL**) sebelum aksi respons dieksekusi ke firewall maupun EDR.
 
 ---
 
@@ -56,7 +56,7 @@ flowchart TB
 
 ## Sensor Heartbeat Watchdog & Auto-Retrospection Daemon
 
-Layanan `virtus-scheduler` memantau seluruh sumber log secara berkala:
+Layanan `rastro-scheduler` memantau seluruh sumber log secara berkala:
 - **ONLINE:** Event diterima dalam ambang batas normal (default `< 30` menit).
 - **DEGRADED:** Hening antara `1×` hingga `2×` ambang batas silence.
 - **SILENT:** Tidak mengirim log melebihi `2×` ambang batas — memberi peringatan di Overview & Console Watchdog.

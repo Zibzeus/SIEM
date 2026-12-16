@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Virtus SIEM Background Scheduler: Sensor Heartbeat Watchdog, Auto-Retrospection & Daily Digest."""
+"""RastroSOC Background Scheduler: Sensor Heartbeat Watchdog, Auto-Retrospection & Daily Digest."""
 import json
 import os
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, "/opt/virtus-siem")
+sys.path.insert(0, "/opt/rastrosoc")
 
 import app as backend
 from correlation_engine import DEFAULT_CORRELATION_RULES, run_retrospection
 from soc_platform import check_sensor_heartbeats
 
-STATE_PATH = "/var/lib/virtus-siem/scheduler_state.json"
+STATE_PATH = "/var/lib/rastrosoc/scheduler_state.json"
 WIB_TZ = timezone(timedelta(hours=7))
 
 
@@ -66,7 +66,7 @@ def tick_once():
             if res["silent"] > 0 and (now - float(st.get("last_silence_alert_ts") or 0) >= 1800):
                 silent_ips = ", ".join(s["source_ip"] for s in res["sensors"] if s["status"] == "SILENT")
                 backend.append_audit(
-                    "sensor_watchdog", "virtus-scheduler", "heartbeat_watchdog",
+                    "sensor_watchdog", "rastro-scheduler", "heartbeat_watchdog",
                     "silent_sensor_detected", target=silent_ips, policy_decision="ALERT",
                     details=st["last_heartbeat_summary"],
                 )
@@ -94,7 +94,7 @@ def tick_once():
             }
             changed = True
             backend.append_audit(
-                "auto_retrospection", "virtus-scheduler", "correlation_engine",
+                "auto_retrospection", "rastro-scheduler", "correlation_engine",
                 "scheduled_retrospect", target="24h", policy_decision="ALLOW_TIER0_READ",
                 details=st["last_retrospect_summary"],
             )
@@ -109,10 +109,10 @@ def tick_once():
             st["last_digest_date_wib"] = today_wib
             changed = True
             if cfg.get("notifications", {}).get("enabled"):
-                stats = (backend.ch_query("SELECT count() AS total, countIf(rule_level>=12) AS crit FROM virtus_siem.alerts AS a WHERE a.ts >= now() - INTERVAL 24 HOUR").get("data") or [{}])[0]
+                stats = (backend.ch_query("SELECT count() AS total, countIf(rule_level>=12) AS crit FROM rastrosoc.alerts AS a WHERE a.ts >= now() - INTERVAL 24 HOUR").get("data") or [{}])[0]
                 backend.dispatch_notifications(
-                    {"rule_id": "daily-digest", "rule_level": 6, "det_title": f"Virtus SIEM Daily WIB Digest ({today_wib})", "src_ip": "SIEM", "dst_ip": "SOC"},
-                    {"verdict": "Daily Digest", "confidence": 100, "summary": f"24h Alerts: {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}). Report available at https://10.100.31.111/virtus-api/reports/executive.html?range=24h"},
+                    {"rule_id": "daily-digest", "rule_level": 6, "det_title": f"RastroSOC Daily WIB Digest ({today_wib})", "src_ip": "SIEM", "dst_ip": "SOC"},
+                    {"verdict": "Daily Digest", "confidence": 100, "summary": f"24h Alerts: {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}). Report available at https://10.100.31.111/rastro-api/reports/executive.html?range=24h"},
                     cfg,
                 )
         except Exception as e:
@@ -123,12 +123,12 @@ def tick_once():
 
 
 def main():
-    print("[virtus-scheduler] Starting Virtus SIEM Automation Daemon (WIB UTC+7)...", flush=True)
+    print("[rastro-scheduler] Starting RastroSOC Automation Daemon (WIB UTC+7)...", flush=True)
     while True:
         try:
             tick_once()
         except Exception as e:
-            print(f"[virtus-scheduler] loop error: {e}", flush=True)
+            print(f"[rastro-scheduler] loop error: {e}", flush=True)
         time.sleep(60)
 
 

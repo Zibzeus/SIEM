@@ -1,6 +1,6 @@
 {
   "branding": {
-    "product_name": "Virtus SIEM"
+    "product_name": "RastroSOC"
   },
   "internal_hook_token": "REPLACE_WITH_RANDOM_HEX_TOKEN",
   "mcp_api_token": "REPLACE_WITH_RANDOM_MCP_BEARER_TOKEN",

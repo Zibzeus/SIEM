@@ -1,13 +1,13 @@
 [Unit]
-Description=Virtus SIEM API & AI Advisor (Gunicorn)
+Description=RastroSOC API & AI Advisor (Gunicorn)
 After=network.target clickhouse-server.service wazuh-dashboard.service
 
 [Service]
 Type=simple
 User=root
 Group=wazuh
-WorkingDirectory=/opt/virtus-siem
-EnvironmentFile=-/etc/virtus-siem/virtus.env
+WorkingDirectory=/opt/rastrosoc
+EnvironmentFile=-/etc/rastrosoc/rastro.env
 ExecStart=/usr/bin/gunicorn --workers 3 --bind 127.0.0.1:8090 --timeout 120 app:app
 Restart=always
 RestartSec=3

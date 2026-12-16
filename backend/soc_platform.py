@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus SIEM Modules: Case Management/SLA, Attack Graph & RBA, IOC Sweep, Sigma DaC, Sensor Heartbeat, Containment Connectors, MSSP/RBAC."""
+"""RastroSOC Modules: Case Management/SLA, Attack Graph & RBA, IOC Sweep, Sigma DaC, Sensor Heartbeat, Containment Connectors, MSSP/RBAC."""
 import csv
 import hashlib
 import io
@@ -23,18 +23,18 @@ from reports_engine import render_attack_graph_svg
 # ------------------------------------------------------------------ #7 Multi-Tenant & RBAC Defaults
 DEFAULT_TENANTS = [
     {
-        "id": "virtus-hq",
-        "name": "Virtus HQ (Default)",
+        "id": "rastro-hq",
+        "name": "Rastro HQ (Default)",
         "cidrs": ["10.100.0.0/16"],
         "sla_minutes": 60,
-        "contact_email": "soc@virtus.local",
+        "contact_email": "soc@rastro.local",
     }
 ]
 
 DEFAULT_RBAC = {
     "admin": {"role": "containment_approver", "tenants": ["*"]},
-    "analyst": {"role": "tier1_analyst", "tenants": ["virtus-hq"]},
-    "exec": {"role": "executive_readonly", "tenants": ["virtus-hq"]},
+    "analyst": {"role": "tier1_analyst", "tenants": ["rastro-hq"]},
+    "exec": {"role": "executive_readonly", "tenants": ["rastro-hq"]},
 }
 
 ROLE_PERMISSIONS = {
@@ -52,7 +52,7 @@ def resolve_user_rbac(username, cfg):
     elif uname == "admin":
         rec = {"role": "containment_approver", "tenants": ["*"]}
     else:
-        rec = {"role": "tier1_analyst", "tenants": ["virtus-hq"]}
+        rec = {"role": "tier1_analyst", "tenants": ["rastro-hq"]}
     rec["username"] = uname
     rec["permissions"] = sorted(ROLE_PERMISSIONS.get(rec.get("role", "tier1_analyst"), {"read"}))
     return rec
@@ -116,7 +116,7 @@ def _hydrate_case(r):
 
     return {
         "case_id": r.get("case_id"),
-        "tenant_id": r.get("tenant_id") or "virtus-hq",
+        "tenant_id": r.get("tenant_id") or "rastro-hq",
         "created_at": r.get("created_at"),
         "created_at_wib": utc_str_to_wib(r.get("created_at")),
         "updated_at": r.get("updated_at"),
@@ -163,7 +163,7 @@ def list_cases(ch_query, tenant_id=None):
                 if(isNull(c.ack_ts), '', toString(assumeNotNull(c.ack_ts))) AS ack_ts,
                 if(isNull(c.resolved_ts), '', toString(assumeNotNull(c.resolved_ts))) AS resolved_ts,
                 sla_minutes, summary, ai_report_md, notes_json, evidence_json
-            FROM virtus_siem.cases AS c FINAL
+            FROM rastrosoc.cases AS c FINAL
             {where}
             ORDER BY c.updated_at DESC
             LIMIT 100
@@ -198,7 +198,7 @@ def get_case(ch_query, case_id):
                 if(isNull(c.ack_ts), '', toString(assumeNotNull(c.ack_ts))) AS ack_ts,
                 if(isNull(c.resolved_ts), '', toString(assumeNotNull(c.resolved_ts))) AS resolved_ts,
                 sla_minutes, summary, ai_report_md, notes_json, evidence_json
-            FROM virtus_siem.cases AS c FINAL
+            FROM rastrosoc.cases AS c FINAL
             WHERE case_id = {cid:String}
             LIMIT 1
             """,
@@ -213,7 +213,7 @@ def upsert_case(ch_insert, case_obj):
     now_s = _utc_ms_now()
     row = {
         "case_id": case_obj["case_id"],
-        "tenant_id": case_obj.get("tenant_id") or "virtus-hq",
+        "tenant_id": case_obj.get("tenant_id") or "rastro-hq",
         "created_at": _parse_dt_utc_str(case_obj.get("created_at")) or now_s,
         "updated_at": now_s,
         "title": case_obj.get("title") or "Security Incident Case",
@@ -234,11 +234,11 @@ def upsert_case(ch_insert, case_obj):
         "notes_json": json.dumps(case_obj.get("notes") or [], ensure_ascii=False),
         "evidence_json": json.dumps(case_obj.get("evidence") or [], ensure_ascii=False),
     }
-    ch_insert("virtus_siem.cases", [row])
+    ch_insert("rastrosoc.cases", [row])
     return row
 
 
-def create_case_from_incident(ch_query, ch_insert, incident_id, actor="admin", tenant_id="virtus-hq"):
+def create_case_from_incident(ch_query, ch_insert, incident_id, actor="admin", tenant_id="rastro-hq"):
     rows = (
         ch_query(
             """
@@ -246,7 +246,7 @@ def create_case_from_incident(ch_query, ch_insert, incident_id, actor="admin", t
                 incident_id, rule_id, rule_name, severity, entity_ip, entity_host,
                 sources, mitre_tactics, mitre_techniques, toString(ci.first_seen) AS first_seen,
                 story_summary, timeline_json, ai_analysis
-            FROM virtus_siem.correlated_incidents AS ci FINAL
+            FROM rastrosoc.correlated_incidents AS ci FINAL
             WHERE incident_id = {iid:String}
             LIMIT 1
             """,
@@ -263,7 +263,7 @@ def create_case_from_incident(ch_query, ch_insert, incident_id, actor="admin", t
     sla = 30 if sev == "critical" else 60
     case_obj = {
         "case_id": cid,
-        "tenant_id": tenant_id or "virtus-hq",
+        "tenant_id": tenant_id or "rastro-hq",
         "created_at": now_s,
         "updated_at": now_s,
         "title": f"[{r.get('rule_name')}] {r.get('entity_ip')}",
@@ -343,7 +343,7 @@ def compute_entity_risk_scores(ch_query, time_range="24h", tenant_cidrs=None):
                 groupUniqArray(lower(source)) AS sources,
                 arrayDistinct(arrayFlatten(groupArray(mitre_ids))) AS mitre_ids,
                 toString(max(a.ts)) AS last_seen
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where}
             GROUP BY entity_ip
             HAVING entity_ip != ''
@@ -399,7 +399,7 @@ def build_attack_graph(ch_query, entity_ip="", incident_id="", time_range="7d", 
     if incident_id:
         rows = (
             ch_query(
-                "SELECT timeline_json FROM virtus_siem.correlated_incidents AS ci FINAL WHERE incident_id = {iid:String} LIMIT 1",
+                "SELECT timeline_json FROM rastrosoc.correlated_incidents AS ci FINAL WHERE incident_id = {iid:String} LIMIT 1",
                 {"iid": incident_id},
             ).get("data")
             or []
@@ -432,7 +432,7 @@ def build_attack_graph(ch_query, entity_ip="", incident_id="", time_range="7d", 
                 SELECT
                     toString(a.ts) AS ts, source, source_ip, src_ip, dst_ip, agent_name,
                     rule_id, rule_level, if(det_title != '', det_title, rule_description) AS title, mitre_ids
-                FROM virtus_siem.alerts AS a
+                FROM rastrosoc.alerts AS a
                 {where}
                 ORDER BY a.ts DESC
                 LIMIT 120
@@ -460,10 +460,10 @@ def build_attack_graph(ch_query, entity_ip="", incident_id="", time_range="7d", 
         sens_id = f"sens:{src_type}:{sens_ip}"
         add_node(sens_id, f"{src_type.upper()} Sensor", "sensor", sens_ip)
 
-        raw_agent = re.sub(r"\bwazuh\b", "virtus-core", str(ev.get("agent_name") or ""), flags=re.IGNORECASE)
-        raw_title = re.sub(r"\bwazuh\b", "Virtus", str(ev.get("title") or ""), flags=re.IGNORECASE)
+        raw_agent = re.sub(r"\bwazuh\b", "rastro-core", str(ev.get("agent_name") or ""), flags=re.IGNORECASE)
+        raw_title = re.sub(r"\bwazuh\b", "Rastro", str(ev.get("title") or ""), flags=re.IGNORECASE)
         s_ip = str(ev.get("src_ip") or ev.get("entity_ip") or raw_agent or sens_ip)
-        s_ip = re.sub(r"\bwazuh\b", "virtus-core", s_ip, flags=re.IGNORECASE)
+        s_ip = re.sub(r"\bwazuh\b", "rastro-core", s_ip, flags=re.IGNORECASE)
         d_ip = str(ev.get("dst_ip") or raw_agent or "internal-host")
         src_node_id = f"src:{s_ip}"
         dst_node_id = f"dst:{d_ip}"
@@ -562,7 +562,7 @@ def list_iocs(ch_query, tenant_id=None):
                 feed_source, severity, confidence, tags, notes,
                 if(isNull(w.last_swept_at), '', toString(assumeNotNull(w.last_swept_at))) AS last_swept_at,
                 hit_count
-            FROM virtus_siem.ioc_watchlist AS w FINAL
+            FROM rastrosoc.ioc_watchlist AS w FINAL
             {where}
             ORDER BY w.added_at DESC
             LIMIT 200
@@ -577,7 +577,7 @@ def list_iocs(ch_query, tenant_id=None):
     return rows
 
 
-def add_iocs(ch_insert, items, tenant_id="virtus-hq"):
+def add_iocs(ch_insert, items, tenant_id="rastro-hq"):
     now_s = _utc_ms_now()
     rows = []
     for it in items:
@@ -587,7 +587,7 @@ def add_iocs(ch_insert, items, tenant_id="virtus-hq"):
         rows.append(
             {
                 "ioc_id": "ioc-" + hashlib.sha1(val.encode()).hexdigest()[:12],
-                "tenant_id": tenant_id or "virtus-hq",
+                "tenant_id": tenant_id or "rastro-hq",
                 "added_at": now_s,
                 "ioc_type": it.get("ioc_type") or _classify_ioc(val),
                 "ioc_value": val,
@@ -601,20 +601,20 @@ def add_iocs(ch_insert, items, tenant_id="virtus-hq"):
             }
         )
     if rows:
-        ch_insert("virtus_siem.ioc_watchlist", rows)
+        ch_insert("rastrosoc.ioc_watchlist", rows)
     return len(rows)
 
 
 def delete_ioc(ch_query, ioc_value):
     ch_query(
-        "ALTER TABLE virtus_siem.ioc_watchlist DELETE WHERE ioc_value = {val:String} SETTINGS mutations_sync = 1",
+        "ALTER TABLE rastrosoc.ioc_watchlist DELETE WHERE ioc_value = {val:String} SETTINGS mutations_sync = 1",
         {"val": ioc_value},
         fmt=None,
     )
     return True
 
 
-def run_ioc_sweep(ch_query, ch_insert, ioc_values=None, time_range="30d", tenant_id="virtus-hq"):
+def run_ioc_sweep(ch_query, ch_insert, ioc_values=None, time_range="30d", tenant_id="rastro-hq"):
     watchlist = list_iocs(ch_query, tenant_id=None)
     if ioc_values:
         targets = [{"ioc_value": v.strip(), "ioc_type": _classify_ioc(v)} for v in ioc_values if v.strip()]
@@ -642,7 +642,7 @@ def run_ioc_sweep(ch_query, ch_insert, ioc_values=None, time_range="30d", tenant
                 SELECT
                     toString(a.ts) AS ts, alert_id, source, source_ip, src_ip, dst_ip,
                     rule_id, rule_level, if(det_title != '', det_title, rule_description) AS title
-                FROM virtus_siem.alerts AS a
+                FROM rastrosoc.alerts AS a
                 WHERE (
                     src_ip = {{val:String}} OR dst_ip = {{val:String}} OR source_ip = {{val:String}}
                     OR positionCaseInsensitive(full_log, {{val:String}}) > 0
@@ -682,16 +682,16 @@ def run_ioc_sweep(ch_query, ch_insert, ioc_values=None, time_range="30d", tenant
             )
 
     if upd_rows:
-        ch_insert("virtus_siem.ioc_watchlist", upd_rows)
+        ch_insert("rastrosoc.ioc_watchlist", upd_rows)
 
     sweep_id = "swp-" + uuid.uuid4().hex[:10]
     ch_insert(
-        "virtus_siem.ioc_sweeps",
+        "rastrosoc.ioc_sweeps",
         [
             {
                 "ts": now_s,
                 "sweep_id": sweep_id,
-                "tenant_id": tenant_id or "virtus-hq",
+                "tenant_id": tenant_id or "rastro-hq",
                 "range_used": time_range,
                 "iocs_checked": len(targets[:50]),
                 "total_hits": total_hits,
@@ -729,7 +729,7 @@ _SIGMA_TACTIC_MAP = {
 
 
 def parse_sigma_yaml(yaml_text):
-    """Parse standard Sigma YAML rule into a Virtus SIEM correlation/retrospection rule + dry-run readiness."""
+    """Parse standard Sigma YAML rule into a RastroSOC correlation/retrospection rule + dry-run readiness."""
     doc = yaml.safe_load(yaml_text or "")
     if not isinstance(doc, dict):
         raise ValueError("Invalid Sigma YAML document (expected mapping).")
@@ -811,7 +811,7 @@ def check_sensor_heartbeats(ch_query, ch_insert, silence_threshold_minutes=30):
                 countIf(a.ts >= now() - INTERVAL 1 HOUR) AS cnt_1h,
                 countIf(a.ts >= now() - INTERVAL 24 HOUR) AS cnt_24h,
                 dateDiff('minute', max(a.ts), now()) AS silence_min
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             GROUP BY sip
             HAVING sip != ''
             ORDER BY silence_min ASC
@@ -850,7 +850,7 @@ def check_sensor_heartbeats(ch_query, ch_insert, silence_threshold_minutes=30):
             }
         )
     if db_rows:
-        ch_insert("virtus_siem.sensor_heartbeats", db_rows)
+        ch_insert("rastrosoc.sensor_heartbeats", db_rows)
     return {
         "checked_at_wib": utc_str_to_wib(now_s),
         "threshold_minutes": int(silence_threshold_minutes),
@@ -866,7 +866,7 @@ DEFAULT_CONNECTORS = [
     {"id": "fortigate-api", "name": "FortiGate Firewall REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Block malicious IP via FortiOS REST API"},
     {"id": "paloalto-api", "name": "Palo Alto NGFW XML/REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Dynamic Address Group containment"},
     {"id": "mikrotik-rest", "name": "MikroTik RouterOS v7 REST", "type": "firewall_block", "base_url": "", "api_key": "", "enabled": False, "mode": "dry_run", "notes": "Add IP to /ip/firewall/address-list"},
-    {"id": "endpoint-active-response", "name": "Virtus Endpoint Active Response", "type": "isolate_host", "base_url": "https://127.0.0.1:55000", "api_key": "", "enabled": True, "mode": "dry_run", "notes": "Host containment via endpoint management API"},
+    {"id": "endpoint-active-response", "name": "Rastro Endpoint Active Response", "type": "isolate_host", "base_url": "https://127.0.0.1:55000", "api_key": "", "enabled": True, "mode": "dry_run", "notes": "Host containment via endpoint management API"},
     {"id": "generic-webhook", "name": "Generic SOAR / ITSM Webhook", "type": "webhook", "base_url": "", "api_key": "", "enabled": True, "mode": "dry_run", "notes": "Forward approved actions to Jira / TheHive / webhook"},
 ]
 
@@ -911,7 +911,7 @@ def send_telegram_hitl_card(approval_item, cfg):
         return False
     aid = approval_item.get("id", "")
     msg = (
-        f"🚨 *Virtus SIEM — HITL Approval Required*\n"
+        f"🚨 *RastroSOC — HITL Approval Required*\n"
         f"Action: `{approval_item.get('action_type')}` on `{approval_item.get('target')}`\n"
         f"Title: {approval_item.get('title')}\n"
         f"AI Verdict: {approval_item.get('ai_verdict')} ({approval_item.get('ai_confidence')}%)"

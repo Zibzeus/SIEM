@@ -1,7 +1,7 @@
 # Secrets & Local Config
-/etc/virtus-siem/
+/etc/rastrosoc/
 config.json
-virtus.env
+rastro.env
 .env
 *.pem
 *.key

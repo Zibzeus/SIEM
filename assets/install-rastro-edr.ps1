@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Virtus EDR Sensor Installer for Windows (Agent + Sysmon + 4688/PowerShell Command Capture)
+  Rastro EDR Sensor Installer for Windows (Agent + Sysmon + 4688/PowerShell Command Capture)
 #>
 param(
   [string]$ServerIP = "10.100.31.111",
@@ -10,7 +10,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Write-Host "=== Virtus EDR Windows Sensor Deployment ===" -ForegroundColor Cyan
+Write-Host "=== Rastro EDR Windows Sensor Deployment ===" -ForegroundColor Cyan
 Write-Host "Target SIEM: $ServerIP | Sensor Name: $SensorName | Group: $Group"
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -23,13 +23,13 @@ public class TrustAllCertsPolicy : ICertificatePolicy {
 "@
 [System.Net.ServicePointManager]::CertificatePolicy = New-Object TrustAllCertsPolicy
 
-$TmpDir = "$env:TEMP\virtus-edr-setup"
+$TmpDir = "$env:TEMP\rastro-edr-setup"
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
 # 1. Install Endpoint Agent (4.14.10)
-$MsiPath = "$TmpDir\virtus-edr-sensor.msi"
+$MsiPath = "$TmpDir\rastro-edr-sensor.msi"
 $MsiUrl = "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.10-1.msi"
-Write-Host "[1/4] Downloading Virtus EDR MSI package..."
+Write-Host "[1/4] Downloading Rastro EDR MSI package..."
 Invoke-WebRequest -Uri $MsiUrl -OutFile $MsiPath -UseBasicParsing
 
 Write-Host "[2/4] Installing & enrolling sensor to $ServerIP..."
@@ -44,14 +44,14 @@ Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies
 New-Item -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging" -Force | Out-Null
 Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging" -Name "EnableScriptBlockLogging" -Type DWord -Value 1
 
-# 3. Install Sysmon64 + Virtus Low-Noise XML
+# 3. Install Sysmon64 + Rastro Low-Noise XML
 if (-not $SkipSysmon) {
-  Write-Host "[4/4] Installing Sysmon64 with Virtus EDR Command-Line & IOA config..."
+  Write-Host "[4/4] Installing Sysmon64 with Rastro EDR Command-Line & IOA config..."
   $SysmonZip = "$TmpDir\Sysmon64.exe"
-  $SysmonCfg = "$TmpDir\virtus-sysmon.xml"
+  $SysmonCfg = "$TmpDir\rastro-sysmon.xml"
   try {
     Invoke-WebRequest -Uri "https://live.sysinternals.com/Sysmon64.exe" -OutFile $SysmonZip -UseBasicParsing
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-sysmon.xml" -OutFile $SysmonCfg -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-sysmon.xml" -OutFile $SysmonCfg -UseBasicParsing
     if (Get-Service -Name "Sysmon64" -ErrorAction SilentlyContinue) {
       & $SysmonZip -c $SysmonCfg | Out-Null
     } else {
@@ -62,24 +62,24 @@ if (-not $SkipSysmon) {
   }
 }
 
-# 4. Install Virtus RTR Remote Response Responder + Hourly Auto-Updater
+# 4. Install Rastro RTR Remote Response Responder + Hourly Auto-Updater
 $ArBin = "C:\Program Files (x86)\ossec-agent\active-response\bin"
 if (Test-Path $ArBin) {
   try {
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.cmd" -OutFile "$ArBin\virtus-rtr.cmd" -UseBasicParsing
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr-core.ps1" -OutFile "$ArBin\virtus-rtr-core.ps1" -UseBasicParsing
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr.ps1" -OutFile "$ArBin\virtus-rtr.ps1" -UseBasicParsing
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-self-update.ps1" -OutFile "$ArBin\virtus-self-update.ps1" -UseBasicParsing
-    Invoke-WebRequest -Uri "https://$ServerIP/virtus-assets/virtus-rtr-manifest.json" -OutFile "$ArBin\virtus-rtr-manifest.json" -UseBasicParsing
-    $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ArBin\virtus-self-update.ps1`" -ServerIP $ServerIP"
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.cmd" -OutFile "$ArBin\rastro-rtr.cmd" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr-core.ps1" -OutFile "$ArBin\rastro-rtr-core.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.ps1" -OutFile "$ArBin\rastro-rtr.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-self-update.ps1" -OutFile "$ArBin\rastro-self-update.ps1" -UseBasicParsing
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr-manifest.json" -OutFile "$ArBin\rastro-rtr-manifest.json" -UseBasicParsing
+    $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ArBin\rastro-self-update.ps1`" -ServerIP $ServerIP"
     $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Hours 1)
-    Register-ScheduledTask -TaskName "VirtusEdrAutoUpdate" -Action $act -Trigger $trg -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+    Register-ScheduledTask -TaskName "RastroEdrAutoUpdate" -Action $act -Trigger $trg -User "SYSTEM" -RunLevel Highest -Force | Out-Null
   } catch {
-    Write-Warning "Virtus RTR responder setup skipped ($_)"
+    Write-Warning "Rastro RTR responder setup skipped ($_)"
   }
 }
 
 # 5. Start Sensor Service
 NET START WazuhSvc 2>$null | Out-Null
 Restart-Service -Name WazuhSvc -ErrorAction SilentlyContinue
-Write-Host "[OK] Virtus EDR Sensor '$SensorName' active and streaming command telemetry to $ServerIP!" -ForegroundColor Green
+Write-Host "[OK] Rastro EDR Sensor '$SensorName' active and streaming command telemetry to $ServerIP!" -ForegroundColor Green

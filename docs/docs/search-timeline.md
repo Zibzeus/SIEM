@@ -13,14 +13,14 @@ sequenceDiagram
   participant ENG as Rules & IOA Engine
   participant ING as ch_ingestor.py
   participant CH as ClickHouse OLAP (UTC Storage)
-  participant API as Virtus Search API
+  participant API as Rastro Search API
   participant UI as Console & Histogram (WIB UTC+7)
 
   SRC->>ENG: Kirim syslog CEF / WinEvent / auditd
   ENG->>ING: Tulis alerts.json (enriched MITRE & rule_id)
   ING->>ING: Ekstrak src_ip, dst_ip, MAC, proc_cmd & kernel_*
-  ING->>CH: Batch INSERT (500 rows) ke virtus_siem.alerts
-  UI->>API: GET /virtus-api/search?q=source:ndr sev:high&range=24h
+  ING->>CH: Batch INSERT (500 rows) ke rastrosoc.alerts
+  UI->>API: GET /rastro-api/search?q=source:ndr sev:high&range=24h
   API->>CH: Parameterized SQL Query + toTimezone(ts, 'Asia/Jakarta')
   CH-->>API: Hasil hit + 24 bucket timeline WIB
   API-->>UI: Render tabel + Stacked SVG Bar Chart WIB
@@ -28,7 +28,7 @@ sequenceDiagram
 
 ---
 
-## Struktur Relasi Tabel ClickHouse (`virtus_siem`)
+## Struktur Relasi Tabel ClickHouse (`rastrosoc`)
 
 ```mermaid
 erDiagram

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Virtus Enterprise SIEM & Agentic SOC — Automated Deployment Script (Ubuntu/Debian)
+# Rastro Enterprise SIEM & Agentic SOC — Automated Deployment Script (Ubuntu/Debian)
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
@@ -8,32 +8,32 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-echo "=== Installing Virtus SIEM from ${REPO_ROOT} ==="
+echo "=== Installing RastroSOC from ${REPO_ROOT} ==="
 
-mkdir -p /opt/virtus-siem/templates /opt/virtus-siem/skills /opt/virtus-siem/docs-src \
-         /etc/virtus-siem /var/lib/virtus-siem /var/www/virtus-assets /var/www/virtus-docs
+mkdir -p /opt/rastrosoc/templates /opt/rastrosoc/skills /opt/rastrosoc/docs-src \
+         /etc/rastrosoc /var/lib/rastrosoc /var/www/rastro-assets /var/www/rastro-docs
 
 # 1. Python dependencies
 pip3 install --quiet -r "${REPO_ROOT}/backend/requirements.txt"
 
 # 2. Backend, UI templates, Skills & Assets
-cp "${REPO_ROOT}/backend/"*.py /opt/virtus-siem/
-cp "${REPO_ROOT}/backend/templates/"*.html /opt/virtus-siem/templates/
-cp "${REPO_ROOT}/backend/skills/"*.md /opt/virtus-siem/skills/
-cp "${REPO_ROOT}/assets/"* /var/www/virtus-assets/
-cp -r "${REPO_ROOT}/docs/"* /opt/virtus-siem/docs-src/
+cp "${REPO_ROOT}/backend/"*.py /opt/rastrosoc/
+cp "${REPO_ROOT}/backend/templates/"*.html /opt/rastrosoc/templates/
+cp "${REPO_ROOT}/backend/skills/"*.md /opt/rastrosoc/skills/
+cp "${REPO_ROOT}/assets/"* /var/www/rastro-assets/
+cp -r "${REPO_ROOT}/docs/"* /opt/rastrosoc/docs-src/
 
 # 3. Initial Config & Env (preserve existing secrets if already present)
-if [[ ! -f /etc/virtus-siem/config.json ]]; then
-  cp "${REPO_ROOT}/config.example.json" /etc/virtus-siem/config.json
-  chmod 640 /etc/virtus-siem/config.json
-  echo "[!] Created /etc/virtus-siem/config.json from template — customize API tokens & AI keys."
+if [[ ! -f /etc/rastrosoc/config.json ]]; then
+  cp "${REPO_ROOT}/config.example.json" /etc/rastrosoc/config.json
+  chmod 640 /etc/rastrosoc/config.json
+  echo "[!] Created /etc/rastrosoc/config.json from template — customize API tokens & AI keys."
 fi
 
-if [[ ! -f /etc/virtus-siem/virtus.env ]]; then
-  cp "${REPO_ROOT}/.env.example" /etc/virtus-siem/virtus.env
-  chmod 600 /etc/virtus-siem/virtus.env
-  echo "[!] Created /etc/virtus-siem/virtus.env — set VIRTUS_INDEXER_PASS & VIRTUS_ENDPOINT_API_PASS."
+if [[ ! -f /etc/rastrosoc/rastro.env ]]; then
+  cp "${REPO_ROOT}/.env.example" /etc/rastrosoc/rastro.env
+  chmod 600 /etc/rastrosoc/rastro.env
+  echo "[!] Created /etc/rastrosoc/rastro.env — set RASTRO_INDEXER_PASS & RASTRO_ENDPOINT_API_PASS."
 fi
 
 # 4. ClickHouse Schema (if ClickHouse HTTP is reachable locally)
@@ -44,8 +44,8 @@ fi
 
 # 5. Build Docs-as-Code static portal if mkdocs is installed
 if command -v mkdocs >/dev/null 2>&1; then
-  echo "[+] Building MkDocs portal -> /var/www/virtus-docs..."
-  mkdocs build --strict -f /opt/virtus-siem/docs-src/mkdocs.yml -d /var/www/virtus-docs
+  echo "[+] Building MkDocs portal -> /var/www/rastro-docs..."
+  mkdocs build --strict -f /opt/rastrosoc/docs-src/mkdocs.yml -d /var/www/rastro-docs
 fi
 
 # 6. Detection Rules & Endpoint Shared Policy (if /var/ossec exists)
@@ -57,16 +57,16 @@ fi
 
 # 7. Systemd Services & Nginx
 cp "${REPO_ROOT}/deploy/systemd/"*.service /etc/systemd/system/
-if [[ -d /etc/nginx/sites-available && ! -f /etc/nginx/sites-available/virtus-siem ]]; then
-  cp "${REPO_ROOT}/deploy/nginx/virtus-siem" /etc/nginx/sites-available/virtus-siem
-  ln -sf /etc/nginx/sites-available/virtus-siem /etc/nginx/sites-enabled/virtus-siem
+if [[ -d /etc/nginx/sites-available && ! -f /etc/nginx/sites-available/rastrosoc ]]; then
+  cp "${REPO_ROOT}/deploy/nginx/rastrosoc" /etc/nginx/sites-available/rastrosoc
+  ln -sf /etc/nginx/sites-available/rastrosoc /etc/nginx/sites-enabled/rastrosoc
 fi
 
 systemctl daemon-reload
-systemctl enable virtus-ch-ingestor virtus-siem-api virtus-scheduler
-systemctl restart virtus-ch-ingestor virtus-siem-api virtus-scheduler
+systemctl enable rastro-ch-ingestor rastrosoc-api rastro-scheduler
+systemctl restart rastro-ch-ingestor rastrosoc-api rastro-scheduler
 if nginx -t >/dev/null 2>&1; then
   systemctl reload nginx
 fi
 
-echo "=== Virtus SIEM installation complete! ==="
+echo "=== RastroSOC installation complete! ==="

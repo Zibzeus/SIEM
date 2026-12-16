@@ -1,6 +1,6 @@
 # IOC Sweep, MITRE ATT&CK Matrix & Pull-Based Seams
 
-Virtus mengadopsi arsitektur **Agentic SOC (Pull Model)** untuk melengkapi SIEM tradisional: data kontekstual tetap berada di masing-masing sistem sumber (*NDR, EDR, Identity, CDR, Threat Intel*) dan hanya ditarik (*pulled*) secara on-demand ketika investigasi membutuhkan bukti.
+Rastro mengadopsi arsitektur **Agentic SOC (Pull Model)** untuk melengkapi SIEM tradisional: data kontekstual tetap berada di masing-masing sistem sumber (*NDR, EDR, Identity, CDR, Threat Intel*) dan hanya ditarik (*pulled*) secara on-demand ketika investigasi membutuhkan bukti.
 
 ---
 
@@ -13,8 +13,8 @@ flowchart TB
     P2 --> P3["Analis query manual"]
   end
 
-  subgraph PULL["Virtus Agentic SOC (Pull Seam Registry)"]
-    A1["Deteksi Kritis / Alert Trigger"] --> AG["Virtus Triage & Hunt Agent"]
+  subgraph PULL["Rastro Agentic SOC (Pull Seam Registry)"]
+    A1["Deteksi Kritis / Alert Trigger"] --> AG["Rastro Triage & Hunt Agent"]
     AG <-->|"On-Demand Pull"| S1["NDR Seam (ExtraHop API)"]
     AG <-->|"On-Demand Pull"| S2["EDR Seam (Sensor Fleet)"]
     AG <-->|"On-Demand Pull"| S3["Identity Seam (AD / Okta)"]
@@ -32,7 +32,7 @@ flowchart LR
   IMP["Import IOC Payload\nIP · Domain · SHA-256 · URL"] --> PARSE["Parser Multi-Format\nPlain · CSV · STIX 2.1 · MISP JSON"]
   PARSE --> WL[("ClickHouse\nioc_watchlist")]
   WL --> SWEEP["Sweep Historis 24h / 7d / 30d / 90d\nScan src_ip · dst_ip · proc_cmd · full_log"]
-  SWEEP --> RES["Hasil Match & Timeline WIB\nvirtus_siem.ioc_sweeps"]
+  SWEEP --> RES["Hasil Match & Timeline WIB\nrastrosoc.ioc_sweeps"]
 ```
 
 ---

@@ -1,6 +1,6 @@
 # AI Advisor, Custom Agents & SKILL.md Studio
 
-Virtus menggabungkan **AI Copilot**, **Custom Agent Studio**, dan **SKILL.md SOP Playbooks** yang dioptimalkan biaya (*FinOps*) agar organisasi tetap aman menuju SOC otonom tanpa pembengkakan token API.
+Rastro menggabungkan **AI Copilot**, **Custom Agent Studio**, dan **SKILL.md SOP Playbooks** yang dioptimalkan biaya (*FinOps*) agar organisasi tetap aman menuju SOC otonom tanpa pembengkakan token API.
 
 ---
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Virtus SIEM ClickHouse Alert Ingestor
+Description=RastroSOC ClickHouse Alert Ingestor
 After=network.target clickhouse-server.service wazuh-manager.service
 Wants=clickhouse-server.service
 
@@ -7,7 +7,7 @@ Wants=clickhouse-server.service
 Type=simple
 User=root
 Group=wazuh
-ExecStart=/usr/bin/python3 /opt/virtus-siem/ch_ingestor.py
+ExecStart=/usr/bin/python3 /opt/rastrosoc/ch_ingestor.py
 Restart=always
 RestartSec=3
 

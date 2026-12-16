@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Virtus SIEM — Sign In</title>
-  <link rel="icon" href="/virtus-assets/favicon.ico" />
+  <title>RastroSOC — Sign In</title>
+  <link rel="icon" href="/rastro-assets/favicon.ico" />
   <style>
     * { box-sizing: border-box; }
     body {
@@ -42,11 +42,11 @@
       font-size: 14px;
       outline: none;
     }
-    input:focus { border-color: #1a7fd4; }
+    input:focus { border-color: #0D9488; }
     button {
       width: 100%;
       padding: 12px;
-      background: linear-gradient(135deg, #005a9c, #1a7fd4);
+      background: linear-gradient(135deg, #0F766E, #0D9488);
       border: 1px solid #3b82f6;
       border-radius: 8px;
       color: #fff;
@@ -71,9 +71,9 @@
 <body>
   <div class="card">
     <div class="logo-wrap">
-      <img src="/virtus-assets/virtus-login.png" alt="Virtus SIEM" />
+      <img src="/rastro-assets/rastro-login.png" alt="RastroSOC" />
     </div>
-    <h1>Virtus SIEM</h1>
+    <h1>RastroSOC</h1>
     <p class="sub">Agentic SOC, ClickHouse Fast Search &amp; NDR Operations</p>
     <div id="err" class="err"></div>
     <form id="login-form">
@@ -81,9 +81,9 @@
       <input id="user" type="text" autocomplete="username" required autofocus />
       <label for="pass">Password</label>
       <input id="pass" type="password" autocomplete="current-password" required />
-      <button type="submit" id="btn">Sign In to Virtus SIEM</button>
+      <button type="submit" id="btn">Sign In to RastroSOC</button>
     </form>
-    <div class="foot">Virtus Security Operations Platform</div>
+    <div class="foot">Rastro Security Operations Platform</div>
   </div>
 
   <script>
@@ -104,7 +104,7 @@
           })
         });
         if (r.ok) {
-          window.location.href = '/virtus/';
+          window.location.href = '/rastro/';
           return;
         }
         err.textContent = 'Invalid username or password.';
@@ -114,7 +114,7 @@
         err.style.display = 'block';
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Sign In to Virtus SIEM';
+        btn.textContent = 'Sign In to RastroSOC';
       }
     });
   </script>

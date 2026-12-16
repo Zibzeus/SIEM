@@ -22,5 +22,5 @@ jobs:
       - name: Upload Built Docs Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: virtus-siem-docs
+          name: rastrosoc-docs
           path: site/

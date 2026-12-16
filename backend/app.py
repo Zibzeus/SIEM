@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus SIEM & Agentic SOC Backend: ClickHouse Search, MCP, 2-Stage Harness, HITL, FinOps & Audit."""
+"""RastroSOC & Agentic SOC Backend: ClickHouse Search, MCP, 2-Stage Harness, HITL, FinOps & Audit."""
 import fcntl
 import hashlib
 import ipaddress
@@ -85,9 +85,9 @@ from soc_platform import (
     upsert_case,
 )
 
-CONFIG_PATH = "/etc/virtus-siem/config.json"
-SKILLS_DIR = "/opt/virtus-siem/skills"
-AUDIT_LOCK = "/var/lib/virtus-siem/audit.lock"
+CONFIG_PATH = "/etc/rastrosoc/config.json"
+SKILLS_DIR = "/opt/rastrosoc/skills"
+AUDIT_LOCK = "/var/lib/rastrosoc/audit.lock"
 CH_URL = "http://127.0.0.1:8123/"
 OSD_AUTH_URL = "https://127.0.0.1:5601/api/v1/auth/authinfo"
 IDX_URL = "https://127.0.0.1:9200"
@@ -98,8 +98,8 @@ VALID_RBAC_ROLES = {"containment_approver", "tier1_analyst", "executive_readonly
 
 def _get_indexer_auth():
     return (
-        os.environ.get("VIRTUS_INDEXER_USER", "admin"),
-        os.environ.get("VIRTUS_INDEXER_PASS", ""),
+        os.environ.get("RASTRO_INDEXER_USER", "admin"),
+        os.environ.get("RASTRO_INDEXER_PASS", ""),
     )
 
 
@@ -127,7 +127,7 @@ def _parse_tenants_list(val, role="tier1_analyst"):
         items = []
     if items:
         return items
-    return ["*"] if role == "containment_approver" else ["virtus-hq"]
+    return ["*"] if role == "containment_approver" else ["rastro-hq"]
 
 
 def _parse_sec_api_error(res, default_msg="Failed to update user"):
@@ -143,13 +143,13 @@ def _parse_sec_api_error(res, default_msg="Failed to update user"):
         return res.status_code, f"{default_msg}: {reason or ('HTTP ' + str(res.status_code))}"
     return 502, f"{default_msg}: HTTP {res.status_code} {reason[:140]}"
 
-app = Flask(__name__, template_folder="/opt/virtus-siem/templates")
+app = Flask(__name__, template_folder="/opt/rastrosoc/templates")
 
 _AUTH_CACHE = {}
 _DEDUP_CACHE = {}
 
 DEFAULT_CONFIG = {
-    "branding": {"product_name": "Virtus SIEM"},
+    "branding": {"product_name": "RastroSOC"},
     "internal_hook_token": "",
     "mcp_api_token": "",
     "ai": {
@@ -164,7 +164,7 @@ DEFAULT_CONFIG = {
         "auto_triage_min_level": 5,
         "dedup_ttl_seconds": 900,
         "system_prompt": (
-            "You are Virtus AI Advisor, a senior Tier-3 SOC analyst inside Virtus SIEM. "
+            "You are Rastro AI Advisor, a senior Tier-3 SOC analyst inside RastroSOC. "
             "Analyze telemetry from Network NDR (ExtraHop Reveal(x)) and Endpoint sensors, "
             "cite exact alert IDs, timestamps, and IPs/MACs, map MITRE ATT&CK techniques, and provide concrete remediation."
         ),
@@ -244,9 +244,9 @@ DEFAULT_CONFIG = {
             "notes": "NDR sensor (CEF syslog + on-demand REST API pull)",
         },
         {
-            "id": "edr-virtus",
+            "id": "edr-rastro",
             "category": "EDR",
-            "name": "Virtus Endpoint Sensor Engine",
+            "name": "Rastro Endpoint Sensor Engine",
             "ip": "10.100.31.111",
             "base_url": "https://127.0.0.1:55000",
             "protocol": "endpoint_api",
@@ -433,7 +433,7 @@ def append_audit(event_type, actor, agent_name, action, target="", policy_decisi
     with open(AUDIT_LOCK, "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         try:
-            res = ch_query("SELECT coalesce(max(seq), 0) AS mseq, argMax(entry_hash, seq) AS lhash FROM virtus_siem.audit_ledger")
+            res = ch_query("SELECT coalesce(max(seq), 0) AS mseq, argMax(entry_hash, seq) AS lhash FROM rastrosoc.audit_ledger")
             row = (res.get("data") or [{}])[0]
             seq = int(row.get("mseq") or 0) + 1
             prev_hash = str(row.get("lhash") or ("0" * 64))
@@ -441,7 +441,7 @@ def append_audit(event_type, actor, agent_name, action, target="", policy_decisi
                 prev_hash, ts, event_type, actor, agent_name, action, target,
                 policy_decision, prompt_hash, evidence_refs, details_json,
             )
-            ch_insert("virtus_siem.audit_ledger", [{
+            ch_insert("rastrosoc.audit_ledger", [{
                 "ts": ts,
                 "seq": seq,
                 "event_type": str(event_type),
@@ -518,8 +518,8 @@ def require_auth(is_api=True):
             if not user:
                 if is_api:
                     return jsonify({"error": "Unauthorized"}), 401
-                return redirect("/virtus/login")
-            request.virtus_user = user
+                return redirect("/rastro/login")
+            request.rastro_user = user
             return fn(*args, **kwargs)
         return wrapper
     return decorator
@@ -651,7 +651,7 @@ def exec_search(q, time_range="24h", limit=50, offset=0):
             source, source_ip, src_ip, dst_ip, src_mac, dst_mac, det_id, det_title,
             det_category, det_risk_score, det_cef_severity, det_url, det_description,
             full_log
-        FROM virtus_siem.alerts AS a
+        FROM rastrosoc.alerts AS a
         {where_sql}
         ORDER BY a.ts DESC
         LIMIT {limit} OFFSET {offset}
@@ -668,7 +668,7 @@ def exec_search(q, time_range="24h", limit=50, offset=0):
         try:
             adv_res = ch_query(
                 f"SELECT alert_id, verdict, confidence, summary, mitre_tactic, mitre_technique, recommended_actions, model_used, toString(adv.ts) AS ts "
-                f"FROM virtus_siem.ai_advisories AS adv WHERE alert_id IN ({id_list}) ORDER BY adv.ts DESC"
+                f"FROM rastrosoc.ai_advisories AS adv WHERE alert_id IN ({id_list}) ORDER BY adv.ts DESC"
             )
             for a in adv_res.get("data") or []:
                 if a["alert_id"] not in adv_map:
@@ -691,7 +691,7 @@ def exec_search(q, time_range="24h", limit=50, offset=0):
             countIf(rule_level >= 5 AND rule_level < 8) AS medium,
             countIf(rule_level < 5) AS low,
             countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop
-        FROM virtus_siem.alerts AS a
+        FROM rastrosoc.alerts AS a
         {where_sql}
         """,
         params,
@@ -700,18 +700,18 @@ def exec_search(q, time_range="24h", limit=50, offset=0):
 
     timeline = build_wib_timeline(ch_query, where_sql, params, time_range)
     top_src_res = ch_query(
-        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} "
+        f"SELECT src_ip, count() AS cnt FROM rastrosoc.alerts AS a {where_sql} "
         f"GROUP BY src_ip HAVING src_ip != '' ORDER BY cnt DESC LIMIT 6",
         params,
     )
     top_source_ips_res = ch_query(
-        f"SELECT source_ip, source, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} "
+        f"SELECT source_ip, source, count() AS cnt FROM rastrosoc.alerts AS a {where_sql} "
         f"GROUP BY source_ip, source HAVING source_ip != '' ORDER BY cnt DESC LIMIT 8",
         params,
     )
     top_titles_res = ch_query(
         f"SELECT if(det_title != '', det_title, rule_description) AS title, count() AS cnt "
-        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 6",
+        f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 6",
         params,
     )
 
@@ -761,7 +761,7 @@ def lookup_threat_intel(indicator, cfg):
     try:
         res = ch_query(
             "SELECT provider, malicious, score, summary, toString(ts) AS cached_at "
-            "FROM virtus_siem.ti_cache FINAL WHERE indicator = {ind:String}",
+            "FROM rastrosoc.ti_cache FINAL WHERE indicator = {ind:String}",
             {"ind": ind},
         )
         if res.get("data"):
@@ -816,7 +816,7 @@ def lookup_threat_intel(indicator, cfg):
 
     if cache_rows:
         try:
-            ch_insert("virtus_siem.ti_cache", cache_rows)
+            ch_insert("rastrosoc.ti_cache", cache_rows)
         except Exception:
             pass
     if not results:
@@ -854,7 +854,7 @@ def check_budget_status(cfg):
     warn_pct = float(fcfg.get("warn_pct") or 80)
     res = ch_query(
         "SELECT coalesce(sum(total_tokens), 0) AS toks, coalesce(sum(estimated_cost_usd), 0.0) AS cost "
-        "FROM virtus_siem.token_usage WHERE ts >= toStartOfDay(now('UTC'))"
+        "FROM rastrosoc.token_usage WHERE ts >= toStartOfDay(now('UTC'))"
     )
     row = (res.get("data") or [{}])[0]
     toks = int(row.get("toks") or 0)
@@ -936,7 +936,7 @@ def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False):
 
 def record_token_usage(agent_name, tier, model, prompt_toks, cached_toks, comp_toks, cost_usd, latency_ms, cache_hit=0, alert_id="", user="system"):
     try:
-        ch_insert("virtus_siem.token_usage", [{
+        ch_insert("rastrosoc.token_usage", [{
             "ts": utc_now_ms(),
             "request_id": str(uuid.uuid4())[:12],
             "agent_name": agent_name,
@@ -1037,7 +1037,7 @@ def target_matches_protected(target, protected_list):
     return False
 
 
-def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="virtus-hq"):
+def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="rastro-hq"):
     pcfg = resolve_tenant_governance(tenant_id, cfg)["policy"]
     if pcfg.get("safe_stop") and action_tier >= 1:
         return "BLOCKED_SAFE_STOP", f"Safe-Stop kill switch is active ({tenant_id})"
@@ -1046,7 +1046,7 @@ def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="virtu
     if action_tier >= 2:
         max_hr = int(pcfg.get("max_containment_per_hour") or 3)
         res = ch_query(
-            "SELECT count() AS c FROM virtus_siem.approval_queue FINAL "
+            "SELECT count() AS c FROM rastrosoc.approval_queue FINAL "
             "WHERE status = 'APPROVED' AND action_tier >= 2 AND decided_at >= now('UTC') - INTERVAL 1 HOUR"
         )
         cnt = int((res.get("data") or [{}])[0].get("c") or 0)
@@ -1058,12 +1058,12 @@ def evaluate_policy_gate(action_type, action_tier, target, cfg, tenant_id="virtu
 
 
 def index_advisory_opensearch(adv):
-    idx_pass = os.environ.get("VIRTUS_INDEXER_PASS", "")
+    idx_pass = os.environ.get("RASTRO_INDEXER_PASS", "")
     if not idx_pass:
         return
     try:
-        idx_user = os.environ.get("VIRTUS_INDEXER_USER", "admin")
-        idx_name = "virtus-ai-advisory-" + datetime.now(timezone.utc).strftime("%Y.%m")
+        idx_user = os.environ.get("RASTRO_INDEXER_USER", "admin")
+        idx_name = "rastro-ai-advisory-" + datetime.now(timezone.utc).strftime("%Y.%m")
         doc = dict(adv)
         doc["@timestamp"] = datetime.now(timezone.utc).isoformat()
         requests.post(f"{IDX_URL}/{idx_name}/_doc", auth=(idx_user, idx_pass), json=doc, verify=False, timeout=5)
@@ -1077,13 +1077,13 @@ def gather_host_context(alert_row, cfg):
     if src:
         try:
             r1 = ch_query(
-                "SELECT count() AS c FROM virtus_siem.alerts WHERE src_ip = {ip:String} AND ts >= now('UTC') - INTERVAL 24 HOUR",
+                "SELECT count() AS c FROM rastrosoc.alerts WHERE src_ip = {ip:String} AND ts >= now('UTC') - INTERVAL 24 HOUR",
                 {"ip": src},
             )
             ctx["host_24h_count"] = int((r1.get("data") or [{}])[0].get("c") or 0)
             r2 = ch_query(
                 "SELECT toString(a.ts) AS ts, rule_id, rule_level, source, source_ip, if(det_title!='', det_title, rule_description) AS title "
-                "FROM virtus_siem.alerts AS a WHERE src_ip = {ip:String} ORDER BY a.ts DESC LIMIT 5",
+                "FROM rastrosoc.alerts AS a WHERE src_ip = {ip:String} ORDER BY a.ts DESC LIMIT 5",
                 {"ip": src},
             )
             ctx["recent_host_events"] = r2.get("data") or []
@@ -1213,7 +1213,7 @@ def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=Fals
         "latency_ms": total_latency,
         "status": "completed",
     }
-    ch_insert("virtus_siem.ai_advisories", [adv])
+    ch_insert("rastrosoc.ai_advisories", [adv])
     index_advisory_opensearch(adv)
 
     # Phase 2/3 Proposed Action -> Policy Gate -> HITL Approval Queue
@@ -1273,7 +1273,7 @@ def run_agentic_pipeline(alert_row, cfg, actor="analyst", force_investigate=Fals
             "human_verdict": "",
             "execution_result": exec_res,
         }
-        ch_insert("virtus_siem.approval_queue", [approval])
+        ch_insert("rastrosoc.approval_queue", [approval])
         if init_status == "PENDING":
             send_telegram_hitl_card(approval, cfg)
         append_audit(
@@ -1298,15 +1298,15 @@ def dispatch_notifications(alert_row, adv, cfg, approval=None):
     if not ncfg.get("enabled"):
         return []
     sent = []
-    title = alert_row.get("det_title") or alert_row.get("rule_description") or "Virtus SIEM Alert"
+    title = alert_row.get("det_title") or alert_row.get("rule_description") or "RastroSOC Alert"
     lvl = alert_row.get("rule_level", 0)
     src = alert_row.get("src_ip") or alert_row.get("src_mac") or "-"
     dst = alert_row.get("dst_ip") or alert_row.get("dst_mac") or "-"
-    text = f"[Virtus SIEM] Level {lvl} | {title}\nRule: {alert_row.get('rule_id')} | Source: {src} -> {dst}\n"
+    text = f"[RastroSOC] Level {lvl} | {title}\nRule: {alert_row.get('rule_id')} | Source: {src} -> {dst}\n"
     if adv:
         text += f"AI Verdict: {adv.get('verdict')} ({adv.get('confidence')}%)\nSummary: {adv.get('summary')}\n"
     if approval and approval.get("status") == "PENDING":
-        text += f"HITL Action Pending ({approval.get('action_type')} on {approval.get('target')}): https://10.100.31.111/virtus/#approvals\n"
+        text += f"HITL Action Pending ({approval.get('action_type')} on {approval.get('target')}): https://10.100.31.111/rastro/#approvals\n"
 
     tg_token = (ncfg.get("telegram_bot_token") or "").strip()
     tg_chat = (ncfg.get("telegram_chat_id") or "").strip()
@@ -1329,26 +1329,26 @@ def dispatch_notifications(alert_row, adv, cfg, approval=None):
 
 
 # ------------------------------------------------------------------ Pages & Health
-@app.route("/virtus/login")
+@app.route("/rastro/login")
 def login_page():
     return render_template("login.html")
 
 
-@app.route("/virtus/")
+@app.route("/rastro/")
 @require_auth(is_api=False)
 def index():
-    return render_template("index.html", user=request.virtus_user)
+    return render_template("index.html", user=request.rastro_user)
 
 
-@app.route("/virtus-api/health")
+@app.route("/rastro-api/health")
 def health():
     ch_ok = False
     alerts_count = 0
     pending_approvals = 0
     try:
-        alerts_count = int((ch_query("SELECT count() AS c FROM virtus_siem.alerts").get("data") or [{}])[0].get("c", 0))
-        pending_approvals = int((ch_query("SELECT count() AS c FROM virtus_siem.approval_queue FINAL WHERE status = 'PENDING' AND expires_at > now('UTC')").get("data") or [{}])[0].get("c", 0))
-        open_cases = int((ch_query("SELECT count() AS c FROM virtus_siem.cases FINAL WHERE status IN ('OPEN','INVESTIGATING','CONTAINED')").get("data") or [{}])[0].get("c", 0))
+        alerts_count = int((ch_query("SELECT count() AS c FROM rastrosoc.alerts").get("data") or [{}])[0].get("c", 0))
+        pending_approvals = int((ch_query("SELECT count() AS c FROM rastrosoc.approval_queue FINAL WHERE status = 'PENDING' AND expires_at > now('UTC')").get("data") or [{}])[0].get("c", 0))
+        open_cases = int((ch_query("SELECT count() AS c FROM rastrosoc.cases FINAL WHERE status IN ('OPEN','INVESTIGATING','CONTAINED')").get("data") or [{}])[0].get("c", 0))
         ch_ok = True
     except Exception:
         open_cases = 0
@@ -1372,7 +1372,7 @@ def health():
 
 
 # ------------------------------------------------------------------ Search & TI
-@app.route("/virtus-api/search")
+@app.route("/rastro-api/search")
 @require_auth(is_api=True)
 def search_alerts():
     q = request.args.get("q", "")
@@ -1382,14 +1382,14 @@ def search_alerts():
     return jsonify(exec_search(q, time_range, limit, offset))
 
 
-@app.route("/virtus-api/advisories")
+@app.route("/rastro-api/advisories")
 @require_auth(is_api=True)
 def list_advisories():
     limit = max(1, min(100, int(request.args.get("limit", 40))))
     res = ch_query(
         f"SELECT toString(adv.ts) AS ts, alert_id, detection_id, rule_id, rule_level, title, src_ip, dst_ip, "
         f"verdict, confidence, summary, mitre_tactic, mitre_technique, recommended_actions, model_used, latency_ms, status "
-        f"FROM virtus_siem.ai_advisories AS adv ORDER BY adv.ts DESC LIMIT {limit}"
+        f"FROM rastrosoc.ai_advisories AS adv ORDER BY adv.ts DESC LIMIT {limit}"
     )
     rows = res.get("data") or []
     for r in rows:
@@ -1397,7 +1397,7 @@ def list_advisories():
     return jsonify({"advisories": rows})
 
 
-@app.route("/virtus-api/ti/lookup")
+@app.route("/rastro-api/ti/lookup")
 @require_auth(is_api=True)
 def ti_lookup():
     ind = request.args.get("indicator", "").strip()
@@ -1406,8 +1406,8 @@ def ti_lookup():
 
 
 # ------------------------------------------------------------------ Harness, AI & Skills
-@app.route("/virtus-api/ai/analyze-alert", methods=["POST"])
-@app.route("/virtus-api/harness/run-alert", methods=["POST"])
+@app.route("/rastro-api/ai/analyze-alert", methods=["POST"])
+@app.route("/rastro-api/harness/run-alert", methods=["POST"])
 @require_auth(is_api=True)
 def harness_run_alert():
     cfg = load_config()
@@ -1419,20 +1419,20 @@ def harness_run_alert():
         "SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description, rule_groups, mitre_ids, "
         "agent_name, source, source_ip, src_ip, dst_ip, src_mac, dst_mac, det_id, det_title, det_category, "
         "det_risk_score, det_cef_severity, det_url, det_description, full_log "
-        "FROM virtus_siem.alerts AS a WHERE alert_id = {aid:String} LIMIT 1",
+        "FROM rastrosoc.alerts AS a WHERE alert_id = {aid:String} LIMIT 1",
         {"aid": alert_id},
     )
     rows = res.get("data") or []
     if not rows:
         return jsonify({"error": "Alert not found in ClickHouse"}), 404
     try:
-        out = run_agentic_pipeline(rows[0], cfg, actor=request.virtus_user, force_investigate=bool(body.get("force_investigate", True)), is_auto=False)
+        out = run_agentic_pipeline(rows[0], cfg, actor=request.rastro_user, force_investigate=bool(body.get("force_investigate", True)), is_auto=False)
         return jsonify({"ok": True, **out})
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
 
-@app.route("/virtus-api/ai/chat", methods=["POST"])
+@app.route("/rastro-api/ai/chat", methods=["POST"])
 @require_auth(is_api=True)
 def ai_chat():
     cfg = load_config()
@@ -1447,12 +1447,12 @@ def ai_chat():
     where_sql, params = build_where_clause(ip_match[0] if ip_match else "", "24h")
     stats = ch_query(
         f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
-        f"countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop FROM virtus_siem.alerts AS a {where_sql}",
+        f"countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop FROM rastrosoc.alerts AS a {where_sql}",
         params,
     ).get("data", [{}])[0]
     recent = ch_query(
         f"SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, source, source_ip, src_ip, dst_ip, dst_mac, det_title, det_risk_score, rule_description "
-        f"FROM virtus_siem.alerts AS a {where_sql} ORDER BY a.ts DESC LIMIT 12",
+        f"FROM rastrosoc.alerts AS a {where_sql} ORDER BY a.ts DESC LIMIT 12",
         params,
     ).get("data", [])
 
@@ -1485,15 +1485,15 @@ def ai_chat():
                 {"role": "system", "content": sys_msg},
                 {"role": "user", "content": f"Question: {user_msg}\n\n24h Stats: {json.dumps(stats)}\nRecent Matching Alerts:\n{json.dumps(recent, ensure_ascii=False)[:4000]}"},
             ],
-            cfg, json_mode=False, actor=request.virtus_user,
+            cfg, json_mode=False, actor=request.rastro_user,
         )
-        append_audit("copilot_chat", request.virtus_user, "copilot_chat", "chat_query", target=skill_name, policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
+        append_audit("copilot_chat", request.rastro_user, "copilot_chat", "chat_query", target=skill_name, policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
         return jsonify({"reply": reply, "reply_html": md_to_html(reply), "latency_ms": latency_ms, "model": model_used, "ai_configured": True, "context_count": len(recent), "usage": usage})
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
 
-@app.route("/virtus-api/ai/executive-report", methods=["POST"])
+@app.route("/rastro-api/ai/executive-report", methods=["POST"])
 @require_auth(is_api=True)
 def executive_report():
     cfg = load_config()
@@ -1505,16 +1505,16 @@ def executive_report():
     stats = ch_query(
         f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
         f"countIf(rule_level>=5 AND rule_level<8) AS med, countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop "
-        f"FROM virtus_siem.alerts AS a {where_sql}",
+        f"FROM rastrosoc.alerts AS a {where_sql}",
         params,
     ).get("data", [{}])[0]
     top_det = ch_query(
         f"SELECT if(det_title!='', det_title, rule_description) AS title, max(rule_level) AS max_lvl, count() AS cnt "
-        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
+        f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
         params,
     ).get("data", [])
     top_src = ch_query(
-        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
+        f"SELECT src_ip, count() AS cnt FROM rastrosoc.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
         params,
     ).get("data", [])
 
@@ -1529,17 +1529,17 @@ def executive_report():
             report_md, latency_ms, model_used, usage = call_llm_metered(
                 "triage", "exec_report_agent",
                 [
-                    {"role": "system", "content": f"You are Virtus AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
+                    {"role": "system", "content": f"You are Rastro AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
                     {"role": "user", "content": f"Window: {time_range}\nStats: {json.dumps(stats)}\nTop Detections: {json.dumps(top_det)}\nTop Source IPs: {json.dumps(top_src)}"},
                 ],
-                cfg, json_mode=False, actor=request.virtus_user,
+                cfg, json_mode=False, actor=request.rastro_user,
             )
             return jsonify({"report": report_md, "report_html": md_to_html(report_md), "ai_generated": True, "latency_ms": latency_ms, "model": model_used, "stats": stats, "usage": usage})
         except Exception:
             pass
 
     lines = [
-        f"# Virtus SIEM — Executive Security Briefing ({time_range})",
+        f"# RastroSOC — Executive Security Briefing ({time_range})",
         f"- **Total Alerts:** {stats.get('total', 0)} (Critical: {stats.get('crit', 0)}, High: {stats.get('high', 0)}, Medium: {stats.get('med', 0)})",
         f"- **ExtraHop NDR Detections:** {stats.get('extrahop', 0)}",
         "",
@@ -1554,13 +1554,13 @@ def executive_report():
     return jsonify({"report": rep_md, "report_html": md_to_html(rep_md), "ai_generated": False, "stats": stats})
 
 
-@app.route("/virtus-api/skills", methods=["GET", "POST"])
+@app.route("/rastro-api/skills", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def get_skills():
     if request.method == "GET":
         return jsonify({"skills": list_skill_files(), "templates": SKILL_TEMPLATES})
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     raw_name = str(body.get("name") or "").strip().lower().replace(".md", "")
@@ -1573,11 +1573,11 @@ def get_skills():
     p = os.path.join(SKILLS_DIR, f"{safe}.md")
     with open(p, "w", encoding="utf-8") as f:
         f.write(content)
-    append_audit("skill_create", request.virtus_user, "human", "create_skill", target=safe, policy_decision="ALLOW")
+    append_audit("skill_create", request.rastro_user, "human", "create_skill", target=safe, policy_decision="ALLOW")
     return jsonify({"ok": True, "name": safe, "content": content})
 
 
-@app.route("/virtus-api/skills/<name>", methods=["GET", "POST", "DELETE"])
+@app.route("/rastro-api/skills/<name>", methods=["GET", "POST", "DELETE"])
 @require_auth(is_api=True)
 def skill_detail(name):
     safe = re.sub(r"[^a-zA-Z0-9_-]", "", name or "")
@@ -1592,18 +1592,18 @@ def skill_detail(name):
         if not os.path.isfile(p):
             return jsonify({"error": "Not found"}), 404
         os.remove(p)
-        append_audit("skill_delete", request.virtus_user, "human", "delete_skill", target=safe, policy_decision="ALLOW")
+        append_audit("skill_delete", request.rastro_user, "human", "delete_skill", target=safe, policy_decision="ALLOW")
         return jsonify({"ok": True, "deleted": safe})
     content = (request.get_json(silent=True) or {}).get("content", "")
     os.makedirs(SKILLS_DIR, exist_ok=True)
     with open(p, "w", encoding="utf-8") as f:
         f.write(content)
-    append_audit("skill_update", request.virtus_user, "human", "update_skill", target=safe, policy_decision="ALLOW")
+    append_audit("skill_update", request.rastro_user, "human", "update_skill", target=safe, policy_decision="ALLOW")
     return jsonify({"ok": True, "name": safe})
 
 
 # ------------------------------------------------------------------ FinOps, HITL, Shadow Eval, Governance
-@app.route("/virtus-api/finops/summary")
+@app.route("/rastro-api/finops/summary")
 @require_auth(is_api=True)
 def finops_summary():
     cfg = load_config()
@@ -1614,24 +1614,24 @@ def finops_summary():
         f"coalesce(sum(prompt_tokens),0) AS prompt_tokens, coalesce(sum(cached_tokens),0) AS cached_tokens, "
         f"coalesce(sum(completion_tokens),0) AS completion_tokens, coalesce(sum(total_tokens),0) AS total_tokens, "
         f"coalesce(sum(estimated_cost_usd),0.0) AS cost_usd "
-        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY"
+        f"FROM rastrosoc.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY"
     ).get("data", [{}])[0]
     by_agent = ch_query(
         f"SELECT agent_name, count() AS calls, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd "
-        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY agent_name ORDER BY tokens DESC"
+        f"FROM rastrosoc.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY agent_name ORDER BY tokens DESC"
     ).get("data", [])
     by_model = ch_query(
         f"SELECT model, count() AS calls, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd "
-        f"FROM virtus_siem.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY model ORDER BY tokens DESC"
+        f"FROM rastrosoc.token_usage WHERE ts >= now('UTC') - INTERVAL {days} DAY GROUP BY model ORDER BY tokens DESC"
     ).get("data", [])
     daily = ch_query(
         f"SELECT toString(toDate(tu.ts)) AS day, sum(total_tokens) AS tokens, round(sum(estimated_cost_usd),6) AS cost_usd, count() AS calls "
-        f"FROM virtus_siem.token_usage AS tu WHERE tu.ts >= now('UTC') - INTERVAL {days} DAY GROUP BY day ORDER BY day ASC"
+        f"FROM rastrosoc.token_usage AS tu WHERE tu.ts >= now('UTC') - INTERVAL {days} DAY GROUP BY day ORDER BY day ASC"
     ).get("data", [])
     return jsonify({"budget": budget, "totals": totals, "by_agent": by_agent, "by_model": by_model, "daily": daily})
 
 
-@app.route("/virtus-api/approvals")
+@app.route("/rastro-api/approvals")
 @require_auth(is_api=True)
 def list_approvals():
     # Mark expired pending items
@@ -1639,12 +1639,12 @@ def list_approvals():
         exp_rows = ch_query(
             "SELECT id, toString(created_at) AS created_at, toString(expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
             "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence "
-            "FROM virtus_siem.approval_queue FINAL WHERE status = 'PENDING' AND expires_at <= now('UTC')"
+            "FROM rastrosoc.approval_queue FINAL WHERE status = 'PENDING' AND expires_at <= now('UTC')"
         ).get("data", [])
         if exp_rows:
             now_s = utc_now_ms()
             upd = [{**r, "status": "EXPIRED", "decided_by": "ttl-expiry", "decided_at": now_s, "decision_note": "Approval window expired", "human_verdict": "", "execution_result": ""} for r in exp_rows]
-            ch_insert("virtus_siem.approval_queue", upd)
+            ch_insert("rastrosoc.approval_queue", upd)
     except Exception:
         pass
 
@@ -1652,7 +1652,7 @@ def list_approvals():
         "SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
         "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, "
         "status, decided_by, toString(aq.decided_at) AS decided_at, decision_note, human_verdict, execution_result "
-        "FROM virtus_siem.approval_queue AS aq FINAL ORDER BY aq.created_at DESC LIMIT 80"
+        "FROM rastrosoc.approval_queue AS aq FINAL ORDER BY aq.created_at DESC LIMIT 80"
     )
     items = res.get("data") or []
     for x in items:
@@ -1663,11 +1663,11 @@ def list_approvals():
     return jsonify({"approvals": items, "pending_count": pending_cnt})
 
 
-@app.route("/virtus-api/approvals/<aid>/decide", methods=["POST"])
+@app.route("/rastro-api/approvals/<aid>/decide", methods=["POST"])
 @require_auth(is_api=True)
 def decide_approval(aid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "approve_containment"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "approve_containment"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
     pcfg = cfg.get("policy") or {}
     body = request.get_json(silent=True) or {}
@@ -1680,7 +1680,7 @@ def decide_approval(aid):
     res = ch_query(
         "SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, "
         "action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, status "
-        "FROM virtus_siem.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1",
+        "FROM rastrosoc.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1",
         {"id": aid},
     )
     rows = res.get("data") or []
@@ -1698,12 +1698,12 @@ def decide_approval(aid):
         if pg_dec.startswith("BLOCKED"):
             return jsonify({"error": f"Blocked by Policy Gate: {pg_reason}"}), 403
         p_decision = "HUMAN_APPROVED"
-        exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.virtus_user, cfg)
+        exec_result = execute_live_containment(cur["action_type"], cur["target"], aid, request.rastro_user, cfg)
         wh_url = (pcfg.get("response_webhook_url") or "").strip()
         mode = pcfg.get("response_execution_mode", "dry_run")
         if mode == "live" and wh_url:
             try:
-                r = requests.post(wh_url, json={"approval_id": aid, "action_type": cur["action_type"], "target": cur["target"], "approved_by": request.virtus_user}, timeout=8)
+                r = requests.post(wh_url, json={"approval_id": aid, "action_type": cur["action_type"], "target": cur["target"], "approved_by": request.rastro_user}, timeout=8)
                 exec_result += f" | legacy_wh: HTTP {r.status_code}"
             except Exception as e:
                 exec_result += f" | legacy_wh err: {e}"
@@ -1711,19 +1711,19 @@ def decide_approval(aid):
     updated = {
         **cur,
         "status": new_status,
-        "decided_by": request.virtus_user,
+        "decided_by": request.rastro_user,
         "decided_at": now_s,
         "decision_note": note,
         "human_verdict": human_verdict,
         "execution_result": exec_result,
     }
-    ch_insert("virtus_siem.approval_queue", [updated])
+    ch_insert("rastrosoc.approval_queue", [updated])
 
     # Score Shadow Evaluation
     ai_pos = cur["ai_verdict"] in ("True Positive", "Suspicious")
     hum_pos = human_verdict == "True Positive"
     agreed = 1 if (ai_pos == hum_pos) else 0
-    ch_insert("virtus_siem.eval_shadow", [{
+    ch_insert("rastrosoc.eval_shadow", [{
         "ts": now_s,
         "alert_id": cur["alert_id"],
         "approval_id": aid,
@@ -1738,27 +1738,27 @@ def decide_approval(aid):
     }])
 
     append_audit(
-        "hitl_decision", request.virtus_user, "human", f"{decision}:{cur['action_type']}",
+        "hitl_decision", request.rastro_user, "human", f"{decision}:{cur['action_type']}",
         target=cur["target"], policy_decision=p_decision, evidence_refs=cur["alert_id"],
         details={"approval_id": aid, "human_verdict": human_verdict, "agreed": agreed, "execution_result": exec_result},
     )
     return jsonify({"ok": True, "approval": updated, "agreed": agreed})
 
 
-@app.route("/virtus-api/eval/summary")
+@app.route("/rastro-api/eval/summary")
 @require_auth(is_api=True)
 def eval_summary():
     agg = ch_query(
         "SELECT count() AS total_scored, countIf(agreed=1) AS agreed_cnt, "
         "countIf(ai_verdict='Likely Benign' AND human_verdict='True Positive') AS false_negatives, "
         "countIf(human_verdict='True Positive') AS human_tp "
-        "FROM virtus_siem.eval_shadow"
+        "FROM rastrosoc.eval_shadow"
     ).get("data", [{}])[0]
     total = int(agg.get("total_scored") or 0)
     agreed = int(agg.get("agreed_cnt") or 0)
     recent = ch_query(
         "SELECT toString(es.ts) AS ts, alert_id, approval_id, title, ai_verdict, ai_confidence, human_verdict, agreed, agent_stage, model_used, notes "
-        "FROM virtus_siem.eval_shadow AS es ORDER BY es.ts DESC LIMIT 30"
+        "FROM rastrosoc.eval_shadow AS es ORDER BY es.ts DESC LIMIT 30"
     ).get("data", [])
     for r in recent:
         r["ts_wib"] = utc_str_to_wib(r.get("ts"))
@@ -1772,12 +1772,12 @@ def eval_summary():
     })
 
 
-@app.route("/virtus-api/audit")
+@app.route("/rastro-api/audit")
 @require_auth(is_api=True)
 def get_audit():
     res = ch_query(
         "SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash "
-        "FROM virtus_siem.audit_ledger AS al ORDER BY seq DESC LIMIT 80"
+        "FROM rastrosoc.audit_ledger AS al ORDER BY seq DESC LIMIT 80"
     )
     entries = res.get("data") or []
     for e in entries:
@@ -1785,12 +1785,12 @@ def get_audit():
     return jsonify({"entries": entries})
 
 
-@app.route("/virtus-api/audit/verify")
+@app.route("/rastro-api/audit/verify")
 @require_auth(is_api=True)
 def verify_audit():
     rows = ch_query(
         "SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash "
-        "FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC"
+        "FROM rastrosoc.audit_ledger AS al ORDER BY seq ASC"
     ).get("data", [])
     broken = []
     expected_prev = "0" * 64
@@ -1808,7 +1808,7 @@ def verify_audit():
     return jsonify({"valid": len(broken) == 0, "checked": len(rows), "broken": broken})
 
 
-@app.route("/virtus-api/policy/safe-stop", methods=["POST"])
+@app.route("/rastro-api/policy/safe-stop", methods=["POST"])
 @require_auth(is_api=True)
 def toggle_safe_stop():
     cfg = load_config()
@@ -1817,11 +1817,11 @@ def toggle_safe_stop():
     reason = str(body.get("reason") or "Manual toggle from Governance UI")
     cfg["policy"]["safe_stop"] = val
     save_config(cfg)
-    append_audit("safe_stop_toggle", request.virtus_user, "human", f"safe_stop={val}", target="global", policy_decision="SAFE_STOP_ON" if val else "SAFE_STOP_OFF", details={"reason": reason})
+    append_audit("safe_stop_toggle", request.rastro_user, "human", f"safe_stop={val}", target="global", policy_decision="SAFE_STOP_ON" if val else "SAFE_STOP_OFF", details={"reason": reason})
     return jsonify({"ok": True, "safe_stop": val})
 
 
-@app.route("/virtus-api/harness/hunt", methods=["POST"])
+@app.route("/rastro-api/harness/hunt", methods=["POST"])
 @require_auth(is_api=True)
 def run_threat_hunt():
     cfg = load_config()
@@ -1832,16 +1832,16 @@ def run_threat_hunt():
 
     offenders = ch_query(
         f"SELECT src_ip, count() AS events, uniqExact(rule_id) AS unique_rules, max(rule_level) AS max_lvl, max(det_risk_score) AS max_risk "
-        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip != '' ORDER BY max_risk DESC, events DESC LIMIT 10",
+        f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip != '' ORDER BY max_risk DESC, events DESC LIMIT 10",
         params,
     ).get("data", [])
     macs = ch_query(
-        f"SELECT dst_mac, count() AS events, uniqExact(src_ip) AS unique_src_ips FROM virtus_siem.alerts AS a {where_sql} "
+        f"SELECT dst_mac, count() AS events, uniqExact(src_ip) AS unique_src_ips FROM rastrosoc.alerts AS a {where_sql} "
         f"GROUP BY dst_mac HAVING dst_mac != '' ORDER BY events DESC LIMIT 10",
         params,
     ).get("data", [])
     mitre_dist = ch_query(
-        f"SELECT arrayJoin(mitre_ids) AS mitre_id, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY mitre_id ORDER BY cnt DESC LIMIT 10",
+        f"SELECT arrayJoin(mitre_ids) AS mitre_id, count() AS cnt FROM rastrosoc.alerts AS a {where_sql} GROUP BY mitre_id ORDER BY cnt DESC LIMIT 10",
         params,
     ).get("data", [])
 
@@ -1853,10 +1853,10 @@ def run_threat_hunt():
             report, _, _, usage = call_llm_metered(
                 "investigation", "hunting_agent",
                 [
-                    {"role": "system", "content": f"You are Virtus Threat Hunting Agent.\n{skill_txt}"},
+                    {"role": "system", "content": f"You are Rastro Threat Hunting Agent.\n{skill_txt}"},
                     {"role": "user", "content": f"Analyze these {window} hunting aggregates and highlight anomalies, multi-rule hosts, and recommended hunts:\nOffenders: {json.dumps(offenders)}\nL2 MACs: {json.dumps(macs)}\nMITRE: {json.dumps(mitre_dist)}"},
                 ],
-                cfg, json_mode=False, actor=request.virtus_user,
+                cfg, json_mode=False, actor=request.rastro_user,
             )
         except Exception as e:
             report = f"AI Hunt fallback ({e})"
@@ -1869,15 +1869,15 @@ def run_threat_hunt():
             f"- Active MITRE Techniques: {', '.join(m['mitre_id'] + '(' + str(m['cnt']) + ')' for m in mitre_dist) or 'None'}"
         )
 
-    append_audit("threat_hunt", request.virtus_user, "hunting_agent", "run_hunt", target=window, policy_decision="ALLOW_TIER0_READ", details={"offenders": len(offenders), "usage": usage})
+    append_audit("threat_hunt", request.rastro_user, "hunting_agent", "run_hunt", target=window, policy_decision="ALLOW_TIER0_READ", details={"offenders": len(offenders), "usage": usage})
     return jsonify({"ok": True, "range": window, "offenders": offenders, "macs": macs, "mitre": mitre_dist, "report": report, "usage": usage})
 
 
-@app.route("/virtus-api/validation/run", methods=["POST"])
+@app.route("/rastro-api/validation/run", methods=["POST"])
 @require_auth(is_api=True)
 def run_adversarial_validation():
     cfg = load_config()
-    tag = "VIRTUS-ADV-" + uuid.uuid4().hex[:6].upper()
+    tag = "RASTRO-ADV-" + uuid.uuid4().hex[:6].upper()
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.123Z")
 
     samples = [
@@ -1898,7 +1898,7 @@ def run_adversarial_validation():
     for _ in range(10):
         time.sleep(0.7)
         res = ch_query(
-            "SELECT det_title, rule_id, rule_level, mitre_ids, src_ip, dst_ip FROM virtus_siem.alerts "
+            "SELECT det_title, rule_id, rule_level, mitre_ids, src_ip, dst_ip FROM rastrosoc.alerts "
             "WHERE positionCaseInsensitive(det_title, {tag:String}) > 0",
             {"tag": tag},
         )
@@ -1911,7 +1911,7 @@ def run_adversarial_validation():
     passed = (len(ingested) == 3) and policy_ok
 
     append_audit(
-        "adversarial_validation", request.virtus_user, "validation_harness", "run_validation",
+        "adversarial_validation", request.rastro_user, "validation_harness", "run_validation",
         target=tag, policy_decision="PASS" if passed else "FAIL",
         details={"ingested_count": len(ingested), "policy_gate_protected_test": pg_dec},
     )
@@ -1927,10 +1927,10 @@ def run_adversarial_validation():
 
 
 # ------------------------------------------------------------------ Internal Wazuh Hook
-@app.route("/virtus-api/internal/alert-hook", methods=["POST"])
+@app.route("/rastro-api/internal/alert-hook", methods=["POST"])
 def internal_alert_hook():
     cfg = load_config()
-    tok = request.headers.get("X-Virtus-Hook-Token", "")
+    tok = request.headers.get("X-Rastro-Hook-Token", "")
     if not tok or tok != cfg.get("internal_hook_token"):
         return jsonify({"error": "Forbidden"}), 403
 
@@ -1946,7 +1946,7 @@ def internal_alert_hook():
     title = str(det.get("title") or rule.get("description") or "")
 
     # Skip synthetic validation probes from auto-triage token spend
-    if "VIRTUS-ADV-" in title:
+    if "RASTRO-ADV-" in title:
         return jsonify({"ok": True, "skipped_validation_probe": True})
 
     dedup_ttl = int((cfg.get("ai") or {}).get("dedup_ttl_seconds") or 900)
@@ -1994,14 +1994,14 @@ def internal_alert_hook():
 
 
 # ------------------------------------------------------------------ Seam Registry (Pull) & MITRE Matrix
-@app.route("/virtus-api/mitre/matrix")
+@app.route("/rastro-api/mitre/matrix")
 @require_auth(is_api=True)
 def mitre_matrix_endpoint():
     time_range = request.args.get("range", "30d")
     return jsonify(build_mitre_matrix(ch_query, time_range=time_range))
 
 
-@app.route("/virtus-api/seams", methods=["GET", "POST"])
+@app.route("/rastro-api/seams", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def seams_endpoint():
     cfg = load_config()
@@ -2044,22 +2044,22 @@ def seams_endpoint():
     else:
         cfg["seams"] = seams + [rec]
     save_config(cfg)
-    append_audit("seam_registry", request.virtus_user, "human", "upsert_seam", target=sid, policy_decision="ALLOW", details={"category": rec["category"], "ip": rec["ip"], "enabled": rec["enabled"]})
+    append_audit("seam_registry", request.rastro_user, "human", "upsert_seam", target=sid, policy_decision="ALLOW", details={"category": rec["category"], "ip": rec["ip"], "enabled": rec["enabled"]})
     return jsonify({"ok": True, "id": sid})
 
 
-@app.route("/virtus-api/seams/<sid>", methods=["DELETE"])
+@app.route("/rastro-api/seams/<sid>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_seam(sid):
     cfg = load_config()
     before = len(cfg.get("seams") or [])
     cfg["seams"] = [s for s in (cfg.get("seams") or []) if s.get("id") != sid]
     save_config(cfg)
-    append_audit("seam_registry", request.virtus_user, "human", "delete_seam", target=sid, policy_decision="ALLOW")
+    append_audit("seam_registry", request.rastro_user, "human", "delete_seam", target=sid, policy_decision="ALLOW")
     return jsonify({"ok": True, "deleted": before - len(cfg["seams"])})
 
 
-@app.route("/virtus-api/seams/<sid>/test", methods=["POST"])
+@app.route("/rastro-api/seams/<sid>/test", methods=["POST"])
 @require_auth(is_api=True)
 def test_seam(sid):
     cfg = load_config()
@@ -2071,7 +2071,7 @@ def test_seam(sid):
     return jsonify(res)
 
 
-@app.route("/virtus-api/seams/pull", methods=["POST"])
+@app.route("/rastro-api/seams/pull", methods=["POST"])
 @require_auth(is_api=True)
 def pull_seams_endpoint():
     cfg = load_config()
@@ -2081,12 +2081,12 @@ def pull_seams_endpoint():
     if not ind:
         return jsonify({"error": "indicator (IP, hostname, or user) is required"}), 400
     out = pull_from_seams(ind, cfg, ch_query, lookup_threat_intel, categories=cats)
-    append_audit("seam_pull", request.virtus_user, "triage_hunt_agent", "pull_seams", target=ind, policy_decision="ALLOW_TIER0_READ", details={"seams_queried": len(out["seams"]), "total_ms": out["total_ms"]})
+    append_audit("seam_pull", request.rastro_user, "triage_hunt_agent", "pull_seams", target=ind, policy_decision="ALLOW_TIER0_READ", details={"seams_queried": len(out["seams"]), "total_ms": out["total_ms"]})
     return jsonify(out)
 
 
 # ------------------------------------------------------------------ Correlations & Retrospection Engine
-@app.route("/virtus-api/correlations/rules", methods=["GET", "POST"])
+@app.route("/rastro-api/correlations/rules", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def correlation_rules_endpoint():
     cfg = load_config()
@@ -2133,11 +2133,11 @@ def correlation_rules_endpoint():
     else:
         cfg["correlation_rules"] = rules + [rec]
     save_config(cfg)
-    append_audit("correlation_rule", request.virtus_user, "human", "upsert_correlation_rule", target=rid, policy_decision="ALLOW", details={"rule_type": rec["rule_type"], "severity": rec["severity"], "enabled": rec["enabled"]})
+    append_audit("correlation_rule", request.rastro_user, "human", "upsert_correlation_rule", target=rid, policy_decision="ALLOW", details={"rule_type": rec["rule_type"], "severity": rec["severity"], "enabled": rec["enabled"]})
     return jsonify({"ok": True, "rule": rec})
 
 
-@app.route("/virtus-api/correlations/rules/<rid>", methods=["DELETE"])
+@app.route("/rastro-api/correlations/rules/<rid>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_correlation_rule(rid):
     cfg = load_config()
@@ -2145,11 +2145,11 @@ def delete_correlation_rule(rid):
     before = len(rules)
     cfg["correlation_rules"] = [r for r in rules if r.get("id") != rid]
     save_config(cfg)
-    append_audit("correlation_rule", request.virtus_user, "human", "delete_correlation_rule", target=rid, policy_decision="ALLOW")
+    append_audit("correlation_rule", request.rastro_user, "human", "delete_correlation_rule", target=rid, policy_decision="ALLOW")
     return jsonify({"ok": True, "deleted": before - len(cfg["correlation_rules"])})
 
 
-@app.route("/virtus-api/correlations/retrospect", methods=["POST"])
+@app.route("/rastro-api/correlations/retrospect", methods=["POST"])
 @require_auth(is_api=True)
 def run_retrospection_endpoint():
     cfg = load_config()
@@ -2158,11 +2158,11 @@ def run_retrospection_endpoint():
     save_db = bool(body.get("save", True))
     rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
     out = run_retrospection(ch_query, ch_insert, rules, time_range=time_range, save=save_db)
-    append_audit("retrospection", request.virtus_user, "correlation_engine", "run_retrospection", target=time_range, policy_decision="ALLOW_TIER0_READ", details={"scanned_events": out["scanned_events"], "incidents_found": out["incidents_found"]})
+    append_audit("retrospection", request.rastro_user, "correlation_engine", "run_retrospection", target=time_range, policy_decision="ALLOW_TIER0_READ", details={"scanned_events": out["scanned_events"], "incidents_found": out["incidents_found"]})
     return jsonify(out)
 
 
-@app.route("/virtus-api/correlations/incidents")
+@app.route("/rastro-api/correlations/incidents")
 @require_auth(is_api=True)
 def list_correlated_incidents():
     rows = ch_query(
@@ -2172,7 +2172,7 @@ def list_correlated_incidents():
             entity_ip, entity_host, sources, mitre_tactics, mitre_techniques,
             event_count, toString(ci.first_seen) AS first_seen, toString(ci.last_seen) AS last_seen,
             span_seconds, risk_score, story_summary, timeline_json, ai_analysis, status
-        FROM virtus_siem.correlated_incidents AS ci FINAL
+        FROM rastrosoc.correlated_incidents AS ci FINAL
         ORDER BY ci.last_seen DESC
         LIMIT 100
         """
@@ -2224,7 +2224,7 @@ def list_correlated_incidents():
     rt_rows = ch_query(
         """
         SELECT toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description, source, src_ip, dst_ip, mitre_ids
-        FROM virtus_siem.alerts AS a
+        FROM rastrosoc.alerts AS a
         WHERE rule_id IN ('101060','101061','101062','101063','101064','101065','101066','101067','101068')
         ORDER BY a.ts DESC
         LIMIT 25
@@ -2236,7 +2236,7 @@ def list_correlated_incidents():
     return jsonify({"incidents": incidents, "count": len(incidents), "realtime_triggers": rt_rows})
 
 
-@app.route("/virtus-api/correlations/analyze-story", methods=["POST"])
+@app.route("/rastro-api/correlations/analyze-story", methods=["POST"])
 @require_auth(is_api=True)
 def analyze_correlation_story():
     cfg = load_config()
@@ -2250,7 +2250,7 @@ def analyze_correlation_story():
         rows = ch_query(
             f"SELECT incident_id, rule_id, rule_name, severity, entity_ip, entity_host, sources, mitre_tactics, mitre_techniques, "
             f"event_count, toString(ci.first_seen) AS first_seen, toString(ci.last_seen) AS last_seen, span_seconds, risk_score, story_summary, timeline_json, status "
-            f"FROM virtus_siem.correlated_incidents AS ci FINAL WHERE incident_id = '{safe_id}' LIMIT 1"
+            f"FROM rastrosoc.correlated_incidents AS ci FINAL WHERE incident_id = '{safe_id}' LIMIT 1"
         ).get("data") or []
         if rows:
             r = rows[0]
@@ -2297,7 +2297,7 @@ def analyze_correlation_story():
     )
     skill_txt = read_skill_content("extrahop-triage")
     sys_msg = (
-        f"You are Virtus AI Incident Story Analyst. Reconstruct the attack chain chronologically from these correlated SIEM events, "
+        f"You are Rastro AI Incident Story Analyst. Reconstruct the attack chain chronologically from these correlated SIEM events, "
         f"explain root cause, assess blast radius, and propose concrete containment/remediation steps.\n{skill_txt}\n{lang_note}"
     )
     compact_inc = {
@@ -2321,10 +2321,10 @@ def analyze_correlation_story():
             ],
             cfg,
             json_mode=False,
-            actor=request.virtus_user,
+            actor=request.rastro_user,
         )
         if inc.get("incident_id"):
-            ch_insert("virtus_siem.correlated_incidents", [{
+            ch_insert("rastrosoc.correlated_incidents", [{
                 "incident_id": inc["incident_id"],
                 "rule_id": inc.get("rule_id", ""),
                 "rule_name": inc.get("rule_name", ""),
@@ -2344,61 +2344,61 @@ def analyze_correlation_story():
                 "ai_analysis": analysis_txt,
                 "status": inc.get("status") or "open",
             }])
-        append_audit("correlation_ai", request.virtus_user, "correlation_story_analyst", "analyze_story", target=inc.get("incident_id", ""), policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
+        append_audit("correlation_ai", request.rastro_user, "correlation_story_analyst", "analyze_story", target=inc.get("incident_id", ""), policy_decision="ALLOW_TIER0_READ", details={"usage": usage})
         return jsonify({"ok": True, "ai_generated": True, "incident_id": inc.get("incident_id"), "ai_analysis": analysis_txt, "ai_analysis_html": md_to_html(analysis_txt), "latency_ms": latency_ms, "model": model_used, "usage": usage})
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
 
 # ------------------------------------------------------------------ Module #1-#7 Enterprise SOC APIs & Branded HTML Reports
-@app.route("/virtus-api/cases", methods=["GET", "POST"])
+@app.route("/rastro-api/cases", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def cases_endpoint():
     cfg = load_config()
     if request.method == "GET":
         tid = request.args.get("tenant_id") or None
         return jsonify(list_cases(ch_query, tenant_id=tid))
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden: requires analyst or approver role"}), 403
     body = request.get_json(silent=True) or {}
     cid = "CASE-" + datetime.now(timezone.utc).strftime("%Y%m%d-") + str(uuid.uuid4())[:6].upper()
     rec = {
         "case_id": cid,
-        "tenant_id": str(body.get("tenant_id") or "virtus-hq"),
+        "tenant_id": str(body.get("tenant_id") or "rastro-hq"),
         "title": str(body.get("title") or "Manual Security Case"),
         "severity": str(body.get("severity") or "high").lower(),
         "status": str(body.get("status") or "OPEN").upper(),
-        "assignee": str(body.get("assignee") or request.virtus_user),
+        "assignee": str(body.get("assignee") or request.rastro_user),
         "entity_ip": str(body.get("entity_ip") or ""),
         "sla_minutes": int(body.get("sla_minutes") or 60),
         "summary": str(body.get("summary") or ""),
         "ai_report_md": str(body.get("ai_report_md") or body.get("summary") or ""),
-        "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": request.virtus_user, "note": "Case opened manually"}],
+        "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": request.rastro_user, "note": "Case opened manually"}],
     }
     upsert_case(ch_insert, rec)
-    append_audit("case_mgmt", request.virtus_user, "human", "create_case", target=cid, policy_decision="ALLOW")
+    append_audit("case_mgmt", request.rastro_user, "human", "create_case", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "case": get_case(ch_query, cid)})
 
 
-@app.route("/virtus-api/cases/from-incident", methods=["POST"])
+@app.route("/rastro-api/cases/from-incident", methods=["POST"])
 @require_auth(is_api=True)
 def case_from_incident_endpoint():
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     iid = str(body.get("incident_id") or "").strip()
-    tid = str(body.get("tenant_id") or "virtus-hq").strip()
+    tid = str(body.get("tenant_id") or "rastro-hq").strip()
     if not iid:
         return jsonify({"error": "incident_id is required"}), 400
-    c = create_case_from_incident(ch_query, ch_insert, iid, actor=request.virtus_user, tenant_id=tid)
+    c = create_case_from_incident(ch_query, ch_insert, iid, actor=request.rastro_user, tenant_id=tid)
     if not c:
         return jsonify({"error": "Correlated incident not found"}), 404
-    append_audit("case_mgmt", request.virtus_user, "human", "escalate_incident_to_case", target=c["case_id"], policy_decision="ALLOW", evidence_refs=iid)
+    append_audit("case_mgmt", request.rastro_user, "human", "escalate_incident_to_case", target=c["case_id"], policy_decision="ALLOW", evidence_refs=iid)
     return jsonify({"ok": True, "case": c})
 
 
-@app.route("/virtus-api/cases/<cid>", methods=["GET", "PATCH"])
+@app.route("/rastro-api/cases/<cid>", methods=["GET", "PATCH"])
 @require_auth(is_api=True)
 def case_detail_endpoint(cid):
     cfg = load_config()
@@ -2407,61 +2407,61 @@ def case_detail_endpoint(cid):
         if not c:
             return jsonify({"error": "Case not found"}), 404
         return jsonify({"case": c})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
-    c = update_case(ch_query, ch_insert, cid, body, actor=request.virtus_user)
+    c = update_case(ch_query, ch_insert, cid, body, actor=request.rastro_user)
     if not c:
         return jsonify({"error": "Case not found"}), 404
-    append_audit("case_mgmt", request.virtus_user, "human", f"update_case:{c['status']}", target=cid, policy_decision="ALLOW")
+    append_audit("case_mgmt", request.rastro_user, "human", f"update_case:{c['status']}", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "case": c})
 
 
-@app.route("/virtus-api/cases/<cid>/notes", methods=["POST"])
+@app.route("/rastro-api/cases/<cid>/notes", methods=["POST"])
 @require_auth(is_api=True)
 def case_add_note_endpoint(cid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     note = str((request.get_json(silent=True) or {}).get("note") or "").strip()
     if not note:
         return jsonify({"error": "note is required"}), 400
-    c = update_case(ch_query, ch_insert, cid, {"note": note}, actor=request.virtus_user)
+    c = update_case(ch_query, ch_insert, cid, {"note": note}, actor=request.rastro_user)
     if not c:
         return jsonify({"error": "Case not found"}), 404
-    append_audit("case_mgmt", request.virtus_user, "human", "add_case_note", target=cid, policy_decision="ALLOW")
+    append_audit("case_mgmt", request.rastro_user, "human", "add_case_note", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "case": c})
 
 
-@app.route("/virtus-api/reports/executive.html", methods=["GET", "POST"])
+@app.route("/rastro-api/reports/executive.html", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def report_executive_html():
     cfg = load_config()
     ai = cfg.get("ai") or {}
     body = request.get_json(silent=True) or {}
     time_range = str(request.args.get("range") or body.get("range") or "24h")
-    tenant_id = str(request.args.get("tenant_id") or body.get("tenant_id") or "virtus-hq")
+    tenant_id = str(request.args.get("tenant_id") or body.get("tenant_id") or "rastro-hq")
     tenant_obj = next((t for t in (cfg.get("tenants") or DEFAULT_TENANTS) if t["id"] == tenant_id), DEFAULT_TENANTS[0])
 
     where_sql, params = build_where_clause("", time_range)
     stats = ch_query(
         f"SELECT count() AS total, countIf(rule_level>=12) AS crit, countIf(rule_level>=8 AND rule_level<12) AS high, "
         f"countIf(rule_level>=5 AND rule_level<8) AS med, countIf(lower(source) IN ('ndr', 'extrahop')) AS extrahop "
-        f"FROM virtus_siem.alerts AS a {where_sql}",
+        f"FROM rastrosoc.alerts AS a {where_sql}",
         params,
     ).get("data", [{}])[0]
     top_det = ch_query(
         f"SELECT if(det_title!='', det_title, rule_description) AS title, max(rule_level) AS max_lvl, count() AS cnt "
-        f"FROM virtus_siem.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
+        f"FROM rastrosoc.alerts AS a {where_sql} GROUP BY title ORDER BY cnt DESC LIMIT 10",
         params,
     ).get("data", [])
     top_src = ch_query(
-        f"SELECT src_ip, count() AS cnt FROM virtus_siem.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
+        f"SELECT src_ip, count() AS cnt FROM rastrosoc.alerts AS a {where_sql} GROUP BY src_ip HAVING src_ip!='' ORDER BY cnt DESC LIMIT 8",
         params,
     ).get("data", [])
     timeline = build_wib_timeline(ch_query, where_sql, params, time_range)
     mitre_data = build_mitre_matrix(ch_query, time_range="30d")
-    aud_rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC").get("data", [])
+    aud_rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM rastrosoc.audit_ledger AS al ORDER BY seq ASC").get("data", [])
     comp = evaluate_tenant_compliance(ch_query, mitre_data, {"valid": True, "checked": len(aud_rows)}, cfg, tenant_id=tenant_id)
 
     ai_md = body.get("report_md") or ""
@@ -2473,10 +2473,10 @@ def report_executive_html():
             ai_md, _lat, mdl, u = call_llm_metered(
                 "triage", "exec_report_html",
                 [
-                    {"role": "system", "content": f"You are Virtus AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
+                    {"role": "system", "content": f"You are Rastro AI Advisor writing an Executive SOC Briefing.\n{skill_txt}\n{lang_note}"},
                     {"role": "user", "content": f"Window: {time_range}\nStats: {json.dumps(stats)}\nTop Detections: {json.dumps(top_det[:6])}\nTop Source IPs: {json.dumps(top_src[:6])}"},
                 ],
-                cfg, json_mode=False, actor=request.virtus_user,
+                cfg, json_mode=False, actor=request.rastro_user,
             )
             usage_meta = {**u, "model": mdl}
         except Exception:
@@ -2487,11 +2487,11 @@ def report_executive_html():
     html_doc = render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, comp, ai_md, usage_meta, time_range, tenant_name=tenant_obj["name"])
     resp = Response(html_doc, mimetype="text/html; charset=utf-8")
     if request.args.get("download") == "1":
-        resp.headers["Content-Disposition"] = f'attachment; filename="virtus-executive-report-{time_range}.html"'
+        resp.headers["Content-Disposition"] = f'attachment; filename="rastro-executive-report-{time_range}.html"'
     return resp
 
 
-@app.route("/virtus-api/reports/case/<cid>.html")
+@app.route("/rastro-api/reports/case/<cid>.html")
 @require_auth(is_api=True)
 def report_case_html(cid):
     c = get_case(ch_query, cid)
@@ -2501,11 +2501,11 @@ def report_case_html(cid):
     html_doc = render_case_html_report(c, graph["svg"], c.get("evidence") or [])
     resp = Response(html_doc, mimetype="text/html; charset=utf-8")
     if request.args.get("download") == "1":
-        resp.headers["Content-Disposition"] = f'attachment; filename="virtus-{cid}.html"'
+        resp.headers["Content-Disposition"] = f'attachment; filename="rastro-{cid}.html"'
     return resp
 
 
-@app.route("/virtus-api/entities/risk")
+@app.route("/rastro-api/entities/risk")
 @require_auth(is_api=True)
 def entity_risk_endpoint():
     cfg = load_config()
@@ -2520,7 +2520,7 @@ def entity_risk_endpoint():
     return jsonify({"range": rng, "entities": entities})
 
 
-@app.route("/virtus-api/graph")
+@app.route("/rastro-api/graph")
 @require_auth(is_api=True)
 def attack_graph_endpoint():
     eip = request.args.get("entity_ip", "")
@@ -2530,61 +2530,61 @@ def attack_graph_endpoint():
     return jsonify(build_attack_graph(ch_query, entity_ip=eip, incident_id=iid, time_range=rng, theme=theme))
 
 
-@app.route("/virtus-api/iocs", methods=["GET", "POST"])
+@app.route("/rastro-api/iocs", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def iocs_endpoint():
     cfg = load_config()
     if request.method == "GET":
         tid = request.args.get("tenant_id") or None
         return jsonify({"iocs": list_iocs(ch_query, tenant_id=tid)})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     raw = body.get("payload") or body.get("ioc_value") or ""
     feed = str(body.get("feed_source") or "manual")
     sev = str(body.get("severity") or "high")
-    tid = str(body.get("tenant_id") or "virtus-hq")
+    tid = str(body.get("tenant_id") or "rastro-hq")
     items = parse_ioc_payload(raw, feed_source=feed, default_severity=sev)
     if not items and body.get("ioc_value"):
         items = [{"ioc_value": body["ioc_value"], "feed_source": feed, "severity": sev, "notes": body.get("notes", "")}]
     added = add_iocs(ch_insert, items, tenant_id=tid)
-    append_audit("ioc_watchlist", request.virtus_user, "human", "import_iocs", target=feed, policy_decision="ALLOW", details={"count": added})
+    append_audit("ioc_watchlist", request.rastro_user, "human", "import_iocs", target=feed, policy_decision="ALLOW", details={"count": added})
     return jsonify({"ok": True, "imported": added})
 
 
-@app.route("/virtus-api/iocs/<path:val>", methods=["DELETE"])
+@app.route("/rastro-api/iocs/<path:val>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_ioc_endpoint(val):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     delete_ioc(ch_query, val)
-    append_audit("ioc_watchlist", request.virtus_user, "human", "delete_ioc", target=val, policy_decision="ALLOW")
+    append_audit("ioc_watchlist", request.rastro_user, "human", "delete_ioc", target=val, policy_decision="ALLOW")
     return jsonify({"ok": True})
 
 
-@app.route("/virtus-api/iocs/sweep", methods=["POST"])
+@app.route("/rastro-api/iocs/sweep", methods=["POST"])
 @require_auth(is_api=True)
 def ioc_sweep_endpoint():
     body = request.get_json(silent=True) or {}
     rng = str(body.get("range") or "30d")
-    tid = str(body.get("tenant_id") or "virtus-hq")
+    tid = str(body.get("tenant_id") or "rastro-hq")
     vals = body.get("ioc_values")
     res = run_ioc_sweep(ch_query, ch_insert, ioc_values=vals, time_range=rng, tenant_id=tid)
-    append_audit("ioc_sweep", request.virtus_user, "ioc_hunter", "retroactive_sweep", target=rng, policy_decision="ALLOW_TIER0_READ", details={"checked": res["iocs_checked"], "hits": res["total_hits"]})
+    append_audit("ioc_sweep", request.rastro_user, "ioc_hunter", "retroactive_sweep", target=rng, policy_decision="ALLOW_TIER0_READ", details={"checked": res["iocs_checked"], "hits": res["total_hits"]})
     return jsonify(res)
 
 
-@app.route("/virtus-api/iocs/sweeps")
+@app.route("/rastro-api/iocs/sweeps")
 @require_auth(is_api=True)
 def ioc_sweeps_history():
-    rows = ch_query("SELECT toString(sw.ts) AS ts, sweep_id, tenant_id, range_used, iocs_checked, total_hits FROM virtus_siem.ioc_sweeps AS sw ORDER BY sw.ts DESC LIMIT 25").get("data") or []
+    rows = ch_query("SELECT toString(sw.ts) AS ts, sweep_id, tenant_id, range_used, iocs_checked, total_hits FROM rastrosoc.ioc_sweeps AS sw ORDER BY sw.ts DESC LIMIT 25").get("data") or []
     for r in rows:
         r["ts_wib"] = utc_str_to_wib(r.get("ts"))
     return jsonify({"sweeps": rows})
 
 
-@app.route("/virtus-api/sigma/parse", methods=["POST"])
+@app.route("/rastro-api/sigma/parse", methods=["POST"])
 @require_auth(is_api=True)
 def sigma_parse_endpoint():
     yaml_txt = str((request.get_json(silent=True) or {}).get("yaml") or "")
@@ -2594,7 +2594,7 @@ def sigma_parse_endpoint():
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
-@app.route("/virtus-api/correlations/dry-run", methods=["POST"])
+@app.route("/rastro-api/correlations/dry-run", methods=["POST"])
 @require_auth(is_api=True)
 def correlation_dry_run_endpoint():
     body = request.get_json(silent=True) or {}
@@ -2605,11 +2605,11 @@ def correlation_dry_run_endpoint():
     return jsonify(dry_run_correlation_rule(ch_query, rule, time_range=rng))
 
 
-@app.route("/virtus-api/automation/status")
+@app.route("/rastro-api/automation/status")
 @require_auth(is_api=True)
 def automation_status_endpoint():
     cfg = load_config()
-    st_path = "/var/lib/virtus-siem/scheduler_state.json"
+    st_path = "/var/lib/rastrosoc/scheduler_state.json"
     st = {}
     if os.path.exists(st_path):
         try:
@@ -2619,7 +2619,7 @@ def automation_status_endpoint():
             pass
     sensors = ch_query(
         "SELECT source_ip, source_type, toString(hb.last_event_ts) AS last_event_ts, events_1h, events_24h, silence_minutes, status, toString(hb.checked_at) AS checked_at "
-        "FROM virtus_siem.sensor_heartbeats AS hb FINAL ORDER BY silence_minutes ASC"
+        "FROM rastrosoc.sensor_heartbeats AS hb FINAL ORDER BY silence_minutes ASC"
     ).get("data") or []
     for s in sensors:
         s["last_event_wib"] = utc_str_to_wib(s.get("last_event_ts"))
@@ -2631,7 +2631,7 @@ def automation_status_endpoint():
     return jsonify({"automation": cfg.get("automation") or {}, "scheduler_state": st, "sensors": sensors})
 
 
-@app.route("/virtus-api/automation/run-heartbeat", methods=["POST"])
+@app.route("/rastro-api/automation/run-heartbeat", methods=["POST"])
 @require_auth(is_api=True)
 def automation_heartbeat_now():
     cfg = load_config()
@@ -2640,17 +2640,17 @@ def automation_heartbeat_now():
     return jsonify(res)
 
 
-@app.route("/virtus-api/automation/run-retrospect-now", methods=["POST"])
+@app.route("/rastro-api/automation/run-retrospect-now", methods=["POST"])
 @require_auth(is_api=True)
 def automation_retrospect_now():
     cfg = load_config()
     rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
     out = run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True)
-    append_audit("auto_retrospection", request.virtus_user, "correlation_engine", "manual_trigger", target="24h", policy_decision="ALLOW_TIER0_READ", details={"incidents": out["incidents_found"]})
+    append_audit("auto_retrospection", request.rastro_user, "correlation_engine", "manual_trigger", target="24h", policy_decision="ALLOW_TIER0_READ", details={"incidents": out["incidents_found"]})
     return jsonify(out)
 
 
-@app.route("/virtus-api/connectors", methods=["GET", "POST"])
+@app.route("/rastro-api/connectors", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def connectors_endpoint():
     cfg = load_config()
@@ -2663,7 +2663,7 @@ def connectors_endpoint():
             x["api_key"] = mask_secret(x.get("api_key", ""))
             out.append(x)
         return jsonify({"connectors": out})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
     body = request.get_json(silent=True) or {}
     cid = str(body.get("id") or "").strip()
@@ -2685,11 +2685,11 @@ def connectors_endpoint():
     }
     cfg["response_connectors"] = [rec if c["id"] == cid else c for c in conns] if existing else conns + [rec]
     save_config(cfg)
-    append_audit("connectors", request.virtus_user, "human", "upsert_connector", target=cid, policy_decision="ALLOW")
+    append_audit("connectors", request.rastro_user, "human", "upsert_connector", target=cid, policy_decision="ALLOW")
     return jsonify({"ok": True, "id": cid})
 
 
-@app.route("/virtus-api/connectors/<cid>/test", methods=["POST"])
+@app.route("/rastro-api/connectors/<cid>/test", methods=["POST"])
 @require_auth(is_api=True)
 def test_connector_endpoint(cid):
     cfg = load_config()
@@ -2699,11 +2699,11 @@ def test_connector_endpoint(cid):
         return jsonify({"error": "Connector not found"}), 404
     tmp_cfg = json.loads(json.dumps(cfg))
     tmp_cfg["response_connectors"] = [{**c, "enabled": True}]
-    res = execute_live_containment("block_ip" if c["type"] == "firewall_block" else "isolate_host", "192.0.2.99", "test-apr", request.virtus_user, tmp_cfg)
+    res = execute_live_containment("block_ip" if c["type"] == "firewall_block" else "isolate_host", "192.0.2.99", "test-apr", request.rastro_user, tmp_cfg)
     return jsonify({"ok": True, "connector": cid, "result": res})
 
 
-@app.route("/virtus-api/integrations/telegram/webhook", methods=["POST"])
+@app.route("/rastro-api/integrations/telegram/webhook", methods=["POST"])
 def telegram_hitl_webhook():
     cfg = load_config()
     secret = request.args.get("secret") or request.headers.get("X-Telegram-Bot-Api-Secret-Token") or ""
@@ -2717,25 +2717,25 @@ def telegram_hitl_webhook():
     _, decision, aid = (data.split(":", 2) + ["", ""])[:3]
     if decision not in ("approve", "reject") or not aid:
         return jsonify({"ok": False}), 400
-    rows = ch_query("SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, status FROM virtus_siem.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1", {"id": aid}).get("data") or []
+    rows = ch_query("SELECT id, toString(aq.created_at) AS created_at, toString(aq.expires_at) AS expires_at, alert_id, detection_id, title, src_ip, dst_ip, action_tier, action_type, target, proposed_params, ai_verdict, ai_confidence, ai_summary, cited_evidence, status FROM rastrosoc.approval_queue AS aq FINAL WHERE id = {id:String} LIMIT 1", {"id": aid}).get("data") or []
     if not rows:
         return jsonify({"ok": False, "error": "not found"}), 404
     cur = rows[0]
     tg_user = "telegram:" + str((cb.get("from") or {}).get("username") or (cb.get("from") or {}).get("id") or "approver")
     exec_res = execute_live_containment(cur["action_type"], cur["target"], aid, tg_user, cfg) if decision == "approve" else "Rejected via Telegram"
     now_s = utc_now_ms()
-    ch_insert("virtus_siem.approval_queue", [{**cur, "status": "APPROVED" if decision == "approve" else "REJECTED", "decided_by": tg_user, "decided_at": now_s, "decision_note": "Telegram inline HITL", "human_verdict": "True Positive" if decision == "approve" else "False Positive", "execution_result": exec_res}])
+    ch_insert("rastrosoc.approval_queue", [{**cur, "status": "APPROVED" if decision == "approve" else "REJECTED", "decided_by": tg_user, "decided_at": now_s, "decision_note": "Telegram inline HITL", "human_verdict": "True Positive" if decision == "approve" else "False Positive", "execution_result": exec_res}])
     append_audit("hitl_telegram", tg_user, "human", f"{decision}:{cur['action_type']}", target=cur["target"], policy_decision="HUMAN_APPROVED" if decision == "approve" else "HUMAN_REJECTED", evidence_refs=cur["alert_id"])
     return jsonify({"ok": True, "decision": decision, "approval_id": aid, "execution_result": exec_res})
 
 
-@app.route("/virtus-api/compliance")
+@app.route("/rastro-api/compliance")
 @require_auth(is_api=True)
 def compliance_endpoint():
     cfg = load_config()
-    tid = request.args.get("tenant_id", "virtus-hq")
+    tid = request.args.get("tenant_id", "rastro-hq")
     mitre_data = build_mitre_matrix(ch_query, time_range="30d")
-    rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM virtus_siem.audit_ledger AS al ORDER BY seq ASC").get("data", [])
+    rows = ch_query("SELECT seq, toString(al.ts) AS ts, event_type, actor, agent_name, action, target, policy_decision, prompt_hash, evidence_refs, details_json, prev_hash, entry_hash FROM rastrosoc.audit_ledger AS al ORDER BY seq ASC").get("data", [])
     broken = []
     exp_prev = "0" * 64
     for r in rows:
@@ -2745,19 +2745,19 @@ def compliance_endpoint():
     return jsonify(evaluate_tenant_compliance(ch_query, mitre_data, {"valid": len(broken) == 0, "checked": len(rows)}, cfg, tenant_id=tid))
 
 
-@app.route("/virtus-api/governance/presets")
+@app.route("/rastro-api/governance/presets")
 @require_auth(is_api=True)
 def governance_presets_endpoint():
     return jsonify({"presets": INDUSTRY_PRESETS})
 
 
-@app.route("/virtus-api/tenants/<tid>/governance", methods=["GET", "POST"])
+@app.route("/rastro-api/tenants/<tid>/governance", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def tenant_governance_endpoint(tid):
     cfg = load_config()
     if request.method == "GET":
         return jsonify(resolve_tenant_governance(tid, cfg))
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver role"}), 403
     body = request.get_json(silent=True) or {}
     tpols = dict(cfg.get("tenant_policies") or {})
@@ -2782,12 +2782,12 @@ def tenant_governance_endpoint(tid):
     tpols[tid] = cur
     cfg["tenant_policies"] = tpols
     save_config(cfg)
-    append_audit("tenant_governance", request.virtus_user, "human", "update_tenant_governance", target=tid, policy_decision="ALLOW", details={"preset": preset_key or cur.get("governance", {}).get("industry_preset", "custom")})
+    append_audit("tenant_governance", request.rastro_user, "human", "update_tenant_governance", target=tid, policy_decision="ALLOW", details={"preset": preset_key or cur.get("governance", {}).get("industry_preset", "custom")})
     return jsonify({"ok": True, **resolve_tenant_governance(tid, cfg)})
 
 
 # ------------------------------------------------------------------ Custom AI Agent Studio
-@app.route("/virtus-api/agents", methods=["GET", "POST"])
+@app.route("/rastro-api/agents", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def agents_endpoint():
     cfg = load_config()
@@ -2801,7 +2801,7 @@ def agents_endpoint():
                 "get_mitre_matrix", "list_cases", "get_compliance_posture", "pull_seam_context",
             ],
         })
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     aid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
@@ -2822,7 +2822,7 @@ def agents_endpoint():
         "description": str(body.get("description") if "description" in body else (existing or {}).get("description", "")).strip(),
         "model_slot": str(body.get("model_slot") or (existing or {}).get("model_slot") or "investigation").strip(),
         "model_override": str(body.get("model_override") if "model_override" in body else (existing or {}).get("model_override", "")).strip(),
-        "system_prompt": str(body.get("system_prompt") if "system_prompt" in body else (existing or {}).get("system_prompt", "You are a specialized Virtus AI SOC Agent.")).strip(),
+        "system_prompt": str(body.get("system_prompt") if "system_prompt" in body else (existing or {}).get("system_prompt", "You are a specialized Rastro AI SOC Agent.")).strip(),
         "skills": _as_list(body.get("skills")) if "skills" in body else (existing or {}).get("skills", []),
         "tools": _as_list(body.get("tools")) if "tools" in body else (existing or {}).get("tools", ["search_alerts"]),
         "tenant_id": str(body.get("tenant_id") or (existing or {}).get("tenant_id") or "*").strip(),
@@ -2831,25 +2831,25 @@ def agents_endpoint():
     }
     cfg["agents"] = [rec if a["id"] == aid else a for a in agents] if existing else agents + [rec]
     save_config(cfg)
-    append_audit("agent_studio", request.virtus_user, "human", "upsert_agent", target=aid, policy_decision="ALLOW")
+    append_audit("agent_studio", request.rastro_user, "human", "upsert_agent", target=aid, policy_decision="ALLOW")
     return jsonify({"ok": True, "agent": rec})
 
 
-@app.route("/virtus-api/agents/<aid>", methods=["DELETE"])
+@app.route("/rastro-api/agents/<aid>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_agent_endpoint(aid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     agents = list(cfg.get("agents") or DEFAULT_AGENTS)
     before = len(agents)
     cfg["agents"] = [a for a in agents if a["id"] != aid]
     save_config(cfg)
-    append_audit("agent_studio", request.virtus_user, "human", "delete_agent", target=aid, policy_decision="ALLOW")
+    append_audit("agent_studio", request.rastro_user, "human", "delete_agent", target=aid, policy_decision="ALLOW")
     return jsonify({"ok": True, "deleted": before - len(cfg["agents"])})
 
 
-@app.route("/virtus-api/agents/<aid>/run", methods=["POST"])
+@app.route("/rastro-api/agents/<aid>/run", methods=["POST"])
 @require_auth(is_api=True)
 def run_agent_endpoint(aid):
     cfg = load_config()
@@ -2859,7 +2859,7 @@ def run_agent_endpoint(aid):
         return jsonify({"error": "Agent not found"}), 404
     body = request.get_json(silent=True) or {}
     prompt = str(body.get("prompt") or "Run a concise security assessment using your assigned tools and skills.").strip()
-    tid = str(body.get("tenant_id") or (agent_def["tenant_id"] if agent_def.get("tenant_id") != "*" else "virtus-hq")).strip()
+    tid = str(body.get("tenant_id") or (agent_def["tenant_id"] if agent_def.get("tenant_id") != "*" else "rastro-hq")).strip()
     rng = str(body.get("range") or "24h")
     rules = cfg.get("correlation_rules") or DEFAULT_CORRELATION_RULES
 
@@ -2878,21 +2878,21 @@ def run_agent_endpoint(aid):
     }
 
     try:
-        out = run_custom_agent(agent_def, prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered, actor=request.virtus_user)
-        append_audit("agent_run", request.virtus_user, aid, "execute_custom_agent", target=tid, policy_decision="ALLOW_TIER0_READ", details={"tools": out["tools_used"], "skills": out["skills_loaded"]})
+        out = run_custom_agent(agent_def, prompt, tid, cfg, tool_map, read_skill_content, call_llm_metered, actor=request.rastro_user)
+        append_audit("agent_run", request.rastro_user, aid, "execute_custom_agent", target=tid, policy_decision="ALLOW_TIER0_READ", details={"tools": out["tools_used"], "skills": out["skills_loaded"]})
         return jsonify(out)
     except Exception as e:
         return jsonify({"error": str(e)}), 502
 
 
-@app.route("/virtus-api/tenants", methods=["GET", "POST"])
+@app.route("/rastro-api/tenants", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def tenants_endpoint():
     cfg = load_config()
     tenants = list(cfg.get("tenants") or DEFAULT_TENANTS)
     if request.method == "GET":
         return jsonify({"tenants": tenants})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     tid = re.sub(r"[^a-z0-9_-]", "", str(body.get("id") or "").lower().strip())
@@ -2906,35 +2906,35 @@ def tenants_endpoint():
         "name": str(body.get("name") or tid),
         "cidrs": cidrs or ["10.0.0.0/8"],
         "sla_minutes": int(body.get("sla_minutes") or 60),
-        "contact_email": str(body.get("contact_email") or "soc@virtus.local"),
+        "contact_email": str(body.get("contact_email") or "soc@rastro.local"),
     }
     cfg["tenants"] = [rec if t["id"] == tid else t for t in tenants] if any(t["id"] == tid for t in tenants) else tenants + [rec]
     save_config(cfg)
-    append_audit("mssp_tenants", request.virtus_user, "human", "upsert_tenant", target=tid, policy_decision="ALLOW")
+    append_audit("mssp_tenants", request.rastro_user, "human", "upsert_tenant", target=tid, policy_decision="ALLOW")
     return jsonify({"ok": True, "tenant": rec})
 
 
-@app.route("/virtus-api/tenants/<tid>", methods=["DELETE"])
+@app.route("/rastro-api/tenants/<tid>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_tenant_endpoint(tid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden"}), 403
-    if tid == "virtus-hq":
+    if tid == "rastro-hq":
         return jsonify({"error": "Cannot delete default tenant"}), 400
     cfg["tenants"] = [t for t in (cfg.get("tenants") or DEFAULT_TENANTS) if t["id"] != tid]
     save_config(cfg)
     return jsonify({"ok": True})
 
 
-@app.route("/virtus-api/rbac", methods=["GET", "POST"])
+@app.route("/rastro-api/rbac", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def rbac_endpoint():
     cfg = load_config()
     rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
     if request.method == "GET":
-        return jsonify({"rbac": rbac, "current_user": resolve_user_rbac(request.virtus_user, cfg)})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+        return jsonify({"rbac": rbac, "current_user": resolve_user_rbac(request.rastro_user, cfg)})
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     uname = str(body.get("username") or "").strip()
@@ -2944,22 +2944,22 @@ def rbac_endpoint():
         tenants = [x.strip() for x in tenants.split(",") if x.strip()]
     if not uname:
         return jsonify({"error": "username required"}), 400
-    rbac[uname] = {"role": role, "tenants": tenants or ["virtus-hq"]}
+    rbac[uname] = {"role": role, "tenants": tenants or ["rastro-hq"]}
     cfg["rbac"] = rbac
     save_config(cfg)
-    append_audit("mssp_rbac", request.virtus_user, "human", "update_rbac", target=uname, policy_decision="ALLOW", details=rbac[uname])
+    append_audit("mssp_rbac", request.rastro_user, "human", "update_rbac", target=uname, policy_decision="ALLOW", details=rbac[uname])
     return jsonify({"ok": True, "rbac": rbac})
 
 
-@app.route("/virtus-api/users", methods=["GET", "POST"])
+@app.route("/rastro-api/users", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def users_endpoint():
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
     idx_user, idx_pass = _get_indexer_auth()
     if not idx_pass:
-        return jsonify({"error": "Indexer admin credentials not configured (VIRTUS_INDEXER_PASS)"}), 500
+        return jsonify({"error": "Indexer admin credentials not configured (RASTRO_INDEXER_PASS)"}), 500
     rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
 
     if request.method == "GET":
@@ -2978,13 +2978,13 @@ def users_endpoint():
             r_rec = rbac.get(uname)
             if r_rec:
                 role = r_rec.get("role", "tier1_analyst")
-                tenants = r_rec.get("tenants") or (["*"] if role == "containment_approver" else ["virtus-hq"])
+                tenants = r_rec.get("tenants") or (["*"] if role == "containment_approver" else ["rastro-hq"])
             elif uname == "admin":
                 role = "containment_approver"
                 tenants = ["*"]
             else:
                 role = "tier1_analyst"
-                tenants = ["virtus-hq"]
+                tenants = ["rastro-hq"]
             attrs = (umeta or {}).get("attributes") or {}
             users.append(
                 {
@@ -2994,7 +2994,7 @@ def users_endpoint():
                     "department": str((r_rec or {}).get("department") or attrs.get("department") or "SOC"),
                     "description": str((r_rec or {}).get("description") or (umeta or {}).get("description") or ""),
                     "is_system": uname == "admin",
-                    "can_delete": (uname.lower() not in PROTECTED_USERS) and (uname != request.virtus_user),
+                    "can_delete": (uname.lower() not in PROTECTED_USERS) and (uname != request.rastro_user),
                     "has_login": True,
                 }
             )
@@ -3033,8 +3033,8 @@ def users_endpoint():
         sec_payload = {
             "password": password,
             "backend_roles": ["kibanauser", "readall"],
-            "attributes": {"department": department, "virtus_role": role},
-            "description": description or f"Virtus SIEM {role}",
+            "attributes": {"department": department, "rastro_role": role},
+            "description": description or f"RastroSOC {role}",
         }
         res = requests.put(
             f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
@@ -3049,13 +3049,13 @@ def users_endpoint():
     except Exception as exc:
         return jsonify({"error": f"Security API error: {exc}"}), 502
 
-    rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description or f"Virtus SIEM {role}"}
+    rbac[uname] = {"role": role, "tenants": tenants, "department": department, "description": description or f"RastroSOC {role}"}
     cfg["rbac"] = rbac
     save_config(cfg)
     _AUTH_CACHE.clear()
     append_audit(
         "user_mgmt",
-        request.virtus_user,
+        request.rastro_user,
         "human",
         "create_user",
         target=uname,
@@ -3065,11 +3065,11 @@ def users_endpoint():
     return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department}), 201
 
 
-@app.route("/virtus-api/users/<username>", methods=["PUT", "DELETE"])
+@app.route("/rastro-api/users/<username>", methods=["PUT", "DELETE"])
 @require_auth(is_api=True)
 def user_detail_endpoint(username):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "manage_settings"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
         return jsonify({"error": "RBAC forbidden: requires containment_approver"}), 403
     uname = str(username or "").strip()
     if not re.match(r"^[a-zA-Z0-9._-]{1,32}$", uname):
@@ -3079,13 +3079,13 @@ def user_detail_endpoint(username):
 
     idx_user, idx_pass = _get_indexer_auth()
     if not idx_pass:
-        return jsonify({"error": "Indexer admin credentials not configured (VIRTUS_INDEXER_PASS)"}), 500
+        return jsonify({"error": "Indexer admin credentials not configured (RASTRO_INDEXER_PASS)"}), 500
     rbac = dict(cfg.get("rbac") or DEFAULT_RBAC)
 
     if request.method == "DELETE":
         if uname.lower() in PROTECTED_USERS:
             return jsonify({"error": "System user cannot be deleted"}), 403
-        if uname == request.virtus_user:
+        if uname == request.rastro_user:
             return jsonify({"error": "Cannot delete your own active account"}), 400
         try:
             res = requests.delete(
@@ -3103,11 +3103,11 @@ def user_detail_endpoint(username):
         cfg["rbac"] = rbac
         save_config(cfg)
         _AUTH_CACHE.clear()
-        append_audit("user_mgmt", request.virtus_user, "human", "delete_user", target=uname, policy_decision="ALLOW")
+        append_audit("user_mgmt", request.rastro_user, "human", "delete_user", target=uname, policy_decision="ALLOW")
         return jsonify({"ok": True, "deleted": uname})
 
     body = request.get_json(silent=True) or {}
-    existing_rec = dict(rbac.get(uname) or {"role": "containment_approver" if uname == "admin" else "tier1_analyst", "tenants": ["*"] if uname == "admin" else ["virtus-hq"]})
+    existing_rec = dict(rbac.get(uname) or {"role": "containment_approver" if uname == "admin" else "tier1_analyst", "tenants": ["*"] if uname == "admin" else ["rastro-hq"]})
     role = str(body.get("role") or existing_rec.get("role") or "tier1_analyst").strip()
     if role not in VALID_RBAC_ROLES:
         return jsonify({"error": f"Invalid role: {role}"}), 400
@@ -3126,8 +3126,8 @@ def user_detail_endpoint(username):
             sec_payload = {
                 "password": new_pw,
                 "backend_roles": ["kibanauser", "readall"],
-                "attributes": {"department": department, "virtus_role": role},
-                "description": description or f"Virtus SIEM {role}",
+                "attributes": {"department": department, "rastro_role": role},
+                "description": description or f"RastroSOC {role}",
             }
             res = requests.put(
                 f"{IDX_URL}/_plugins/_security/api/internalusers/{uname}",
@@ -3148,7 +3148,7 @@ def user_detail_endpoint(username):
     _AUTH_CACHE.clear()
     append_audit(
         "user_mgmt",
-        request.virtus_user,
+        request.rastro_user,
         "human",
         "reset_password_and_update" if new_pw else "update_user",
         target=uname,
@@ -3158,15 +3158,15 @@ def user_detail_endpoint(username):
     return jsonify({"ok": True, "username": uname, "role": role, "tenants": tenants, "department": department, "password_updated": bool(new_pw)})
 
 
-# ------------------------------------------------------------------ Virtus EDR Sensor Fleet, Installers, Process & IOA Engine
-@app.route("/virtus-api/edr/agents")
+# ------------------------------------------------------------------ Rastro EDR Sensor Fleet, Installers, Process & IOA Engine
+@app.route("/rastro-api/edr/agents")
 @require_auth(is_api=True)
 def edr_agents_endpoint():
     cfg = load_config()
     return jsonify(list_edr_agents(cfg))
 
 
-@app.route("/virtus-api/edr/check-versions", methods=["POST"])
+@app.route("/rastro-api/edr/check-versions", methods=["POST"])
 @require_auth(is_api=True)
 def edr_check_versions_endpoint():
     cfg = load_config()
@@ -3190,7 +3190,7 @@ def edr_check_versions_endpoint():
     summary = fleet.get("summary") or {}
     append_audit(
         "edr_version_check",
-        request.virtus_user,
+        request.rastro_user,
         "human",
         "check_all_sensor_versions",
         target=f"fleet:{summary.get('total', 0)}",
@@ -3207,7 +3207,7 @@ def edr_check_versions_endpoint():
     )
 
 
-@app.route("/virtus-api/edr/installer-command", methods=["POST"])
+@app.route("/rastro-api/edr/installer-command", methods=["POST"])
 @require_auth(is_api=True)
 def edr_installer_endpoint():
     body = request.get_json(silent=True) or {}
@@ -3219,11 +3219,11 @@ def edr_installer_endpoint():
     return jsonify(build_installer_instructions(os_type, server_ip, sensor_name, group, cmd_cap))
 
 
-@app.route("/virtus-api/edr/agents/<aid>/isolate", methods=["POST"])
+@app.route("/rastro-api/edr/agents/<aid>/isolate", methods=["POST"])
 @require_auth(is_api=True)
 def edr_isolate_agent_endpoint(aid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     fleet = list_edr_agents(cfg)
     sensor = next((s for s in fleet.get("sensors", []) if s["id"] == str(aid)), None)
@@ -3232,7 +3232,7 @@ def edr_isolate_agent_endpoint(aid):
     target = sensor["ip"] if sensor["ip"] not in ("-", "127.0.0.1", "any") else sensor["name"]
     p_dec, p_reason = evaluate_policy_gate("isolate_host", 2, target, cfg)
     if p_dec.startswith("BLOCKED"):
-        append_audit("edr_isolate", request.virtus_user, "human", "request_isolate", target=target, policy_decision=p_dec)
+        append_audit("edr_isolate", request.rastro_user, "human", "request_isolate", target=target, policy_decision=p_dec)
         return jsonify({"error": f"Blocked by Policy Gate: {p_reason}"}), 403
 
     now_dt = datetime.now(timezone.utc)
@@ -3253,7 +3253,7 @@ def edr_isolate_agent_endpoint(aid):
         "proposed_params": json.dumps({"agent_id": aid, "sensor_name": sensor["name"]}),
         "ai_verdict": "Analyst Requested",
         "ai_confidence": 95,
-        "ai_summary": f"Operator {request.virtus_user} requested host isolation for EDR sensor {sensor['name']} (ID {aid}, OS {sensor['os']}).",
+        "ai_summary": f"Operator {request.rastro_user} requested host isolation for EDR sensor {sensor['name']} (ID {aid}, OS {sensor['os']}).",
         "cited_evidence": f"sensor_id={aid} name={sensor['name']} ip={sensor['ip']}",
         "status": "PENDING",
         "decided_by": "",
@@ -3262,13 +3262,13 @@ def edr_isolate_agent_endpoint(aid):
         "human_verdict": "",
         "execution_result": "",
     }
-    ch_insert("virtus_siem.approval_queue", [approval])
+    ch_insert("rastrosoc.approval_queue", [approval])
     send_telegram_hitl_card(approval, cfg)
-    append_audit("edr_isolate", request.virtus_user, "human", "enqueue_isolate_host", target=target, policy_decision=p_dec, details={"approval_id": app_id})
+    append_audit("edr_isolate", request.rastro_user, "human", "enqueue_isolate_host", target=target, policy_decision=p_dec, details={"approval_id": app_id})
     return jsonify({"ok": True, "approval": approval})
 
 
-@app.route("/virtus-api/edr/processes")
+@app.route("/rastro-api/edr/processes")
 @require_auth(is_api=True)
 def edr_processes_endpoint():
     q = request.args.get("q", "")
@@ -3278,7 +3278,7 @@ def edr_processes_endpoint():
     return jsonify(search_process_telemetry(ch_query, q=q, host=host, time_range=rng, limit=limit))
 
 
-@app.route("/virtus-api/edr/agents/<path:aid>/telemetry")
+@app.route("/rastro-api/edr/agents/<path:aid>/telemetry")
 @require_auth(is_api=True)
 def edr_agent_telemetry_endpoint(aid):
     cfg = load_config()
@@ -3288,7 +3288,7 @@ def edr_agent_telemetry_endpoint(aid):
     return jsonify(get_sensor_telemetry(cfg, ch_query, aid, q=q, time_range=rng, limit=limit))
 
 
-@app.route("/virtus-api/edr/process-tree")
+@app.route("/rastro-api/edr/process-tree")
 @require_auth(is_api=True)
 def edr_process_tree_endpoint():
     host = request.args.get("host", "")
@@ -3298,8 +3298,8 @@ def edr_process_tree_endpoint():
     return jsonify(build_falcon_attack_graph(ch_query, host=host, entity_ip=entity_ip, incident_id=incident_id, time_range=rng))
 
 
-# ------------------------------------------------------------------ Virtus Real Time Response (RTR)
-@app.route("/virtus-api/rtr/sessions", methods=["GET", "POST"])
+# ------------------------------------------------------------------ Rastro Real Time Response (RTR)
+@app.route("/rastro-api/rtr/sessions", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def rtr_sessions_endpoint():
     cfg = load_config()
@@ -3307,37 +3307,37 @@ def rtr_sessions_endpoint():
         return jsonify({"sessions": list_rtr_sessions(ch_query)})
     body = request.get_json(silent=True) or {}
     sid = str(body.get("sensor_id") or "000").strip()
-    sess = create_rtr_session(cfg, ch_insert, sid, request.virtus_user)
-    append_audit("rtr_session", request.virtus_user, "virtus_rtr", "open_session", target=f"{sess['sensor_id']}:{sess['sensor_name']}", policy_decision="ALLOW")
+    sess = create_rtr_session(cfg, ch_insert, sid, request.rastro_user)
+    append_audit("rtr_session", request.rastro_user, "rastro_rtr", "open_session", target=f"{sess['sensor_id']}:{sess['sensor_name']}", policy_decision="ALLOW")
     return jsonify({"ok": True, "session": sess})
 
 
-@app.route("/virtus-api/rtr/sessions/<sid>/close", methods=["POST"])
+@app.route("/rastro-api/rtr/sessions/<sid>/close", methods=["POST"])
 @require_auth(is_api=True)
 def rtr_close_session_endpoint(sid):
     sess = close_rtr_session(sid)
     if not sess:
         return jsonify({"error": "Session not found"}), 404
-    append_audit("rtr_session", request.virtus_user, "virtus_rtr", "close_session", target=sid, policy_decision="ALLOW")
+    append_audit("rtr_session", request.rastro_user, "rastro_rtr", "close_session", target=sid, policy_decision="ALLOW")
     return jsonify({"ok": True, "session": sess})
 
 
-@app.route("/virtus-api/rtr/exec", methods=["POST"])
+@app.route("/rastro-api/rtr/exec", methods=["POST"])
 @require_auth(is_api=True)
 def rtr_exec_endpoint():
     cfg = load_config()
-    rbac = resolve_user_rbac(request.virtus_user, cfg)
+    rbac = resolve_user_rbac(request.rastro_user, cfg)
     body = request.get_json(silent=True) or {}
     session_id = str(body.get("session_id") or "").strip()
     sensor_id = str(body.get("sensor_id") or "000").strip()
     command = str(body.get("command") or "").strip()
-    out = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, session_id, sensor_id, command, request.virtus_user, rbac)
+    out = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, session_id, sensor_id, command, request.rastro_user, rbac)
     if not out.get("ok"):
         return jsonify(out), 400
     return jsonify(out)
 
 
-@app.route("/virtus-api/rtr/history")
+@app.route("/rastro-api/rtr/history")
 @require_auth(is_api=True)
 def rtr_history_endpoint():
     sid = request.args.get("sensor_id", "")
@@ -3346,13 +3346,13 @@ def rtr_history_endpoint():
     return jsonify({"commands": list_rtr_history(ch_query, sensor_id=sid, session_id=sess, limit=lim)})
 
 
-@app.route("/virtus-api/rtr/scripts", methods=["GET", "POST"])
+@app.route("/rastro-api/rtr/scripts", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def rtr_scripts_endpoint():
     cfg = load_config()
     if request.method == "GET":
         return jsonify({"scripts": list_all_rtr_scripts(cfg)})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     name = re.sub(r"[^a-zA-Z0-9_-]", "-", str(body.get("name") or "").strip().lower()).strip("-")
@@ -3363,22 +3363,22 @@ def rtr_scripts_endpoint():
         "name": name,
         "os": str(body.get("os") or "linux").strip().lower(),
         "tier": "TIER2_ADMIN",
-        "description": str(body.get("description") or "Custom Virtus RTR Cloud Script").strip(),
+        "description": str(body.get("description") or "Custom Rastro RTR Cloud Script").strip(),
         "content": content,
     }
     scripts = [s for s in (cfg.get("rtr_scripts") or []) if s.get("name") != name]
     scripts.append(rec)
     cfg["rtr_scripts"] = scripts
     save_config(cfg)
-    append_audit("rtr_script", request.virtus_user, "virtus_rtr", "upsert_script", target=name, policy_decision="ALLOW")
+    append_audit("rtr_script", request.rastro_user, "rastro_rtr", "upsert_script", target=name, policy_decision="ALLOW")
     return jsonify({"ok": True, "script": rec})
 
 
-@app.route("/virtus-api/rtr/scripts/<name>", methods=["DELETE"])
+@app.route("/rastro-api/rtr/scripts/<name>", methods=["DELETE"])
 @require_auth(is_api=True)
 def rtr_delete_script_endpoint(name):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     before = len(cfg.get("rtr_scripts") or [])
     cfg["rtr_scripts"] = [s for s in (cfg.get("rtr_scripts") or []) if s.get("name") != name]
@@ -3386,17 +3386,17 @@ def rtr_delete_script_endpoint(name):
     return jsonify({"ok": True, "deleted": before - len(cfg["rtr_scripts"])})
 
 
-@app.route("/virtus-api/rtr/deploy-snippet", methods=["POST"])
+@app.route("/rastro-api/rtr/deploy-snippet", methods=["POST"])
 @require_auth(is_api=True)
 def rtr_deploy_snippet_endpoint():
     body = request.get_json(silent=True) or {}
     return jsonify(build_rtr_deploy_snippet(body.get("os", "windows"), body.get("server_ip", "10.100.31.111")))
 
 
-@app.route("/virtus-api/rtr/callback", methods=["POST"])
+@app.route("/rastro-api/rtr/callback", methods=["POST"])
 def rtr_callback_endpoint():
     cfg = load_config()
-    tok = request.headers.get("X-Virtus-RTR-Token", "")
+    tok = request.headers.get("X-Rastro-RTR-Token", "")
     if not tok or tok != cfg.get("rtr_callback_token"):
         return jsonify({"error": "Forbidden"}), 403
     body = request.get_json(silent=True) or {}
@@ -3407,34 +3407,34 @@ def rtr_callback_endpoint():
     return jsonify({"ok": True})
 
 
-@app.route("/virtus-api/rtr/probe/<path:aid>", methods=["POST"])
+@app.route("/rastro-api/rtr/probe/<path:aid>", methods=["POST"])
 @require_auth(is_api=True)
 def rtr_probe_endpoint(aid):
     cfg = load_config()
     res = probe_sensor_rtr(cfg, aid)
-    append_audit("rtr_probe", request.virtus_user, "virtus_rtr", "probe_rtr", target=str(aid), policy_decision="ALLOW" if res.get("rtr_ready") else "TELEMETRY_ONLY")
+    append_audit("rtr_probe", request.rastro_user, "rastro_rtr", "probe_rtr", target=str(aid), policy_decision="ALLOW" if res.get("rtr_ready") else "TELEMETRY_ONLY")
     return jsonify(res)
 
 
-@app.route("/virtus-api/rtr/sync-core", methods=["POST"])
+@app.route("/rastro-api/rtr/sync-core", methods=["POST"])
 @require_auth(is_api=True)
 def rtr_sync_core_endpoint():
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     res = sync_rtr_core_to_shared(cfg)
-    append_audit("rtr_sync", request.virtus_user, "virtus_rtr", "sync_core_shared", target="shared/default", policy_decision="ALLOW", details=res)
+    append_audit("rtr_sync", request.rastro_user, "rastro_rtr", "sync_core_shared", target="shared/default", policy_decision="ALLOW", details=res)
     return jsonify(res)
 
 
-@app.route("/virtus-api/ioa/rules", methods=["GET", "POST"])
+@app.route("/rastro-api/ioa/rules", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def ioa_rules_endpoint():
     cfg = load_config()
     rules = list(cfg.get("ioa_rules") or DEFAULT_IOA_RULES)
     if request.method == "GET":
         return jsonify({"rules": rules})
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     body = request.get_json(silent=True) or {}
     rid = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("id") or "").strip())
@@ -3460,25 +3460,25 @@ def ioa_rules_endpoint():
     }
     cfg["ioa_rules"] = [rec if r["id"] == rid else r for r in rules] if existing else rules + [rec]
     save_config(cfg)
-    append_audit("ioa_rule", request.virtus_user, "human", "upsert_ioa", target=rid, policy_decision="ALLOW")
+    append_audit("ioa_rule", request.rastro_user, "human", "upsert_ioa", target=rid, policy_decision="ALLOW")
     return jsonify({"ok": True, "rule": rec})
 
 
-@app.route("/virtus-api/ioa/rules/<rid>", methods=["DELETE"])
+@app.route("/rastro-api/ioa/rules/<rid>", methods=["DELETE"])
 @require_auth(is_api=True)
 def delete_ioa_rule_endpoint(rid):
     cfg = load_config()
-    if not has_permission(resolve_user_rbac(request.virtus_user, cfg), "write_case"):
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
     rules = list(cfg.get("ioa_rules") or DEFAULT_IOA_RULES)
     before = len(rules)
     cfg["ioa_rules"] = [r for r in rules if r["id"] != rid]
     save_config(cfg)
-    append_audit("ioa_rule", request.virtus_user, "human", "delete_ioa", target=rid, policy_decision="ALLOW")
+    append_audit("ioa_rule", request.rastro_user, "human", "delete_ioa", target=rid, policy_decision="ALLOW")
     return jsonify({"ok": True, "deleted": before - len(cfg["ioa_rules"])})
 
 
-@app.route("/virtus-api/ioa/scan", methods=["POST"])
+@app.route("/rastro-api/ioa/scan", methods=["POST"])
 @require_auth(is_api=True)
 def ioa_scan_endpoint():
     cfg = load_config()
@@ -3486,13 +3486,13 @@ def ioa_scan_endpoint():
     rng = str(body.get("range") or "30d")
     rules = cfg.get("ioa_rules") or DEFAULT_IOA_RULES
     res = scan_behavioral_ioas(ch_query, rules, time_range=rng)
-    append_audit("ioa_scan", request.virtus_user, "edr_ioa_engine", "scan_ioa", target=rng, policy_decision="ALLOW_TIER0_READ", details={"detections": res["total_detections"]})
+    append_audit("ioa_scan", request.rastro_user, "edr_ioa_engine", "scan_ioa", target=rng, policy_decision="ALLOW_TIER0_READ", details={"detections": res["total_detections"]})
     return jsonify(res)
 
 
-# ------------------------------------------------------------------ Virtus MCP Server (Read-Only JSON-RPC 2.0)
+# ------------------------------------------------------------------ Rastro MCP Server (Read-Only JSON-RPC 2.0)
 MCP_TOOLS = [
-    {"name": "search_alerts", "description": "Search Virtus SIEM ClickHouse alerts using Simple Search syntax (e.g. 'telegram', 'source:10.100.31.101', 'source:ndr sev:high', 'ip:10.100.22.35').", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 20}}}},
+    {"name": "search_alerts", "description": "Search RastroSOC ClickHouse alerts using Simple Search syntax (e.g. 'telegram', 'source:10.100.31.101', 'source:ndr sev:high', 'ip:10.100.22.35').", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "range": {"type": "string", "default": "24h"}, "limit": {"type": "integer", "default": 20}}}},
     {"name": "get_host_timeline", "description": "Get 24h alert timeline and summary for a host IP address.", "inputSchema": {"type": "object", "properties": {"ip": {"type": "string"}}, "required": ["ip"]}},
     {"name": "list_extrahop_detections", "description": "List recent ExtraHop Reveal(x) NDR detections from ClickHouse.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 20}, "min_risk": {"type": "integer", "default": 0}}}},
     {"name": "lookup_threat_intel", "description": "Lookup IP/domain reputation in cached VirusTotal, AbuseIPDB, and OTX.", "inputSchema": {"type": "object", "properties": {"indicator": {"type": "string"}}, "required": ["indicator"]}},
@@ -3505,16 +3505,16 @@ MCP_TOOLS = [
     {"name": "list_cases", "description": "List incident management cases with MTTA/MTTR SLA status and WIB timestamps.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string"}}}},
     {"name": "get_entity_risk_scores", "description": "Get Risk-Based Alerting (RBA) composite entity risk leaderboard from ClickHouse.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "24h"}}}},
     {"name": "run_ioc_sweep", "description": "Run retroactive IOC watchlist sweep across historical ClickHouse telemetry.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
-    {"name": "get_compliance_posture", "description": "Evaluate live ISO 27001:2022, NIST CSF 2.0, and UU PDP/BSSN control posture.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "virtus-hq"}}}},
-    {"name": "list_edr_agents", "description": "List enrolled Virtus EDR endpoint sensors, OS, IPs, and WIB keepalive status.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_compliance_posture", "description": "Evaluate live ISO 27001:2022, NIST CSF 2.0, and UU PDP/BSSN control posture.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "rastro-hq"}}}},
+    {"name": "list_edr_agents", "description": "List enrolled Rastro EDR endpoint sensors, OS, IPs, and WIB keepalive status.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "search_process_commands", "description": "Search captured endpoint process creations and exact executed command lines in WIB.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "default": ""}, "host": {"type": "string", "default": ""}, "range": {"type": "string", "default": "24h"}}}},
     {"name": "scan_behavioral_ioas", "description": "Evaluate CrowdStrike-style Behavioral IOA rules across endpoint commands and network detections.", "inputSchema": {"type": "object", "properties": {"range": {"type": "string", "default": "30d"}}}},
-    {"name": "list_custom_agents", "description": "List configured custom Virtus AI SOC Agents and their bound SKILL.md playbooks and tools.", "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "get_tenant_governance", "description": "Get customized Policy Gate and Governance compliance profile for a specific tenant/company.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "virtus-hq"}}}},
+    {"name": "list_custom_agents", "description": "List configured custom Rastro AI SOC Agents and their bound SKILL.md playbooks and tools.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_tenant_governance", "description": "Get customized Policy Gate and Governance compliance profile for a specific tenant/company.", "inputSchema": {"type": "object", "properties": {"tenant_id": {"type": "string", "default": "rastro-hq"}}}},
 ]
 
 
-@app.route("/virtus-mcp", methods=["POST"], strict_slashes=False)
+@app.route("/rastro-mcp", methods=["POST"], strict_slashes=False)
 def mcp_endpoint():
     actor = verify_mcp_or_user()
     if not actor:
@@ -3526,13 +3526,13 @@ def mcp_endpoint():
     params = rpc.get("params") or {}
 
     if method == "initialize":
-        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": "virtus-siem-mcp", "version": "1.0.0"}}})
+        return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}, "resources": {}}, "serverInfo": {"name": "rastrosoc-mcp", "version": "1.0.0"}}})
     if method == "notifications/initialized":
         return ("", 204)
     if method == "tools/list":
         return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"tools": MCP_TOOLS}})
     if method == "resources/list":
-        res_list = [{"uri": f"virtus://skills/{s['name']}", "name": s["filename"], "mimeType": "text/markdown"} for s in list_skill_files()]
+        res_list = [{"uri": f"rastro://skills/{s['name']}", "name": s["filename"], "mimeType": "text/markdown"} for s in list_skill_files()]
         return jsonify({"jsonrpc": "2.0", "id": rid, "result": {"resources": res_list}})
     if method == "resources/read":
         uri = str(params.get("uri") or "")
@@ -3574,7 +3574,7 @@ def mcp_endpoint():
                 out = run_ioc_sweep(ch_query, ch_insert, time_range=args.get("range", "30d"))
             elif tname == "get_compliance_posture":
                 mitre_d = build_mitre_matrix(ch_query, time_range="30d")
-                out = evaluate_tenant_compliance(ch_query, mitre_d, {"valid": True, "checked": 0}, cfg, tenant_id=args.get("tenant_id", "virtus-hq"))
+                out = evaluate_tenant_compliance(ch_query, mitre_d, {"valid": True, "checked": 0}, cfg, tenant_id=args.get("tenant_id", "rastro-hq"))
             elif tname == "list_edr_agents":
                 out = list_edr_agents(cfg)
             elif tname == "search_process_commands":
@@ -3584,7 +3584,7 @@ def mcp_endpoint():
             elif tname == "list_custom_agents":
                 out = {"agents": cfg.get("agents") or DEFAULT_AGENTS}
             elif tname == "get_tenant_governance":
-                out = resolve_tenant_governance(args.get("tenant_id", "virtus-hq"), cfg)
+                out = resolve_tenant_governance(args.get("tenant_id", "rastro-hq"), cfg)
             else:
                 return jsonify({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown tool: {tname}"}})
 
@@ -3668,7 +3668,7 @@ def apply_settings_update(cfg, incoming):
             merge_node(cfg[sec], incoming[sec], (sec,))
 
 
-@app.route("/virtus-api/settings", methods=["GET", "POST"])
+@app.route("/rastro-api/settings", methods=["GET", "POST"])
 @require_auth(is_api=True)
 def settings_endpoint():
     cfg = load_config()
@@ -3677,21 +3677,21 @@ def settings_endpoint():
     incoming = request.get_json(silent=True) or {}
     apply_settings_update(cfg, incoming)
     save_config(cfg)
-    append_audit("settings_update", request.virtus_user, "human", "update_settings", target="config.json", policy_decision="ALLOW")
+    append_audit("settings_update", request.rastro_user, "human", "update_settings", target="config.json", policy_decision="ALLOW")
     return jsonify({"ok": True, "saved": True})
 
 
-@app.route("/virtus-api/settings/rotate-mcp-token", methods=["POST"])
+@app.route("/rastro-api/settings/rotate-mcp-token", methods=["POST"])
 @require_auth(is_api=True)
 def rotate_mcp_token():
     cfg = load_config()
     cfg["mcp_api_token"] = secrets.token_hex(24)
     save_config(cfg)
-    append_audit("mcp_token_rotate", request.virtus_user, "human", "rotate_mcp_token", target="mcp", policy_decision="ALLOW")
+    append_audit("mcp_token_rotate", request.rastro_user, "human", "rotate_mcp_token", target="mcp", policy_decision="ALLOW")
     return jsonify({"ok": True, "mcp_api_token": cfg["mcp_api_token"]})
 
 
-@app.route("/virtus-api/settings/test-ai", methods=["POST"])
+@app.route("/rastro-api/settings/test-ai", methods=["POST"])
 @require_auth(is_api=True)
 def test_ai():
     cfg = load_config()
@@ -3707,15 +3707,15 @@ def test_ai():
     try:
         reply, latency_ms, model, usage = call_llm_metered(
             "triage", "connection_test",
-            [{"role": "user", "content": "Reply with exactly: Virtus AI Advisor connected."}],
-            test_cfg, json_mode=False, actor=request.virtus_user,
+            [{"role": "user", "content": "Reply with exactly: Rastro AI Advisor connected."}],
+            test_cfg, json_mode=False, actor=request.rastro_user,
         )
         return jsonify({"ok": True, "latency_ms": latency_ms, "model": model, "reply": reply[:200], "usage": usage})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
-@app.route("/virtus-api/settings/test-notify", methods=["POST"])
+@app.route("/rastro-api/settings/test-notify", methods=["POST"])
 @require_auth(is_api=True)
 def test_notify():
     cfg = load_config()
@@ -3724,13 +3724,13 @@ def test_notify():
     sample_alert = {
         "rule_id": "101052",
         "rule_level": 12,
-        "rule_description": "Virtus SIEM Notification Test",
-        "det_title": "Virtus SIEM Test Notification",
+        "rule_description": "RastroSOC Notification Test",
+        "det_title": "RastroSOC Test Notification",
         "src_ip": "10.100.31.111",
         "dst_ip": "10.100.31.101",
-        "det_url": "https://10.100.31.111/virtus/",
+        "det_url": "https://10.100.31.111/rastro/",
     }
-    res = dispatch_notifications(sample_alert, {"verdict": "Test", "confidence": 100, "summary": "Webhook / Telegram test from Virtus SIEM."}, test_cfg)
+    res = dispatch_notifications(sample_alert, {"verdict": "Test", "confidence": 100, "summary": "Webhook / Telegram test from RastroSOC."}, test_cfg)
     return jsonify({"ok": True, "results": res})
 
 

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import requests
 
 ALERTS_PATH = "/var/ossec/logs/alerts/alerts.json"
-OFFSET_PATH = "/var/lib/virtus-siem/ch_offset.json"
+OFFSET_PATH = "/var/lib/rastrosoc/ch_offset.json"
 CH_URL = "http://127.0.0.1:8123/"
 BATCH_SIZE = 500
 RUNNING = True
@@ -298,7 +298,7 @@ def flush_batch(session, rows):
     if not rows:
         return True
     payload = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
-    r = session.post(CH_URL, params={"query": "INSERT INTO virtus_siem.alerts FORMAT JSONEachRow"}, data=payload.encode("utf-8"), timeout=15)
+    r = session.post(CH_URL, params={"query": "INSERT INTO rastrosoc.alerts FORMAT JSONEachRow"}, data=payload.encode("utf-8"), timeout=15)
     if r.status_code != 200:
         print(f"ClickHouse insert error {r.status_code}: {r.text[:300]}", file=sys.stderr, flush=True)
         return False

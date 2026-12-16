@@ -1,6 +1,6 @@
-CREATE DATABASE IF NOT EXISTS virtus_siem;
+CREATE DATABASE IF NOT EXISTS rastrosoc;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.ai_advisories
+CREATE TABLE IF NOT EXISTS rastrosoc.ai_advisories
 (
     `ts` DateTime64(3, 'UTC'),
     `alert_id` String,
@@ -26,7 +26,7 @@ ORDER BY (ts, alert_id)
 TTL toDateTime(ts) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.alerts
+CREATE TABLE IF NOT EXISTS rastrosoc.alerts
 (
     `ts` DateTime64(3, 'UTC'),
     `alert_id` String,
@@ -79,7 +79,7 @@ ORDER BY (rule_level, rule_id, ts)
 TTL toDateTime(ts) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.approval_queue
+CREATE TABLE IF NOT EXISTS rastrosoc.approval_queue
 (
     `id` String,
     `created_at` DateTime64(3, 'UTC'),
@@ -108,7 +108,7 @@ ENGINE = ReplacingMergeTree(decided_at)
 ORDER BY id
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.audit_ledger
+CREATE TABLE IF NOT EXISTS rastrosoc.audit_ledger
 (
     `ts` DateTime64(3, 'UTC'),
     `seq` UInt64,
@@ -128,10 +128,10 @@ ENGINE = MergeTree
 ORDER BY (seq, ts)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.cases
+CREATE TABLE IF NOT EXISTS rastrosoc.cases
 (
     `case_id` String,
-    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `tenant_id` LowCardinality(String) DEFAULT 'rastro-hq',
     `created_at` DateTime64(3, 'UTC') DEFAULT now64(3),
     `updated_at` DateTime64(3, 'UTC') DEFAULT now64(3),
     `title` String,
@@ -156,7 +156,7 @@ ENGINE = ReplacingMergeTree(updated_at)
 ORDER BY (case_id)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.correlated_incidents
+CREATE TABLE IF NOT EXISTS rastrosoc.correlated_incidents
 (
     `incident_id` String,
     `created_at` DateTime64(3, 'UTC') DEFAULT now64(3),
@@ -182,7 +182,7 @@ ENGINE = ReplacingMergeTree(created_at)
 ORDER BY (incident_id)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.eval_shadow
+CREATE TABLE IF NOT EXISTS rastrosoc.eval_shadow
 (
     `ts` DateTime64(3, 'UTC'),
     `alert_id` String,
@@ -201,11 +201,11 @@ ORDER BY (ts, alert_id)
 TTL toDateTime(ts) + toIntervalDay(180)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.ioc_sweeps
+CREATE TABLE IF NOT EXISTS rastrosoc.ioc_sweeps
 (
     `ts` DateTime64(3, 'UTC') DEFAULT now64(3),
     `sweep_id` String,
-    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `tenant_id` LowCardinality(String) DEFAULT 'rastro-hq',
     `range_used` LowCardinality(String),
     `iocs_checked` UInt32,
     `total_hits` UInt32,
@@ -215,10 +215,10 @@ ENGINE = MergeTree
 ORDER BY (ts, sweep_id)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.ioc_watchlist
+CREATE TABLE IF NOT EXISTS rastrosoc.ioc_watchlist
 (
     `ioc_id` String,
-    `tenant_id` LowCardinality(String) DEFAULT 'virtus-hq',
+    `tenant_id` LowCardinality(String) DEFAULT 'rastro-hq',
     `added_at` DateTime64(3, 'UTC') DEFAULT now64(3),
     `ioc_type` LowCardinality(String),
     `ioc_value` String,
@@ -234,7 +234,7 @@ ENGINE = ReplacingMergeTree(added_at)
 ORDER BY (ioc_value)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.sensor_heartbeats
+CREATE TABLE IF NOT EXISTS rastrosoc.sensor_heartbeats
 (
     `checked_at` DateTime64(3, 'UTC') DEFAULT now64(3),
     `source_ip` String,
@@ -249,7 +249,7 @@ ENGINE = ReplacingMergeTree(checked_at)
 ORDER BY (source_ip)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.ti_cache
+CREATE TABLE IF NOT EXISTS rastrosoc.ti_cache
 (
     `ts` DateTime,
     `indicator` String,
@@ -265,7 +265,7 @@ ORDER BY (indicator, provider)
 TTL ts + toIntervalDay(1)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.token_usage
+CREATE TABLE IF NOT EXISTS rastrosoc.token_usage
 (
     `ts` DateTime64(3, 'UTC'),
     `request_id` String,
@@ -287,7 +287,7 @@ ORDER BY (ts, agent_name)
 TTL toDateTime(ts) + toIntervalDay(180)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.rtr_sessions
+CREATE TABLE IF NOT EXISTS rastrosoc.rtr_sessions
 (
     `session_id` String,
     `sensor_id` String,
@@ -305,7 +305,7 @@ ORDER BY (started_at, session_id)
 TTL toDateTime(started_at) + toIntervalDay(90)
 SETTINGS index_granularity = 8192;
 
-CREATE TABLE IF NOT EXISTS virtus_siem.rtr_commands
+CREATE TABLE IF NOT EXISTS rastrosoc.rtr_commands
 (
     `cmd_id` String,
     `session_id` String,

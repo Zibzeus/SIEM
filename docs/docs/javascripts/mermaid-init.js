@@ -14,15 +14,15 @@
           darkMode: true,
           background: "#090C12",
           primaryColor: "#141924",
-          primaryBorderColor: "#00529B",
+          primaryBorderColor: "#0F766E",
           primaryTextColor: "#EEF2F8",
           secondaryColor: "#1A2130",
-          secondaryBorderColor: "#38BDF8",
+          secondaryBorderColor: "#2DD4BF",
           secondaryTextColor: "#E2E8F0",
           tertiaryColor: "#1F1418",
-          tertiaryBorderColor: "#E1251B",
+          tertiaryBorderColor: "#F59E0B",
           tertiaryTextColor: "#FCA5A5",
-          lineColor: "#38BDF8",
+          lineColor: "#2DD4BF",
           textColor: "#EEF2F8",
           mainBkg: "#141924",
           nodeBorder: "#2E4366",
@@ -30,15 +30,15 @@
           clusterBorder: "#2A364B",
           edgeLabelBackground: "#0B0E14",
           actorBkg: "#141924",
-          actorBorder: "#00529B",
+          actorBorder: "#0F766E",
           actorTextColor: "#EEF2F8",
-          actorLineColor: "#38BDF8",
-          signalColor: "#8EC5E8",
+          actorLineColor: "#2DD4BF",
+          signalColor: "#99F6E4",
           signalTextColor: "#EEF2F8",
           labelBoxBkgColor: "#141924",
           labelBoxBorderColor: "#303D56",
           noteBkgColor: "#1A2130",
-          noteBorderColor: "#38BDF8",
+          noteBorderColor: "#2DD4BF",
           noteTextColor: "#EEF2F8",
           attributeBackgroundColorOdd: "#141924",
           attributeBackgroundColorEven: "#1A2130"
@@ -55,18 +55,18 @@
         darkMode: false,
         background: "#F8FAFC",
         primaryColor: "#EBF5FF",
-        primaryBorderColor: "#00529B",
+        primaryBorderColor: "#0F766E",
         primaryTextColor: "#0F172A",
         secondaryColor: "#F1F5F9",
         secondaryBorderColor: "#0284C7",
         secondaryTextColor: "#1E293B",
         tertiaryColor: "#FEF2F2",
-        tertiaryBorderColor: "#E1251B",
+        tertiaryBorderColor: "#F59E0B",
         tertiaryTextColor: "#7F1D1D",
-        lineColor: "#00529B",
+        lineColor: "#0F766E",
         textColor: "#0F172A",
         mainBkg: "#FFFFFF",
-        nodeBorder: "#00529B",
+        nodeBorder: "#0F766E",
         clusterBkg: "#F1F5F9",
         clusterBorder: "#CBD5E1",
         edgeLabelBackground: "#FFFFFF"
@@ -92,7 +92,7 @@
       el.removeAttribute("data-processed");
       el.innerHTML = "";
       try {
-        var out = await window.mermaid.render("virtus-mmd-" + i + "-" + Date.now(), src);
+        var out = await window.mermaid.render("rastro-mmd-" + i + "-" + Date.now(), src);
         el.innerHTML = out.svg;
       } catch (err) {
         el.textContent = src;

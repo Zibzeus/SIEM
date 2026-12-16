@@ -1,6 +1,6 @@
 # Referensi REST API, 19 MCP Tools & Arsitektur Docs
 
-Virtus SIEM menyediakan **REST API terautentikasi** untuk otomasi internal maupun SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/virtus-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menanyakan konteks keamanan secara aman.
+RastroSOC menyediakan **REST API terautentikasi** untuk otomasi internal maupun SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/rastro-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menanyakan konteks keamanan secara aman.
 
 ---
 
@@ -10,7 +10,7 @@ Virtus SIEM menyediakan **REST API terautentikasi** untuk otomasi internal maupu
 sequenceDiagram
   autonumber
   participant CLI as Desktop AI Client (Claude / Gemini / Codex)
-  participant MCP as /virtus-mcp (Bearer Auth Guard)
+  participant MCP as /rastro-mcp (Bearer Auth Guard)
   participant CH as ClickHouse OLAP & Behavioral IOA
   participant SM as Seam Registry (NDR/EDR/TI)
   participant AUD as SHA-256 Audit Ledger
@@ -26,30 +26,30 @@ sequenceDiagram
 
 ---
 
-## Ringkasan REST API Utama (`/virtus-api/*`)
+## Ringkasan REST API Utama (`/rastro-api/*`)
 
 | Endpoint | Method | Fungsi |
 | :--- | :---: | :--- |
-| `/virtus-api/health` | `GET` | Status ClickHouse, model AI, phase mode, FinOps budget & pending approvals |
-| `/virtus-api/search` | `GET` | Simple Search DSL + 24/N bucket WIB timeline |
-| `/virtus-api/edr/agents` | `GET` | Daftar sensor EDR terdaftar beserta status keepalive WIB |
-| `/virtus-api/edr/agents/<id>/telemetry` | `GET` | Riwayat perintah, kernel syscall & Falcon Process Tree per sensor |
-| `/virtus-api/edr/process-tree` | `GET` | Grafik serangan & pohon proses interaktif 5-tahap |
-| `/virtus-api/edr/processes` | `GET` | Pencarian command-line & kernel syscall lintas armada sensor |
-| `/virtus-api/rtr/sessions` | `GET/POST` | Daftar atau buka sesi interaktif RTR ke sensor |
-| `/virtus-api/rtr/exec` | `POST` | Eksekusi perintah RTR dengan RBAC, Safe-Stop & guardrail |
-| `/virtus-api/rtr/history` & `/rtr/scripts` | `GET/POST` | Riwayat perintah RTR (WIB) & pengelolaan Cloud Scripts |
-| `/virtus-api/rtr/callback` | `POST` | Webhook internal hasil eksekusi dari responder endpoint |
-| `/virtus-api/ioa/rules` & `/ioa/scan` | `GET/POST` | Manajemen & pemindaian 13+ Behavioral IOA |
-| `/virtus-api/correlations/retrospect` & `/incidents` | `GET/POST` | Retrospection scan & daftar cerita serangan terhubung |
-| `/virtus-api/cases` & `/reports/executive.html` | `GET/POST` | Manajemen Case SLA & ekspor laporan HTML/PDF berlogo Virtus |
-| `/virtus-api/approvals` & `/approvals/<id>/decide` | `GET/POST` | Antrean & persetujuan Human-in-the-Loop (HITL) |
-| `/virtus-api/tenants/<id>/governance` & `/compliance` | `GET/POST` | Kustomisasi framework & matriks kepatuhan per perusahaan |
-| `/virtus-api/audit/verify` | `GET` | Verifikasi matematis integritas SHA-256 Audit Ledger |
+| `/rastro-api/health` | `GET` | Status ClickHouse, model AI, phase mode, FinOps budget & pending approvals |
+| `/rastro-api/search` | `GET` | Simple Search DSL + 24/N bucket WIB timeline |
+| `/rastro-api/edr/agents` | `GET` | Daftar sensor EDR terdaftar beserta status keepalive WIB |
+| `/rastro-api/edr/agents/<id>/telemetry` | `GET` | Riwayat perintah, kernel syscall & Falcon Process Tree per sensor |
+| `/rastro-api/edr/process-tree` | `GET` | Grafik serangan & pohon proses interaktif 5-tahap |
+| `/rastro-api/edr/processes` | `GET` | Pencarian command-line & kernel syscall lintas armada sensor |
+| `/rastro-api/rtr/sessions` | `GET/POST` | Daftar atau buka sesi interaktif RTR ke sensor |
+| `/rastro-api/rtr/exec` | `POST` | Eksekusi perintah RTR dengan RBAC, Safe-Stop & guardrail |
+| `/rastro-api/rtr/history` & `/rtr/scripts` | `GET/POST` | Riwayat perintah RTR (WIB) & pengelolaan Cloud Scripts |
+| `/rastro-api/rtr/callback` | `POST` | Webhook internal hasil eksekusi dari responder endpoint |
+| `/rastro-api/ioa/rules` & `/ioa/scan` | `GET/POST` | Manajemen & pemindaian 13+ Behavioral IOA |
+| `/rastro-api/correlations/retrospect` & `/incidents` | `GET/POST` | Retrospection scan & daftar cerita serangan terhubung |
+| `/rastro-api/cases` & `/reports/executive.html` | `GET/POST` | Manajemen Case SLA & ekspor laporan HTML/PDF berlogo Rastro |
+| `/rastro-api/approvals` & `/approvals/<id>/decide` | `GET/POST` | Antrean & persetujuan Human-in-the-Loop (HITL) |
+| `/rastro-api/tenants/<id>/governance` & `/compliance` | `GET/POST` | Kustomisasi framework & matriks kepatuhan per perusahaan |
+| `/rastro-api/audit/verify` | `GET` | Verifikasi matematis integritas SHA-256 Audit Ledger |
 
 ---
 
-## Daftar Lengkap 19 MCP Tools (`/virtus-mcp`)
+## Daftar Lengkap 19 MCP Tools (`/rastro-mcp`)
 
 | # | Nama Tool | Deskripsi |
 | :-: | :--- | :--- |
@@ -77,8 +77,8 @@ sequenceDiagram
     ```json
     {
       "mcpServers": {
-        "virtus-siem": {
-          "url": "https://10.100.31.111/virtus-mcp",
+        "rastrosoc": {
+          "url": "https://10.100.31.111/rastro-mcp",
           "headers": {
             "Authorization": "Bearer <MCP_API_TOKEN>"
           }

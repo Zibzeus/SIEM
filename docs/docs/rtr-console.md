@@ -1,6 +1,6 @@
 # Real Time Response (RTR) — Remote Endpoint Control
 
-**Virtus Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser (mirip CrowdStrike Falcon RTR), lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **RBAC Tier Guardrails**, **Safe-Stop**, dan audit permanen di ClickHouse.
+**Rastro Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser (mirip CrowdStrike Falcon RTR), lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **RBAC Tier Guardrails**, **Safe-Stop**, dan audit permanen di ClickHouse.
 
 ---
 
@@ -10,7 +10,7 @@
 sequenceDiagram
   autonumber
   participant OP as SOC Operator (Browser)
-  participant API as Virtus RTR Engine (/virtus-api/rtr)
+  participant API as Rastro RTR Engine (/rastro-api/rtr)
   participant CTRL as Endpoint Controller API
   participant EP as Remote Sensor (Win/Lin)
   participant CH as ClickHouse & Audit Ledger
@@ -31,10 +31,10 @@ sequenceDiagram
     API-->>OP: stdout / stderr / exit_code
   else Perintah OS Shell di Remote Sensor (#001, dll.)
     OP->>API: POST /rtr/exec {command: "runscript hunt-persistence-windows"}
-    API->>CTRL: PUT /active-response (!virtus-rtr / !virtus-rtr.cmd + job_id)
+    API->>CTRL: PUT /active-response (!rastro-rtr / !rastro-rtr.cmd + job_id)
     CTRL->>EP: Dispatch perintah via kanal TLS 1514/TCP
     EP->>EP: Jalankan command di CWD target
-    EP-->>API: POST /virtus-api/rtr/callback (X-Virtus-RTR-Token)
+    EP-->>API: POST /rastro-api/rtr/callback (X-Rastro-RTR-Token)
     API->>CH: Log rtr_commands + SHA-256 audit_ledger
     API-->>OP: stdout / stderr / exit_code + updated CWD
   end
@@ -74,30 +74,30 @@ flowchart TD
 
 ### Mengaktifkan Live Shell, Auto-Sync 1514/TCP & Self-Updater
 
-Virtus RTR v2.0 menggunakan arsitektur **Thin Launcher + Auto-Synced Core**:
-1. **Sensor Baru:** 1-Click Installer otomatis memasang *thin launcher*, **RTR Core v2.0**, dan tugas terjadwal **Self-Updater per jam** (`VirtusEdrAutoUpdate` di Windows / `cron.hourly` di Linux).
-2. **Pembaruan Otomatis via `1514/TCP`:** Klik **Push Core Sync (1514/TCP)** di header RTR Console atau jalankan `self-update` pada sensor core `#000` untuk mendorong `virtus-rtr-core.ps1`/`.py` langsung lewat kanal terenkripsi `1514/TCP` (`shared/default/merged.mg`).
-3. **Sensor Lama (*Legacy Bootstrap 1 Kali*):** Untuk sensor lama yang ter-enroll sebelum RTR ada, jalankan 1 baris skrip **Legacy 1-Time Bootstrap** di bawah satu kali saja; setelah itu sensor otomatis memantau `/virtus-assets/virtus-rtr-manifest.json` setiap jam selama server utama dapat dijangkau.
+Rastro RTR v2.0 menggunakan arsitektur **Thin Launcher + Auto-Synced Core**:
+1. **Sensor Baru:** 1-Click Installer otomatis memasang *thin launcher*, **RTR Core v2.0**, dan tugas terjadwal **Self-Updater per jam** (`RastroEdrAutoUpdate` di Windows / `cron.hourly` di Linux).
+2. **Pembaruan Otomatis via `1514/TCP`:** Klik **Push Core Sync (1514/TCP)** di header RTR Console atau jalankan `self-update` pada sensor core `#000` untuk mendorong `rastro-rtr-core.ps1`/`.py` langsung lewat kanal terenkripsi `1514/TCP` (`shared/default/merged.mg`).
+3. **Sensor Lama (*Legacy Bootstrap 1 Kali*):** Untuk sensor lama yang ter-enroll sebelum RTR ada, jalankan 1 baris skrip **Legacy 1-Time Bootstrap** di bawah satu kali saja; setelah itu sensor otomatis memantau `/rastro-assets/rastro-rtr-manifest.json` setiap jam selama server utama dapat dijangkau.
 
 ```mermaid
 flowchart LR
-  SRV["Virtus Core (shared/default)"] -->|"Push Core v2.0 (1514/TCP)"| SH["Endpoint shared/virtus-rtr-core"]
-  MAN["HTTPS Manifest\nvirtus-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater\nTask / Cron"]
-  UPD -->|"Update Thin Launcher & Sysmon XML"| BIN["active-response/bin/virtus-rtr"]
+  SRV["Rastro Core (shared/default)"] -->|"Push Core v2.0 (1514/TCP)"| SH["Endpoint shared/rastro-rtr-core"]
+  MAN["HTTPS Manifest\nrastro-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater\nTask / Cron"]
+  UPD -->|"Update Thin Launcher & Sysmon XML"| BIN["active-response/bin/rastro-rtr"]
   BIN -->|"Auto-Prefer Shared Core"| SH
 ```
 
 === "Windows Legacy 1-Time Bootstrap + Auto-Updater (Admin PowerShell)"
     ```powershell
     [Net.ServicePointManager]::ServerCertificateValidationCallback={$true}
-    $u="$env:TEMP\virtus-self-update.ps1"
-    Invoke-WebRequest -Uri "https://10.100.31.111/virtus-assets/virtus-self-update.ps1" -OutFile $u -UseBasicParsing
+    $u="$env:TEMP\rastro-self-update.ps1"
+    Invoke-WebRequest -Uri "https://10.100.31.111/rastro-assets/rastro-self-update.ps1" -OutFile $u -UseBasicParsing
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $u -ServerIP "10.100.31.111"
     ```
 
 === "Linux / macOS Legacy 1-Time Bootstrap + Auto-Updater (sudo)"
     ```bash
-    curl -skL 'https://10.100.31.111/virtus-assets/virtus-self-update.sh' | sudo bash -s -- --server 10.100.31.111
+    curl -skL 'https://10.100.31.111/rastro-assets/rastro-self-update.sh' | sudo bash -s -- --server 10.100.31.111
     ```
 
 ### Shortcut Keyboard Terminal RTR

@@ -145,7 +145,7 @@ def build_mitre_matrix(ch_query, time_range="30d"):
             groupUniqArray(4)(if(det_title != '', det_title, rule_description)) AS sample_titles
         FROM (
             SELECT rule_level, source_ip, det_title, rule_description, arrayJoin(mitre_ids) AS mitre_id
-            FROM virtus_siem.alerts AS a
+            FROM rastrosoc.alerts AS a
             {where_sql}
         )
         GROUP BY mitre_id
@@ -260,10 +260,10 @@ def _get_endpoint_jwt(base_url, force_refresh=False):
     now = time.time()
     if not force_refresh and _ENDPOINT_JWT["token"] and _ENDPOINT_JWT["exp"] > now:
         return _ENDPOINT_JWT["token"]
-    ep_user = os.environ.get("VIRTUS_ENDPOINT_API_USER", "api-user")
-    ep_pass = os.environ.get("VIRTUS_ENDPOINT_API_PASS", "")
+    ep_user = os.environ.get("RASTRO_ENDPOINT_API_USER", "api-user")
+    ep_pass = os.environ.get("RASTRO_ENDPOINT_API_PASS", "")
     if not ep_pass:
-        raise RuntimeError("VIRTUS_ENDPOINT_API_PASS not configured")
+        raise RuntimeError("RASTRO_ENDPOINT_API_PASS not configured")
     r = requests.post(
         f"{base_url.rstrip('/')}/security/user/authenticate",
         auth=(ep_user, ep_pass),
@@ -322,7 +322,7 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
             if ind:
                 ch_rows = ch_query(
                     "SELECT toString(a.ts) AS ts, rule_id, rule_level, source_ip, rule_description "
-                    "FROM virtus_siem.alerts AS a "
+                    "FROM rastrosoc.alerts AS a "
                     "WHERE lower(source) IN ('endpoint', 'edr', 'wazuh') AND (src_ip = {i:String} OR dst_ip = {i:String} OR source_ip = {i:String} OR agent_name = {i:String}) "
                     "ORDER BY a.ts DESC LIMIT 5",
                     {"i": ind},
@@ -355,7 +355,7 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
             if ind:
                 ndr_rows = ch_query(
                     "SELECT toString(a.ts) AS ts, det_title, det_risk_score, det_category, src_ip, dst_ip, dst_mac, det_url "
-                    "FROM virtus_siem.alerts AS a "
+                    "FROM rastrosoc.alerts AS a "
                     "WHERE lower(source) IN ('ndr', 'extrahop') AND (src_ip = {i:String} OR dst_ip = {i:String} OR source_ip = {i:String} OR det_title ILIKE {like:String}) "
                     "ORDER BY a.ts DESC LIMIT 6",
                     {"i": ind, "like": f"%{ind}%"},

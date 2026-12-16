@@ -3,7 +3,7 @@
   <CheckRevocation>false</CheckRevocation>
   <EventFiltering>
     <!-- Event ID 1: Process Creation + Full Command Line (CrowdStrike-style visibility) -->
-    <RuleGroup name="VirtusProcessCreate" groupRelation="or">
+    <RuleGroup name="RastroProcessCreate" groupRelation="or">
       <ProcessCreate onmatch="exclude">
         <Image condition="is">C:\Program Files (x86)\ossec-agent\wazuh-agent.exe</Image>
         <Image condition="is">C:\Windows\System32\conhost.exe</Image>
@@ -11,7 +11,7 @@
     </RuleGroup>
 
     <!-- Event ID 3: Outbound Network Connections from Shells / Interpreters / Temp -->
-    <RuleGroup name="VirtusNetworkConnect" groupRelation="or">
+    <RuleGroup name="RastroNetworkConnect" groupRelation="or">
       <NetworkConnect onmatch="include">
         <Image condition="end with">powershell.exe</Image>
         <Image condition="end with">pwsh.exe</Image>
@@ -29,14 +29,14 @@
     </RuleGroup>
 
     <!-- Event ID 10: Credential Dumping / LSASS Access -->
-    <RuleGroup name="VirtusLSASSAccess" groupRelation="or">
+    <RuleGroup name="RastroLSASSAccess" groupRelation="or">
       <ProcessAccess onmatch="include">
         <TargetImage condition="is">C:\Windows\system32\lsass.exe</TargetImage>
       </ProcessAccess>
     </RuleGroup>
 
     <!-- Event ID 11: Script & Payload File Drops -->
-    <RuleGroup name="VirtusFileCreate" groupRelation="or">
+    <RuleGroup name="RastroFileCreate" groupRelation="or">
       <FileCreate onmatch="include">
         <TargetFilename condition="contains">\Start Menu</TargetFilename>
         <TargetFilename condition="contains">\Temp\</TargetFilename>
@@ -49,7 +49,7 @@
     </RuleGroup>
 
     <!-- Event ID 13: Persistence Registry Keys -->
-    <RuleGroup name="VirtusRegistryPersistence" groupRelation="or">
+    <RuleGroup name="RastroRegistryPersistence" groupRelation="or">
       <RegistryEvent onmatch="include">
         <TargetObject condition="contains">\CurrentVersion\Run</TargetObject>
         <TargetObject condition="contains">\Services\</TargetObject>
@@ -58,7 +58,7 @@
     </RuleGroup>
 
     <!-- Event ID 22: DNS Queries -->
-    <RuleGroup name="VirtusDNS" groupRelation="or">
+    <RuleGroup name="RastroDNS" groupRelation="or">
       <DnsQuery onmatch="exclude">
         <Image condition="is">C:\Windows\System32\svchost.exe</Image>
       </DnsQuery>

@@ -37,29 +37,29 @@ flowchart LR
 
 ## Deploy Sensor Baru (One-Click Installer + Kernel Capture)
 
-Buka **EDR Fleet & Kernel → Deploy Sensor (1-Click)** untuk menghasilkan perintah instalasi siap pakai yang secara otomatis memasang agen, konfigurasi kernel `auditd` / `Sysmon64`, serta responder **Virtus RTR**.
+Buka **EDR Fleet & Kernel → Deploy Sensor (1-Click)** untuk menghasilkan perintah instalasi siap pakai yang secara otomatis memasang agen, konfigurasi kernel `auditd` / `Sysmon64`, serta responder **Rastro RTR**.
 
 === "Windows (PowerShell Admin)"
     ```powershell
     [Net.ServicePointManager]::ServerCertificateValidationCallback={$true}
-    Invoke-WebRequest -Uri "https://10.100.31.111/virtus-assets/install-virtus-edr.ps1" -OutFile "$env:TEMP\install-virtus-edr.ps1"
-    & "$env:TEMP\install-virtus-edr.ps1" -ServerIP "10.100.31.111" -Group "default"
+    Invoke-WebRequest -Uri "https://10.100.31.111/rastro-assets/install-rastro-edr.ps1" -OutFile "$env:TEMP\install-rastro-edr.ps1"
+    & "$env:TEMP\install-rastro-edr.ps1" -ServerIP "10.100.31.111" -Group "default"
     ```
 
 === "Linux Ubuntu/RHEL (sudo)"
     ```bash
-    curl -skL "https://10.100.31.111/virtus-assets/install-virtus-edr.sh" | sudo bash -s -- --server 10.100.31.111 --group default
+    curl -skL "https://10.100.31.111/rastro-assets/install-rastro-edr.sh" | sudo bash -s -- --server 10.100.31.111 --group default
     ```
 
 === "macOS Apple Silicon / Intel"
     ```bash
-    curl -skL "https://10.100.31.111/virtus-assets/install-virtus-edr-macos.sh" | sudo bash -s -- --server 10.100.31.111 --group default
+    curl -skL "https://10.100.31.111/rastro-assets/install-rastro-edr-macos.sh" | sudo bash -s -- --server 10.100.31.111 --group default
     ```
 
 ### Port Firewall Wajib Terbuka
 - `1515/TCP`: Pendaftaran sensor otomatis (*Zero-Touch Enrollment*).
 - `1514/TCP`: Pengiriman telemetri proses, kernel syscall & log terenkripsi.
-- `443/TCP`: Pengunduhan skrip installer, konfigurasi `virtus-sysmon.xml`, & callback RTR.
+- `443/TCP`: Pengunduhan skrip installer, konfigurasi `rastro-sysmon.xml`, & callback RTR.
 
 ---
 

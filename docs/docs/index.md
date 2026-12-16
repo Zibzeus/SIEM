@@ -1,6 +1,6 @@
-# Virtus Next-Gen SIEM & Agentic SOC
+# RastroSOC — Agentic SOC & SIEM
 
-<div class="virtus-hero" markdown>
+<div class="rastro-hero" markdown>
 <h2>Platform Operasi Keamanan Generasi Baru Berbasis ClickHouse, Kernel EDR, RTR & Agentic AI</h2>
 <p>Menggabungkan analitik OLAP sub-detik, telemetri proses &amp; syscall level kernel, kontrol endpoint <b>Real Time Response (RTR)</b>, grafik serangan gaya CrowdStrike Falcon, serta tata kelola <b>Human-in-the-Loop (HITL)</b> dalam zona waktu seragam <b>WIB (Asia/Jakarta, UTC+7)</b>.</p>
 <a href="quickstart/" class="md-button md-button--primary">Quickstart 5 Menit</a>
@@ -32,7 +32,7 @@ flowchart TB
     SEAMS["Agentic Seam Registry (Pull)\nNDR · EDR · Identity · CDR · TI"]
   end
 
-  subgraph UI["4. Virtus Falcon Command Center"]
+  subgraph UI["4. RastroSOC Command Center"]
     SEARCH["Fast Search & WIB Histogram"]
     GRAPH["Falcon Process & Attack Graph\nSlide-Over Kernel Drawer"]
     RTR["Real Time Response (RTR)\nShell · Scripts · Live Telemetry"]
@@ -116,7 +116,7 @@ flowchart TB
 
     ---
 
-    Kebijakan per-tenant (`OJK`, `UU PDP/BSSN`, `ISO 27001`, `PCI-DSS`, `HIPAA`), laporan HTML/Print-PDF berlogo Virtus, serta *SHA-256 Audit Ledger*.
+    Kebijakan per-tenant (`OJK`, `UU PDP/BSSN`, `ISO 27001`, `PCI-DSS`, `HIPAA`), laporan HTML/Print-PDF berlogo Rastro, serta *SHA-256 Audit Ledger*.
 
     [:octicons-arrow-right-24: Governance & Compliance](governance-mssp.md)
 
@@ -128,9 +128,9 @@ flowchart TB
 
 | Komponen | Alamat / Port | Fungsi |
 | :--- | :--- | :--- |
-| **Virtus SIEM Console** | `https://10.100.31.111/virtus/` | Command Center, Fast Search, Falcon Graph, EDR Kernel, RTR & AI |
-| **Docs Portal** | `https://10.100.31.111/virtus-docs/` | Dokumentasi visual interaktif (MkDocs Material + Mermaid) |
-| **MCP Server (JSON-RPC 2.0)** | `https://10.100.31.111/virtus-mcp` | Endpoint read-only (`19` tools) untuk Claude Desktop / Gemini CLI / Codex |
+| **RastroSOC Console** | `https://10.100.31.111/rastro/` | Command Center, Fast Search, Falcon Graph, EDR Kernel, RTR & AI |
+| **Docs Portal** | `https://10.100.31.111/rastro-docs/` | Dokumentasi visual interaktif (MkDocs Material + Mermaid) |
+| **MCP Server (JSON-RPC 2.0)** | `https://10.100.31.111/rastro-mcp` | Endpoint read-only (`19` tools) untuk Claude Desktop / Gemini CLI / Codex |
 | **EDR Enrollment & Stream** | `1515/TCP` & `1514/TCP` | Zero-touch enrollment sensor endpoint & streaming TLS |
 | **NDR & Syslog Collector** | `514/TCP` & `514/UDP` | Ingest deteksi ExtraHop CEF & perangkat jaringan |
 

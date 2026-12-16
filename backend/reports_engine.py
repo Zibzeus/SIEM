@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus SIEM: Branded HTML5 Report Generator, Markdown->HTML Renderer, SVG Attack Graph & Compliance Engine."""
+"""RastroSOC: Branded HTML5 Report Generator, Markdown->HTML Renderer, SVG Attack Graph & Compliance Engine."""
 import base64
 import html
 import os
@@ -14,12 +14,12 @@ def now_wib_str():
     return datetime.now(WIB_TZ).strftime("%Y-%m-%d %H:%M:%S WIB")
 
 
-def load_virtus_logo_b64():
-    """Load Virtus logo PNG as a base64 data URI for standalone offline HTML/PDF reports."""
+def load_rastro_logo_b64():
+    """Load Rastro logo PNG as a base64 data URI for standalone offline HTML/PDF reports."""
     global _LOGO_B64_CACHE
     if _LOGO_B64_CACHE is not None:
         return _LOGO_B64_CACHE
-    for path in ("/var/www/virtus-assets/virtus-report.png", "/var/www/virtus-assets/virtus-header.png"):
+    for path in ("/var/www/rastro-assets/rastro-report.png", "/var/www/rastro-assets/rastro-header.png"):
         if os.path.exists(path):
             try:
                 with open(path, "rb") as f:
@@ -256,22 +256,22 @@ def render_attack_graph_svg(nodes, edges, theme="dark"):
     return "".join(parts)
 
 
-def evaluate_compliance_posture(ch_query, mitre_data, audit_info, cfg, tenant_id="virtus-hq"):
+def evaluate_compliance_posture(ch_query, mitre_data, audit_info, cfg, tenant_id="rastro-hq"):
     """Compute live compliance posture across ISO 27001:2022, NIST CSF 2.0, and UU PDP / BSSN."""
     try:
-        a_stats = (ch_query("SELECT count() AS total, uniqExact(source_ip) AS sensors FROM virtus_siem.alerts").get("data") or [{}])[0]
+        a_stats = (ch_query("SELECT count() AS total, uniqExact(source_ip) AS sensors FROM rastrosoc.alerts").get("data") or [{}])[0]
     except Exception:
         a_stats = {"total": 0, "sensors": 0}
     try:
-        case_cnt = int((ch_query("SELECT count() AS c FROM virtus_siem.cases FINAL").get("data") or [{}])[0].get("c") or 0)
+        case_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.cases FINAL").get("data") or [{}])[0].get("c") or 0)
     except Exception:
         case_cnt = 0
     try:
-        ioc_cnt = int((ch_query("SELECT count() AS c FROM virtus_siem.ioc_watchlist FINAL").get("data") or [{}])[0].get("c") or 0)
+        ioc_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.ioc_watchlist FINAL").get("data") or [{}])[0].get("c") or 0)
     except Exception:
         ioc_cnt = 0
     try:
-        corr_cnt = int((ch_query("SELECT count() AS c FROM virtus_siem.correlated_incidents FINAL").get("data") or [{}])[0].get("c") or 0)
+        corr_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.correlated_incidents FINAL").get("data") or [{}])[0].get("c") or 0)
     except Exception:
         corr_cnt = 0
 
@@ -388,17 +388,17 @@ _REPORT_CSS = """
     display: flex; justify-content: space-between; align-items: center;
   }
   .toolbar button {
-    background: #1a7fd4; color: #fff; border: none; border-radius: 6px;
+    background: #0D9488; color: #fff; border: none; border-radius: 6px;
     padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 12.5px;
   }
   .hdr {
     display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
-    padding: 22px 28px; border-bottom: 3px solid #1a7fd4;
+    padding: 22px 28px; border-bottom: 3px solid #0D9488;
     background: linear-gradient(135deg, #f8fbff 0%, #edf4fc 100%);
   }
   .hdr-brand { display: flex; align-items: center; gap: 14px; }
   .hdr-brand img { height: 42px; width: auto; }
-  .hdr-title { font-size: 20px; font-weight: 800; color: #0b2447; margin: 0; }
+  .hdr-title { font-size: 20px; font-weight: 800; color: #134E4A; margin: 0; }
   .hdr-sub { font-size: 12px; color: #475569; margin-top: 2px; }
   .hdr-meta { text-align: right; font-size: 12px; color: #334155; }
   .body { padding: 24px 28px; }
@@ -407,11 +407,11 @@ _REPORT_CSS = """
     background: #f8fafc; border: 1px solid #dbe3ee; border-radius: 8px; padding: 12px 14px;
   }
   .kpi .lbl { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: 0.4px; }
-  .kpi .val { font-size: 22px; font-weight: 800; color: #0b2447; margin-top: 4px; }
+  .kpi .val { font-size: 22px; font-weight: 800; color: #134E4A; margin-top: 4px; }
   .sec { margin-bottom: 24px; }
   .sec-title {
     font-size: 14px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
-    color: #0b2447; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin: 0 0 12px;
+    color: #134E4A; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin: 0 0 12px;
   }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 8px; }
   th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
@@ -427,10 +427,10 @@ _REPORT_CSS = """
   .b-warn { background: #fef3c7; color: #92400e; }
   .b-gap { background: #fee2e2; color: #991b1b; }
   .narrative {
-    background: #f8fafc; border: 1px solid #dbe3ee; border-left: 4px solid #1a7fd4;
+    background: #f8fafc; border: 1px solid #dbe3ee; border-left: 4px solid #0D9488;
     border-radius: 8px; padding: 14px 18px;
   }
-  .narrative h1, .narrative h2, .narrative h3 { color: #0b2447; margin: 12px 0 6px; }
+  .narrative h1, .narrative h2, .narrative h3 { color: #134E4A; margin: 12px 0 6px; }
   .narrative h1 { font-size: 16px; } .narrative h2 { font-size: 14.5px; } .narrative h3 { font-size: 13.5px; }
   .narrative p { margin: 6px 0; }
   .narrative ul, .narrative ol { margin: 6px 0; padding-left: 20px; }
@@ -500,13 +500,13 @@ def _render_mini_timeline_svg(timeline):
 
 
 def _clean_brand(val):
-    return re.sub(r"\bwazuh\b", "Virtus", str(val or ""), flags=re.IGNORECASE)
+    return re.sub(r"\bwazuh\b", "Rastro", str(val or ""), flags=re.IGNORECASE)
 
 
-def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, compliance, ai_md, usage, time_range, tenant_name="Virtus HQ"):
-    """Build standalone printable Virtus SIEM Executive Security Report HTML5 document."""
-    logo = load_virtus_logo_b64()
-    logo_tag = f'<img src="{logo}" alt="Virtus SIEM"/>' if logo else ""
+def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, compliance, ai_md, usage, time_range, tenant_name="Rastro HQ"):
+    """Build standalone printable RastroSOC Executive Security Report HTML5 document."""
+    logo = load_rastro_logo_b64()
+    logo_tag = f'<img src="{logo}" alt="RastroSOC"/>' if logo else ""
     gen_wib = now_wib_str()
 
     det_rows = "".join(
@@ -530,7 +530,7 @@ def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, 
     m_sum = (mitre_data or {}).get("summary") or {}
     u = usage or {}
     fin_note = (
-        f"AI Engine: {html.escape(str(u.get('model') or 'Virtus Deterministic'))} · "
+        f"AI Engine: {html.escape(str(u.get('model') or 'Rastro Deterministic'))} · "
         f"Tokens: {int(u.get('total_tokens') or 0)} · Est Cost: ${float(u.get('cost_usd') or 0):.6f}"
     )
 
@@ -539,13 +539,13 @@ def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, 
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Virtus SIEM — Executive Security Report ({html.escape(time_range)})</title>
+  <title>RastroSOC — Executive Security Report ({html.escape(time_range)})</title>
   <style>{_REPORT_CSS}</style>
 </head>
 <body>
   <div class="sheet">
     <div class="toolbar">
-      <span>Virtus SIEM · Printable Executive Security Report</span>
+      <span>RastroSOC · Printable Executive Security Report</span>
       <button onclick="window.print()">Print / Save as PDF</button>
     </div>
     <div class="hdr">
@@ -566,7 +566,7 @@ def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, 
         <div class="kpi"><div class="lbl">Total Telemetry</div><div class="val">{int(stats.get('total') or 0)}</div></div>
         <div class="kpi"><div class="lbl">Critical Alerts</div><div class="val" style="color:#dc2626">{int(stats.get('crit') or 0)}</div></div>
         <div class="kpi"><div class="lbl">High Severity</div><div class="val" style="color:#d97706">{int(stats.get('high') or 0)}</div></div>
-        <div class="kpi"><div class="lbl">NDR Detections</div><div class="val" style="color:#1a7fd4">{int(stats.get('extrahop') or 0)}</div></div>
+        <div class="kpi"><div class="lbl">NDR Detections</div><div class="val" style="color:#0D9488">{int(stats.get('extrahop') or 0)}</div></div>
         <div class="kpi"><div class="lbl">MITRE Tactics</div><div class="val">{int(m_sum.get('active_tactics') or 0)} / 14</div></div>
       </div>
 
@@ -594,7 +594,7 @@ def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, 
       </div>
     </div>
     <div class="footer">
-      <span>Virtus Enterprise SIEM &amp; Agentic SOC Platform · All times in WIB (UTC+7)</span>
+      <span>Rastro Enterprise SIEM &amp; Agentic SOC Platform · All times in WIB (UTC+7)</span>
       <span class="mono">{fin_note}</span>
     </div>
   </div>
@@ -603,9 +603,9 @@ def render_executive_html_report(stats, top_det, top_src, timeline, mitre_data, 
 
 
 def render_case_html_report(case_obj, graph_svg, timeline_events, compliance=None):
-    """Build standalone printable Virtus Incident Case Forensic Report HTML5 document."""
-    logo = load_virtus_logo_b64()
-    logo_tag = f'<img src="{logo}" alt="Virtus SIEM"/>' if logo else ""
+    """Build standalone printable Rastro Incident Case Forensic Report HTML5 document."""
+    logo = load_rastro_logo_b64()
+    logo_tag = f'<img src="{logo}" alt="RastroSOC"/>' if logo else ""
     gen_wib = now_wib_str()
 
     tl_rows = "".join(
@@ -633,13 +633,13 @@ def render_case_html_report(case_obj, graph_svg, timeline_events, compliance=Non
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Virtus SIEM Case Report — {html.escape(str(case_obj.get('case_id','')))}</title>
+  <title>RastroSOC Case Report — {html.escape(str(case_obj.get('case_id','')))}</title>
   <style>{_REPORT_CSS}</style>
 </head>
 <body>
   <div class="sheet">
     <div class="toolbar">
-      <span>Virtus SIEM · Incident Case Forensic Report</span>
+      <span>RastroSOC · Incident Case Forensic Report</span>
       <button onclick="window.print()">Print / Save as PDF</button>
     </div>
     <div class="hdr">
@@ -688,8 +688,8 @@ def render_case_html_report(case_obj, graph_svg, timeline_events, compliance=Non
       </div>
     </div>
     <div class="footer">
-      <span>Virtus Enterprise SIEM · Case ID {html.escape(str(case_obj.get('case_id','')))}</span>
-      <span>Tenant: {html.escape(str(case_obj.get('tenant_id','virtus-hq')))} · Generated {html.escape(gen_wib)}</span>
+      <span>Rastro Enterprise SIEM · Case ID {html.escape(str(case_obj.get('case_id','')))}</span>
+      <span>Tenant: {html.escape(str(case_obj.get('tenant_id','rastro-hq')))} · Generated {html.escape(gen_wib)}</span>
     </div>
   </div>
 </body>

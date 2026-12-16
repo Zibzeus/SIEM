@@ -15,28 +15,28 @@ server {
     listen [::]:443 ssl http2 default_server;
     server_name _;
 
-    ssl_certificate     /etc/nginx/certs/virtus.pem;
-    ssl_certificate_key /etc/nginx/certs/virtus-key.pem;
+    ssl_certificate     /etc/nginx/certs/rastro.pem;
+    ssl_certificate_key /etc/nginx/certs/rastro-key.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_ciphers         HIGH:!aNULL:!MD5;
 
     client_max_body_size 50m;
 
     location = / {
-        return 302 /virtus/;
+        return 302 /rastro/;
     }
 
-    location /virtus-assets/ {
-        alias /var/www/virtus-assets/;
+    location /rastro-assets/ {
+        alias /var/www/rastro-assets/;
         expires 7d;
         add_header Cache-Control "public, max-age=604800";
     }
 
-    location = /virtus {
-        return 301 /virtus/;
+    location = /rastro {
+        return 301 /rastro/;
     }
 
-    location /virtus/ {
+    location /rastro/ {
         proxy_pass http://127.0.0.1:8090;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -46,7 +46,7 @@ server {
         proxy_read_timeout 120s;
     }
 
-    location /virtus-api/ {
+    location /rastro-api/ {
         proxy_pass http://127.0.0.1:8090;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -56,7 +56,7 @@ server {
         proxy_read_timeout 120s;
     }
 
-    location /virtus-mcp {
+    location /rastro-mcp {
         proxy_pass http://127.0.0.1:8090;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -66,14 +66,14 @@ server {
         proxy_read_timeout 120s;
     }
 
-    location = /virtus-docs {
-        return 301 /virtus-docs/;
+    location = /rastro-docs {
+        return 301 /rastro-docs/;
     }
 
-    location /virtus-docs/ {
-        alias /var/www/virtus-docs/;
+    location /rastro-docs/ {
+        alias /var/www/rastro-docs/;
         index index.html;
-        try_files $uri $uri/ /virtus-docs/index.html;
+        try_files $uri $uri/ /rastro-docs/index.html;
     }
 
     location / {
@@ -91,6 +91,6 @@ server {
         proxy_buffers 8 128k;
 
         sub_filter_once on;
-        sub_filter '</body>' '<script src="/virtus-assets/virtus-widget.js" defer></script></body>';
+        sub_filter '</body>' '<script src="/rastro-assets/rastro-widget.js" defer></script></body>';
     }
 }

@@ -1,0 +1,16 @@
+[Unit]
+Description=RastroSOC Scheduler Daemon (Heartbeat Watchdog & Auto-Retrospection)
+After=network.target clickhouse-server.service rastrosoc-api.service
+
+[Service]
+Type=simple
+User=root
+Group=wazuh
+WorkingDirectory=/opt/rastrosoc
+EnvironmentFile=-/etc/rastrosoc/rastro.env
+ExecStart=/usr/bin/python3 /opt/rastrosoc/scheduler_daemon.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

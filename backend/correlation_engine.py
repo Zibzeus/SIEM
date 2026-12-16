@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus SIEM: WIB Timezone Utilities, Stacked Timeline Builder & Retrospection Correlation Engine."""
+"""RastroSOC: WIB Timezone Utilities, Stacked Timeline Builder & Retrospection Correlation Engine."""
 import hashlib
 import json
 import re
@@ -277,7 +277,7 @@ def build_wib_timeline(ch_query, where_sql, params, time_range="24h"):
             countIf(a.rule_level >= 8 AND a.rule_level < 12) AS high,
             countIf(a.rule_level >= 5 AND a.rule_level < 8) AS medium,
             countIf(a.rule_level < 5) AS low
-        FROM virtus_siem.alerts AS a
+        FROM rastrosoc.alerts AS a
         {where_sql}
         GROUP BY bucket_key
         ORDER BY bucket_key ASC
@@ -649,7 +649,7 @@ def run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True):
             toString(a.ts) AS ts, alert_id, rule_id, rule_level, rule_description,
             rule_groups, mitre_ids, agent_name, source, source_ip, src_ip, dst_ip,
             det_risk_score, det_category, det_title, full_log
-        FROM virtus_siem.alerts AS a
+        FROM rastrosoc.alerts AS a
         {where_sql}
         ORDER BY a.ts ASC
         LIMIT 10000
@@ -689,7 +689,7 @@ def run_retrospection(ch_query, ch_insert, rules, time_range="24h", save=True):
             }
             for inc in all_incidents[:100]
         ]
-        ch_insert("virtus_siem.correlated_incidents", db_rows)
+        ch_insert("rastrosoc.correlated_incidents", db_rows)
 
     return {
         "range": tr,

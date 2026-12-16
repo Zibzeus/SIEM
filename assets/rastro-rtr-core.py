@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Virtus EDR Real Time Response (RTR) Core Engine v2.0.0 (Linux/macOS).
+"""Rastro EDR Real Time Response (RTR) Core Engine v2.0.0 (Linux/macOS).
 Supports auto-sync over /var/ossec/etc/shared/, ping capability probe, self_update, and stateful shell."""
 import argparse
 import base64
@@ -22,7 +22,7 @@ def post_callback(cb_url, token, payload):
     req = urllib.request.Request(
         cb_url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "X-Virtus-RTR-Token": token},
+        headers={"Content-Type": "application/json", "X-Rastro-RTR-Token": token},
         method="POST",
     )
     try:
@@ -85,7 +85,7 @@ def main():
 
     if action == "self_update":
         srv = str(rtr.get("server_ip") or "10.100.31.111").strip()
-        upd_cmd = f"curl -skL 'https://{srv}/virtus-assets/virtus-self-update.sh' | bash -s -- --server {srv}"
+        upd_cmd = f"curl -skL 'https://{srv}/rastro-assets/rastro-self-update.sh' | bash -s -- --server {srv}"
         t0 = time.time()
         p = subprocess.run(["/bin/bash", "-c", upd_cmd], capture_output=True, text=True, timeout=25)
         post_callback(
@@ -121,7 +121,7 @@ def main():
     stderr = ""
     exit_code = 0
     new_cwd = cwd
-    wrapped = f'{cmd}\n__rc=$?\necho "___VIRTUS_CWD___:$(pwd)"\nexit $__rc'
+    wrapped = f'{cmd}\n__rc=$?\necho "___RASTRO_CWD___:$(pwd)"\nexit $__rc'
     try:
         p = subprocess.run(
             ["/bin/bash", "-c", wrapped],
@@ -131,8 +131,8 @@ def main():
             timeout=max(3, min(30, timeout_sec)),
         )
         out = p.stdout or ""
-        if "___VIRTUS_CWD___:" in out:
-            body, _, tail = out.rpartition("___VIRTUS_CWD___:")
+        if "___RASTRO_CWD___:" in out:
+            body, _, tail = out.rpartition("___RASTRO_CWD___:")
             stdout = body.rstrip("\n")
             cand = tail.strip().splitlines()[0].strip() if tail.strip() else cwd
             if cand:

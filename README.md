@@ -1,6 +1,6 @@
-# Virtus Enterprise SIEM & Agentic SOC Platform
+# RastroSOC — Personal Open-Source Agentic SOC & SIEM
 
-**Virtus SIEM** is an open-source, white-labeled **SIEM + NDR + EDR + Agentic SOC** security analytics platform powered by **ClickHouse OLAP**, **ExtraHop Reveal(x) NDR**, **Endpoint Command Telemetry**, **Behavioral IOAs**, **14-Tactic MITRE ATT&CK Mapping**, and **Human-in-the-Loop (HITL) AI SOC Agents**.
+**RastroSOC** is a personal open-source **Agentic SOC** platform built around **ClickHouse SIEM**, **kernel-level EDR**, **behavioral IOA**, **Real Time Response (RTR)**, **19 MCP AI tools**, **Human-in-the-Loop (HITL) governance**, and **MITRE ATT&CK correlation**.
 
 All timestamps across dashboards, histograms, correlation stories, exported reports, and AI context default cleanly to **WIB (`Asia/Jakarta`, UTC+7)**.
 
@@ -15,14 +15,14 @@ flowchart TB
   LIN["Linux Sensors (auditd)\nexecve · ptrace · setuid · init_module"] --> CORR
   CORR --> ING["ClickHouse Ingestor\nIP/MAC · Kernel Cols"]
   ING --> CH[("ClickHouse OLAP\n14 Tables")]
-  CH --> UI["Virtus Falcon Command Center\nSearch · Threat Graph · Kernel Deep-Dive"]
+  CH --> UI["RastroSOC Command Center\nSearch · Threat Graph · Kernel Deep-Dive"]
   CH --> RTR["Real Time Response (RTR)\nInteractive Shell · Cloud Scripts"]
   SEAMS["Pull Seam Registry\nNDR · EDR · Identity · CDR · TI"] --> AI["AI Agent Studio & SKILL.md\nFinOps Guard · 19 MCP Tools"]
   CH --> AI
   AI --> HITL{"HITL Approval Gate\nSafe-Stop · RBAC · Telegram"}
   RTR --> HITL
-  RTR -->|"!virtus-rtr Callback"| WIN
-  RTR -->|"!virtus-rtr Callback"| LIN
+  RTR -->|"!rastro-rtr Callback"| WIN
+  RTR -->|"!rastro-rtr Callback"| LIN
   HITL --> CONN["Firewall / EDR Connectors\nFortiGate · Palo Alto · MikroTik"]
 ```
 
@@ -32,10 +32,10 @@ flowchart TB
 
 - **ClickHouse Fast Search & Stacked SVG Histogram (WIB):** Millisecond Simple Search (`source:ndr`, `source:10.100.31.101`, `sev:critical`, `risk:>=70`, `mitre:T1071`, free text) with zero-filled contiguous WIB severity timeline charts.
 - **ExtraHop Reveal(x) NDR & Syslog CEF Integration:** Custom CEF/ODS decoders and correlation rules separating Source Sensor IP, Network Src/Dst IP & MAC addresses, and Risk Scores.
-- **Virtus EDR Fleet, One-Click Installers, Kernel Capture & Real Time Response (RTR):**
-  - Hosted bootstrap scripts for **Windows** (`install-virtus-edr.ps1` + Sysmon64 + EventID `4688` CommandLine + PowerShell `4104` + `virtus-rtr`), **Linux** (`install-virtus-edr.sh` + `auditd` `execve`/`ptrace`/`setuid`/`init_module` + `virtus-rtr`), and **macOS**.
+- **Rastro EDR Fleet, One-Click Installers, Kernel Capture & Real Time Response (RTR):**
+  - Hosted bootstrap scripts for **Windows** (`install-rastro-edr.ps1` + Sysmon64 + EventID `4688` CommandLine + PowerShell `4104` + `rastro-rtr`), **Linux** (`install-rastro-edr.sh` + `auditd` `execve`/`ptrace`/`setuid`/`init_module` + `rastro-rtr`), and **macOS**.
   - **Per-Sensor Kernel & Command Deep-Dive + Falcon Process Execution Tree** (`proc_cmd`, `kernel_syscall`, `kernel_ppid`, `kernel_uid`, `kernel_cwd`, `kernel_exe`) with a **Slide-Over Forensic Inspector Drawer**.
-  - **Virtus RTR (CrowdStrike Falcon-style Real Time Response):** Interactive browser command console (`sysinfo`, `ps`, `netstat`, `ifconfig`, `hotfixes`, `fim`, `history`, `ioa`, `ls`, `cat`, `kill`, `run`, `runscript`, `blockip`, `isolate`) backed by Cloud Scripts, RBAC guardrails & ClickHouse audit persistence.
+  - **Rastro RTR (CrowdStrike Falcon-style Real Time Response):** Interactive browser command console (`sysinfo`, `ps`, `netstat`, `ifconfig`, `hotfixes`, `fim`, `history`, `ioa`, `ls`, `cat`, `kill`, `run`, `runscript`, `blockip`, `isolate`) backed by Cloud Scripts, RBAC guardrails & ClickHouse audit persistence.
   - **13 Behavioral IOA (Indicators of Attack) Signatures** (`IOA-001`–`IOA-013`, including kernel `ptrace`/`init_module`/`setuid`).
 - **Real-Time & Retrospection Correlation Engine + Interactive Falcon Threat Graph:**
   - Streaming correlation rules (`101060–101068`, `102000–102015`) + ClickHouse historical retrospection connecting cross-source **NDR + Endpoint** stories.
@@ -46,11 +46,11 @@ flowchart TB
 - **Incident Case Management, SLA & Branded HTML/Print-PDF Reports:**
   - Full case lifecycle (`OPEN` → `INVESTIGATING` → `CONTAINED` → `RESOLVED`), automatic **MTTA / MTTR SLA**, and standalone printable HTML reports with embedded logo and SVG graphs.
 - **SKILL.md Studio, Custom AI Agent Studio & 19-Tool MCP Server:**
-  - Create/upload `SKILL.md` SOP playbooks, build custom AI SOC Agents bound to specific skills & read-only tools, and expose **19 read-only MCP tools** via `/virtus-mcp` for Claude Desktop, Gemini CLI, or Codex.
+  - Create/upload `SKILL.md` SOP playbooks, build custom AI SOC Agents bound to specific skills & read-only tools, and expose **19 read-only MCP tools** via `/rastro-mcp` for Claude Desktop, Gemini CLI, or Codex.
 - **Per-Company MSSP Governance, HITL, FinOps & Immutable Audit:**
   - Independent Policy & Compliance profiles per company/tenant (**ISO 27001:2022**, **NIST CSF 2.0**, **UU PDP 27/2022 & BSSN**, **OJK POJK 11/2022**, **PCI-DSS 4.0**, **SOC 2 Type II**, **HIPAA**) with 1-click industry presets & custom controls.
   - Tier-2 **Human-in-the-Loop (HITL)** approval gate, live firewall/EDR connectors (`FortiGate`, `Palo Alto`, `MikroTik`, `Webhook`), Telegram inline approvals, AI FinOps token circuit breaker, and **SHA-256 hash-chained audit ledger**.
-- **Built-In Docs-as-Code Portal (MkDocs Material):** Served directly inside the app at `/virtus-docs/`.
+- **Built-In Docs-as-Code Portal (MkDocs Material):** Served directly inside the app at `/rastro-docs/`.
 
 ---
 
@@ -88,12 +88,12 @@ sudo ./deploy/install.sh
 3. Configure your credentials (never committed to Git):
 
 ```bash
-sudo nano /etc/virtus-siem/virtus.env
-sudo nano /etc/virtus-siem/config.json
-sudo systemctl restart virtus-siem-api virtus-scheduler
+sudo nano /etc/rastrosoc/rastro.env
+sudo nano /etc/rastrosoc/config.json
+sudo systemctl restart rastrosoc-api rastro-scheduler
 ```
 
-4. Access the console at **`https://<YOUR-SERVER-IP>/virtus/`** and documentation at **`https://<YOUR-SERVER-IP>/virtus-docs/`**.
+4. Access the console at **`https://<YOUR-SERVER-IP>/rastro/`** and documentation at **`https://<YOUR-SERVER-IP>/rastro-docs/`**.
 
 ---
 

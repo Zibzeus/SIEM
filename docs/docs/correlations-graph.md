@@ -8,7 +8,7 @@ Halaman **Attack Graph & Stories** memvisualisasikan rantai serangan lintas-sumb
 
 ```mermaid
 flowchart LR
-  C0["Col 0: Sensor Host\nvirtus-siem-core · 10.100.31.101"] -->|"spawns / observed"| C1["Col 1: Parent / Source\nsshd · sudo · Src IP"]
+  C0["Col 0: Sensor Host\nrastrosoc-core · 10.100.31.101"] -->|"spawns / observed"| C1["Col 1: Parent / Source\nsshd · sudo · Src IP"]
   C1 -->|"execve / ptrace / triggered"| C2["Col 2: Process / Kernel / NDR\nBinary · Syscall · Deteksi L10+"]
   C2 -->|"matches IOA / connects"| C3["Col 3: Behavioral IOA / Target\nIOA-002 · IOA-013 · Dst IP"]
   C3 -->|"technique"| C4["Col 4: MITRE ATT&CK\nT1059 · T1003.001 · T1071"]
@@ -45,7 +45,7 @@ flowchart LR
 === "Contoh Sigma YAML Siap Uji"
     ```yaml
     title: Telegram or Suspicious Network C2 Tunnel
-    id: sigma-virtus-sample-001
+    id: sigma-rastro-sample-001
     level: high
     description: Detects NDR detections mentioning Telegram or anomalous C2 activity
     logsource:

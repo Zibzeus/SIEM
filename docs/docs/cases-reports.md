@@ -1,6 +1,6 @@
 # Incident Cases, SLA Tracking & HTML/PDF Reports
 
-Modul **Incident Cases** melacak siklus hidup investigasi insiden dari awal hingga resolusi beserta metrik **MTTA** (*Mean Time to Acknowledge*), **MTTR** (*Mean Time to Resolve*), batas **SLA per-Tenant**, serta generator laporan **HTML5 / Print-PDF berlogo resmi Virtus**.
+Modul **Incident Cases** melacak siklus hidup investigasi insiden dari awal hingga resolusi beserta metrik **MTTA** (*Mean Time to Acknowledge*), **MTTR** (*Mean Time to Resolve*), batas **SLA per-Tenant**, serta generator laporan **HTML5 / Print-PDF berlogo resmi Rastro**.
 
 ---
 
@@ -24,14 +24,14 @@ stateDiagram-v2
 
 ---
 
-## Ekspor Laporan Resmi Berlogo Virtus
+## Ekspor Laporan Resmi Berlogo Rastro
 
 Setiap laporan HTML dihasilkan lengkap dengan CSS cetak (`@media print` untuk *Save as PDF*), grafik ringkasan, skor RBA entitas, teknik MITRE ATT&CK, catatan forensik **WIB**, dan **tanpa teks mentah** seperti `[Model: ... | Tokens: ...]`.
 
 | Jenis Laporan | Endpoint | Konten Utama |
 | :--- | :--- | :--- |
-| **Executive Security Briefing (24h)** | `/virtus-api/reports/executive.html` | KPI 24 jam, Tren Alert WIB, RBA Top Entities, Deteksi NDR & IOA, Ringkasan Eksekutif AI & Compliance Score |
-| **Forensic Case Report** | `/virtus-api/reports/case/<cid>.html` | Kronologi kasus WIB, MTTA/MTTR vs SLA, Bukti Command/NDR, Riwayat HITL Approvals & Catatan Analis |
+| **Executive Security Briefing (24h)** | `/rastro-api/reports/executive.html` | KPI 24 jam, Tren Alert WIB, RBA Top Entities, Deteksi NDR & IOA, Ringkasan Eksekutif AI & Compliance Score |
+| **Forensic Case Report** | `/rastro-api/reports/case/<cid>.html` | Kronologi kasus WIB, MTTA/MTTR vs SLA, Bukti Command/NDR, Riwayat HITL Approvals & Catatan Analis |
 
 === "Buka & Cetak PDF dari Browser"
     1. Pada halaman **Incident Cases**, klik tombol **HTML / Print PDF** di baris case terkait (atau **Open HTML / PDF Report** di **AI Advisor**).
@@ -39,5 +39,5 @@ Setiap laporan HTML dihasilkan lengkap dengan CSS cetak (`@media print` untuk *S
 
 === "Unduh via API (Automation)"
     ```bash
-    curl -sk -b cookies.txt "https://10.100.31.111/virtus-api/reports/executive.html?range=24h&tenant_id=virtus-hq&download=1" -o virtus-exec-report.html
+    curl -sk -b cookies.txt "https://10.100.31.111/rastro-api/reports/executive.html?range=24h&tenant_id=rastro-hq&download=1" -o rastro-exec-report.html
     ```
