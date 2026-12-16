@@ -185,11 +185,12 @@
         </div>
       </section>
 
-      <!-- ==================== FAST SEARCH ==================== -->
+      <!-- ==================== LOG EXPLORER (SIEM) ==================== -->
       <section id="v-search" class="view">
         <div class="card">
           <div class="search-row">
-            <input id="q" type="text" class="search-input" placeholder='Simple Search: telegram | source:10.100.31.101 | ip:10.100.22.35 | mitre:T1071 | kernel_syscall:execve' onkeydown="if(event.key==='Enter') runSearch()" />
+            <button class="btn sm" id="s-facet-btn" onclick="toggleSearchFacets()" title="Toggle Left Facet Rail">Facets</button>
+            <input id="q" type="text" class="search-input" placeholder='Query DSL: telegram | source:10.100.31.101 | ip:10.100.22.35 | mitre:T1071 | kernel_syscall:execve' onkeydown="if(event.key==='Enter') runSearch()" />
             <select id="range">
               <option value="15m">Last 15m</option>
               <option value="1h">Last 1h</option>
@@ -213,29 +214,42 @@
             <span class="pill ok" id="s-ms">0 ms</span>
           </div>
           <div class="chips" id="s-ip-chips"></div>
-          <div class="tl-wrap">
-            <div class="tl-hdr">
-              <span><b>Alert Volume Histogram</b> · <span class="mono txt-sec">WIB (UTC+7)</span></span>
-              <div class="tl-legend">
-                <span><span class="tl-dot" style="background:#EF4444"></span>Critical</span>
-                <span><span class="tl-dot" style="background:#F59E0B"></span>High</span>
-                <span><span class="tl-dot" style="background:#38BDF8"></span>Medium</span>
-                <span><span class="tl-dot" style="background:#52525B"></span>Low</span>
+        </div>
+
+        <div id="s-explorer-shell" class="explorer-shell">
+          <aside class="facet-rail" id="s-facet-rail">
+            <div class="flex justify-between items-center mb-8">
+              <span class="txt-xs fw-700 muted">FACET FILTERS</span>
+              <button class="btn sm" onclick="document.getElementById('q').value='';runSearch()">Clear</button>
+            </div>
+            <div id="s-facets-body" class="muted txt-sm">Run search to populate facets.</div>
+          </aside>
+          <div class="flex-1">
+            <div class="tl-wrap mt-0 mb-12">
+              <div class="tl-hdr">
+                <span><b>Event Volume</b> · <span class="mono txt-sec">WIB (UTC+7)</span></span>
+                <div class="tl-legend">
+                  <span><span class="tl-dot" style="background:#EF4444"></span>Critical</span>
+                  <span><span class="tl-dot" style="background:#F59E0B"></span>High</span>
+                  <span><span class="tl-dot" style="background:#38BDF8"></span>Medium</span>
+                  <span><span class="tl-dot" style="background:#52525B"></span>Low</span>
+                </div>
+              </div>
+              <svg id="s-tl-svg" class="tl-svg" viewBox="0 0 920 96" preserveAspectRatio="none"></svg>
+              <div id="s-tl-tip" class="tl-tip"></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Telemetry Events</h3>
+                <span class="txt-sm muted">Click any row to inspect in slide-over drawer</span>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Lvl</th><th>Source IP / Type</th><th>Title / Category</th><th>Src -&gt; Dst / MAC</th><th>Risk / MITRE</th><th>Actions</th></tr></thead>
+                  <tbody id="s-body"></tbody>
+                </table>
               </div>
             </div>
-            <svg id="s-tl-svg" class="tl-svg" viewBox="0 0 920 96" preserveAspectRatio="none"></svg>
-            <div id="s-tl-tip" class="tl-tip"></div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-hdr">
-            <h3>Telemetry Events</h3>
-          </div>
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Time (WIB)</th><th>Lvl</th><th>Source IP / Type</th><th>Title / Category</th><th>Src -&gt; Dst / MAC</th><th>Risk / MITRE</th><th>Actions</th></tr></thead>
-              <tbody id="s-body"></tbody>
-            </table>
           </div>
         </div>
       </section>
@@ -787,13 +801,28 @@
           </div>
 
           <div id="exp-pqc-tab" class="tab-pane">
-            <div class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0,1fr)); margin-bottom:12px">
-              <div class="kpi sky"><div class="lbl">Avg Quantum Readiness</div><div class="val" id="pqc-k-score">-</div><div class="sub" id="pqc-k-total">0 crypto items</div></div>
-              <div class="kpi ok"><div class="lbl">Hybrid-PQC Ready</div><div id="pqc-k-ready" class="val txt-ok">0</div><div class="sub" id="pqc-k-kex">0 ML-KEM / sntrup KEX</div></div>
-              <div class="kpi warn"><div class="lbl">HNDL High Risk</div><div id="pqc-k-hndl" class="val txt-warn">0</div><div class="sub" id="pqc-k-agile">0 crypto-agile</div></div>
-              <div class="kpi crit"><div class="lbl">Deprecated / Critical</div><div id="pqc-k-crit" class="val txt-crit">0</div><div class="sub">NIST IR 8547 / FIPS 203</div></div>
+            <div class="pqc-progress-wrap">
+              <div class="flex justify-between items-center flex-wrap gap-8">
+                <div>
+                  <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
+                  <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
+                </div>
+                <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
+              </div>
+              <div class="pqc-progress-bar" id="pqc-progress-bar">
+                <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
+                <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
+                <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
+                <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
+              </div>
+              <div class="pqc-stats-row">
+                <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
+                <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
+                <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
+                <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
+              </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:12px">
+            <div class="flex gap-8 flex-wrap items-end mb-12">
               <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
               <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
               <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
@@ -981,37 +1010,50 @@
         </div>
 
         <div id="adv-chat-tab" class="tab-pane active">
-          <div class="grid-2">
-            <div class="card">
+          <div class="agentic-shell">
+            <div class="card mb-0">
               <div class="card-hdr">
-                <h3>Rastro AI Advisor (SOC Copilot)</h3>
-                <select id="chat-skill" class="w-auto"></select>
+                <div>
+                  <h3>Agentic Investigation Stream</h3>
+                  <div class="card-sub">Structured ClickHouse + Pull Seam + SKILL.md investigation workspace with pivot extraction and FinOps telemetry.</div>
+                </div>
+                <span class="pill" id="adv-stream-badge">ACTIVE SESSION</span>
               </div>
-              <div class="chips" style="margin-bottom:8px; margin-top:0">
-                <span class="chip" onclick="sendChat('Summarize all NDR and endpoint detections over the past 24h and highlight primary threats')">Summarize NDR 24h</span>
-                <span class="chip" onclick="sendChat('Analyze host 10.100.22.35 activity and recommend containment steps')">Investigate 10.100.22.35</span>
-                <span class="chip" onclick="sendChat('What are the top priority incident response actions for the SOC right now?')">Top SOC Priorities</span>
-              </div>
-              <div id="chat-box" class="chat-box">
-                <div class="msg ai">Rastro Agentic SOC ready. Queries are automatically enriched with ClickHouse telemetry, Pull Seams, and active SKILL.md playbooks, with FinOps &amp; audit logging.</div>
+              <div id="chat-box" class="agentic-stream">
+                <div class="msg ai">Rastro Agentic SOC ready. Ask about any host, IP, CVE, MITRE technique, PQC posture, or trigger an investigation playbook from the right rail.</div>
               </div>
               <div class="search-row">
                 <input id="chat-in" type="text" class="search-input" placeholder="Ask about threats, host IPs, CVEs, PQC posture, or containment steps..." onkeydown="if(event.key==='Enter') sendChat()" />
-                <button class="btn primary" onclick="sendChat()">Ask AI</button>
+                <button class="btn primary" onclick="sendChat()">Run Investigation</button>
               </div>
             </div>
-            <div class="card">
-              <div class="card-hdr">
-                <h3>Executive Security Briefing</h3>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                  <button class="btn sm primary" onclick="genReport()">Generate 24h Briefing</button>
-                  <button class="btn sm good" onclick="openExecReport(false)">Open HTML / PDF Report</button>
-                  <button class="btn sm" onclick="openExecReport(true)">Download .html</button>
+
+            <div class="flex flex-col gap-12">
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>SOP &amp; Playbooks</h3>
+                  <select id="chat-skill" class="w-auto"></select>
                 </div>
+                <div class="txt-xs fw-700 muted mb-6">QUICK INVESTIGATION PROMPTS</div>
+                <button class="playbook-btn" onclick="sendChat('Summarize all NDR and endpoint detections over the past 24h and highlight primary threats')"><span>Triage NDR &amp; Endpoint Detections (24h)</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('Analyze host 10.100.22.35 activity and recommend containment steps')"><span>Investigate Host 10.100.22.35 &amp; Mitigate</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('Summarize Post-Quantum Cryptography (PQC CBOM) readiness, HNDL risks, and top CISA KEV CVEs')"><span>Audit PQC HNDL &amp; Top CISA KEVs</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('What are the top priority incident response actions for the SOC right now?')"><span>Prioritize Active SOC Response Queue</span><span class="mono txt-sm muted">RUN</span></button>
               </div>
-              <div id="exec-out" class="detail-box ai-rich" style="min-height:190px; max-height:360px; overflow-y:auto; margin-bottom:14px;">Click "Generate 24h Briefing" or open a standalone printable HTML report.</div>
-              <h4 class="mt-8 mb-6 txt-hi">Desktop AI Client MCP Config (26 Read-Only Tools)</h4>
-              <div id="mcp-snippet" class="detail-box mono"></div>
+
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Executive Briefing &amp; MCP</h3>
+                  <div class="flex flex-wrap gap-6">
+                    <button class="btn sm primary" onclick="genReport()">Generate 24h</button>
+                    <button class="btn sm good" onclick="openExecReport(false)">HTML / PDF</button>
+                    <button class="btn sm" onclick="openExecReport(true)">.html</button>
+                  </div>
+                </div>
+                <div id="exec-out" class="detail-box ai-rich scroll-170 mb-10">Click "Generate 24h" or open a standalone printable HTML report.</div>
+                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (26 READ-ONLY TOOLS)</div>
+                <div id="mcp-snippet" class="detail-box mono mt-0"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -1830,14 +1872,15 @@
             <div style="font-size:11px; text-transform:uppercase; color:var(--muted); font-weight:700; margin-bottom:4px;">Raw Telemetry Evidence</div>
             <div class="detail-box mono" style="margin-top:0; max-height:170px; overflow-y:auto; color:var(--text-sec)">${esc(d.raw_preview || d.det_description || d.full_log)}</div>
           </div>` : ''}
-        <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border);">
-          ${host && host !== '-' ? `<button class="btn primary sm" onclick="closeFalconDrawer();openSensorFromAnywhere('${esc(d.agent_id || host)}')">Inspect Sensor Kernel</button>` : ''}
-          ${host && host !== '-' ? `<button class="btn sm good" onclick="closeFalconDrawer();openRtrForSensor('${esc(d.agent_id || host)}')">Open RTR Console</button>` : ''}
-          ${d.src_ip || srcIp !== '-' ? `<button class="btn sm" onclick="closeFalconDrawer();jumpSearch('ip:${esc(d.src_ip || srcIp)}')">Pivot Fast Search</button>` : ''}
+        <div class="flex flex-wrap gap-8 pt-8 border-t">
+          ${host && host !== '-' ? `<button class="btn primary sm" onclick="closeFalconDrawer();openSensorFromAnywhere('${esc(d.agent_id || host)}')">Inspect in EDR</button>` : ''}
+          ${host && host !== '-' ? `<button class="btn sm good" onclick="closeFalconDrawer();openRtrForSensor('${esc(d.agent_id || host)}')">Open RTR Shell</button>` : ''}
+          ${d.src_ip || srcIp !== '-' ? `<button class="btn sm" onclick="closeFalconDrawer();jumpSearch('ip:${esc(d.src_ip || srcIp)}')">Search in SIEM</button>` : ''}
+          <button class="btn sm warn" onclick="closeFalconDrawer();investigateInAgenticSoc(${JSON.stringify('Investigate telemetry event: ' + title + ' on host ' + host + ' (src=' + srcIp + ', rule=' + (d.rule_id||'-') + '). Recommend containment if malicious.')})">Investigate with Agentic SOC</button>
           ${d.src_ip || srcIp !== '-' ? `<button class="btn sm" onclick="closeFalconDrawer();document.getElementById('pull-ind').value='${esc(d.src_ip || srcIp)}';go('seams',document.querySelector('[data-view=seams]'));runSeamPull()">Pull Seam Context</button>` : ''}
           ${d.alert_id ? `<button class="btn sm good" onclick="triageInDrawer('${esc(d.alert_id)}')">AI Triage &amp; Pull</button>` : ''}
         </div>
-        <div id="dr-ai-out" class="detail-box" style="display:none; margin-top:10px;"></div>
+        <div id="dr-ai-out" class="detail-box hidden mt-8"></div>
       `;
       document.getElementById('dr-body').innerHTML = bodyHtml;
       document.getElementById('drawer-backdrop').classList.add('open');
@@ -1881,9 +1924,21 @@
       if (pane) pane.classList.add('active');
     }
 
+    function investigateInAgenticSoc(promptText) {
+      go('advisor', document.querySelector('[data-view=advisor]'));
+      switchTab('adv', 'adv-chat-tab', null);
+      sendChat(promptText);
+    }
+
     function renderRichHtml(mdText, meta=null) {
       let clean = String(mdText || '').replace(/\n*\[(?:Model|Tokens):[^\]]+\]\s*$/gi, '').trim();
+      let verdictBadge = '';
+      const vm = clean.match(/\*\*Verdict[:*]*\s*([^\n]+)/i);
+      if (vm) {
+        verdictBadge = `<div class="inv-verdict">${esc(vm[1].replace(/\*\*/g, '').trim())}</div>`;
+      }
       let html = esc(clean)
+        .replace(/```[\w-]*\n([\s\S]*?)```/g, (_, code) => `<pre class="code-strip">${code.trim()}</pre>`)
         .replace(/^####\s+(.+)$/gm, '<h4>$1</h4>')
         .replace(/^###\s+(.+)$/gm, '<h3>$1</h3>')
         .replace(/^##\s+(.+)$/gm, '<h2>$1</h2>')
@@ -1894,13 +1949,25 @@
         .replace(/(<li>[\s\S]*?<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
         .replace(/\n{2,}/g, '</p><p>')
         .replace(/\n/g, '<br/>');
-      html = `<div class="ai-rich"><p>${html}</p></div>`;
+      html = `${verdictBadge}<div class="ai-rich"><p>${html}</p></div>`;
+
+      const ips = [...new Set(clean.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [])].slice(0, 4);
+      const mitres = [...new Set(clean.match(/\bT1\d{3}(?:\.\d{3})?\b/g) || [])].slice(0, 4);
+      const cves = [...new Set(clean.match(/\bCVE-\d{4}-\d{4,7}\b/gi) || [])].slice(0, 4);
+      if (ips.length || mitres.length || cves.length) {
+        const pv = [];
+        ips.forEach(ip => pv.push(`<span class="chip" onclick="jumpSearch('ip:${esc(ip)}')">IP ${esc(ip)}</span>`));
+        mitres.forEach(mt => pv.push(`<span class="chip" onclick="jumpSearch('mitre:${esc(mt)}')">MITRE ${esc(mt)}</span>`));
+        cves.forEach(cv => pv.push(`<span class="chip" onclick="go('exposure');switchTab('exp','exp-findings-tab',null);document.getElementById('exp-f-q').value='${esc(cv)}';loadExposureFindings()">${esc(cv)}</span>`));
+        html += `<div class="inv-pivots"><span class="txt-xs muted">PIVOT:</span>${pv.join('')}</div>`;
+      }
+
       if (meta && (meta.total_tokens || meta.model)) {
         const pills = [];
         if (meta.model) pills.push(`<span>Model: <b>${esc(meta.model)}</b></span>`);
         if (meta.total_tokens) pills.push(`<span>Tokens: <b>${meta.total_tokens}</b></span>`);
-        if (meta.cost_usd !== undefined) pills.push(`<span>Est Cost: <b>$${Number(meta.cost_usd).toFixed(6)}</b></span>`);
-        if (meta.latency_ms) pills.push(`<span>Latency: <b>${meta.latency_ms} ms</b></span>`);
+        if (meta.cost_usd !== undefined) pills.push(`<span>Cost: <b>$${Number(meta.cost_usd).toFixed(6)}</b></span>`);
+        if (meta.latency_ms) pills.push(`<span>${meta.latency_ms} ms</span>`);
         html += `<div class="ai-meta-bar">${pills.join('')}</div>`;
       }
       return html;
@@ -2291,16 +2358,53 @@
     }
     function setSearch(q) { document.getElementById('q').value = q; runSearch(); }
 
+    function toggleSearchFacets() {
+      const sh = document.getElementById('s-explorer-shell');
+      if (sh) sh.classList.toggle('facets-hidden');
+    }
+    function appendSearchFilter(tok) {
+      const inp = document.getElementById('q');
+      const cur = (inp.value || '').trim();
+      if (!cur.includes(tok)) inp.value = cur ? `${cur} ${tok}` : tok;
+      runSearch();
+    }
+    function renderSearchFacets(hits) {
+      const box = document.getElementById('s-facets-body');
+      if (!box) return;
+      if (!hits || !hits.length) {
+        box.innerHTML = '<div class="muted txt-sm">No events to aggregate.</div>';
+        return;
+      }
+      const srcs = {}, sevs = {}, ips = {}, mitres = {};
+      hits.forEach(h => {
+        const sc = String(h.source || 'unknown');
+        srcs[sc] = (srcs[sc] || 0) + 1;
+        const lv = Number(h.rule_level || 0);
+        const sv = lv >= 12 ? 'critical' : (lv >= 8 ? 'high' : (lv >= 5 ? 'medium' : 'low'));
+        sevs[sv] = (sevs[sv] || 0) + 1;
+        const ip = String(h.source_ip || h.src_ip || '');
+        if (ip && ip !== '-') ips[ip] = (ips[ip] || 0) + 1;
+        (h.mitre_ids || []).forEach(m => { if (m) mitres[m] = (mitres[m] || 0) + 1; });
+      });
+      const mkGrp = (title, map, prefix) => {
+        const ent = Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        if (!ent.length) return '';
+        return `<div class="facet-group"><div class="facet-title">${title}</div>${ent.map(([k, v]) => `<div class="facet-item" onclick="appendSearchFilter('${prefix}:${esc(k)}')" title="Filter by ${prefix}:${esc(k)}"><span class="facet-val">${esc(k)}</span><span class="facet-cnt">${v}</span></div>`).join('')}</div>`;
+      };
+      box.innerHTML = mkGrp('Source', srcs, 'source') + mkGrp('Severity', sevs, 'sev') + mkGrp('Host / IP', ips, 'ip') + mkGrp('MITRE ATT&CK', mitres, 'mitre');
+    }
+
     async function runSearch() {
       const q = document.getElementById('q').value;
       const range = document.getElementById('range').value;
       const d = await fetch(`/rastro-api/search?q=${encodeURIComponent(q)}&range=${encodeURIComponent(range)}&limit=60`).then(r=>r.json());
       document.getElementById('s-ms').textContent = `${d.query_ms} ms`;
       document.getElementById('nav-ms').textContent = `${d.query_ms}ms`;
-      document.getElementById('s-ip-chips').innerHTML = '<span style="font-size:11px;color:var(--muted)">Source IPs:</span> ' + (d.top_source_ips||[]).map(x =>
+      document.getElementById('s-ip-chips').innerHTML = '<span class="txt-sm muted">Source IPs:</span> ' + (d.top_source_ips||[]).map(x =>
         `<span class="chip" onclick="setSearch('source:${esc(x.source_ip)}')">${esc(x.source_ip)} (${esc(x.source)}: ${x.cnt})</span>`
       ).join('');
       renderTimelineSvg(d.timeline || []);
+      renderSearchFacets(d.hits || []);
 
       document.getElementById('s-body').innerHTML = (d.hits||[]).map((h, i) => {
         const k = registerDrawerItem(h);
@@ -4138,12 +4242,17 @@
           fetch('/rastro-api/pqc/audits?limit=150&grade=' + encodeURIComponent(grade)).then(r=>r.json()),
         ]);
         if (document.getElementById('pqc-k-score')) document.getElementById('pqc-k-score').textContent = `${sum.avg_readiness_score ?? 0}/100`;
-        if (document.getElementById('pqc-k-total')) document.getElementById('pqc-k-total').textContent = `${sum.total_items || 0} audited crypto items`;
+        if (document.getElementById('pqc-k-total')) document.getElementById('pqc-k-total').textContent = ` · ${sum.total_items || 0} crypto items`;
         if (document.getElementById('pqc-k-ready')) document.getElementById('pqc-k-ready').textContent = sum.hybrid_pqc_ready || 0;
-        if (document.getElementById('pqc-k-kex')) document.getElementById('pqc-k-kex').textContent = `${sum.pqc_kex_enabled || 0} PQC hybrid KEX`;
+        if (document.getElementById('pqc-k-kex')) document.getElementById('pqc-k-kex').textContent = `${sum.pqc_kex_enabled || 0} PQC KEX`;
         if (document.getElementById('pqc-k-hndl')) document.getElementById('pqc-k-hndl').textContent = sum.hndl_high_risk || 0;
-        if (document.getElementById('pqc-k-agile')) document.getElementById('pqc-k-agile').textContent = `${sum.crypto_agile || 0} crypto-agile`;
+        if (document.getElementById('pqc-k-agile')) document.getElementById('pqc-k-agile').textContent = sum.crypto_agile || 0;
         if (document.getElementById('pqc-k-crit')) document.getElementById('pqc-k-crit').textContent = sum.deprecated_critical || 0;
+        const totPqc = Math.max(1, Number(sum.total_items || 0));
+        if (document.getElementById('pqc-bar-ready')) document.getElementById('pqc-bar-ready').style.width = `${((sum.hybrid_pqc_ready||0)/totPqc*100).toFixed(1)}%`;
+        if (document.getElementById('pqc-bar-agile')) document.getElementById('pqc-bar-agile').style.width = `${((sum.crypto_agile||0)/totPqc*100).toFixed(1)}%`;
+        if (document.getElementById('pqc-bar-hndl')) document.getElementById('pqc-bar-hndl').style.width = `${((sum.hndl_high_risk||0)/totPqc*100).toFixed(1)}%`;
+        if (document.getElementById('pqc-bar-crit')) document.getElementById('pqc-bar-crit').style.width = `${((sum.deprecated_critical||0)/totPqc*100).toFixed(1)}%`;
 
         const rows = res.audits || [];
         const tb = document.getElementById('exp-pqc-tb');
