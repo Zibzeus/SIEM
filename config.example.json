@@ -42,7 +42,27 @@
       "api_key": "",
       "model": "llama3.1",
       "route_sensitive_to_local": true
+    },
+    "frontier": {
+      "base_url": "",
+      "api_key": "",
+      "model": "",
+      "max_tokens": 2000,
+      "input_per_1m": 5.0,
+      "cached_per_1m": 0.50,
+      "output_per_1m": 25.0
     }
+  },
+  "ai_model_catalog": {},
+  "mcp_servers": [],
+  "web_intel": {
+    "enabled": true,
+    "mode": "auto",
+    "provider": "builtin",
+    "api_key": "",
+    "searxng_url": "",
+    "allowed_domains": [],
+    "blocked_domains": []
   },
   "finops": {
     "daily_budget_usd": 5.0,

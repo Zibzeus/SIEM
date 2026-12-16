@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timezone
 import requests
 
+from connector_auth import authenticated_request, resolve_effective_auth
+
 _ENDPOINT_JWT = {"token": "", "exp": 0.0}
 
 # All 14 MITRE ATT&CK Enterprise Tactics (ordered left-to-right per kill chain)
@@ -315,12 +317,20 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
             return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok", "latency_ms": int((time.time() - t0) * 1000), "summary": summary, "data": data}
 
         if proto == "endpoint_api":
-            tok = _get_endpoint_jwt(base_url)
+            auth_meta = {"auth_type": "jwt_local"}
+            custom_auth = seam.get("auth") if isinstance(seam.get("auth"), dict) else None
             qparams = {"search": ind, "limit": 10} if ind else {"limit": 10}
-            r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)
-            if r.status_code == 401:
-                tok = _get_endpoint_jwt(base_url, force_refresh=True)
+            if custom_auth and custom_auth.get("type") in ("oauth2", "session_rotating", "static_token"):
+                r, auth_meta = authenticated_request(
+                    "GET", f"{base_url}/agents", seam, params=qparams, verify=bool(seam.get("verify_tls", False)), timeout=6
+                )
+            else:
+                tok = _get_endpoint_jwt(base_url)
                 r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)
+                if r.status_code == 401:
+                    tok = _get_endpoint_jwt(base_url, force_refresh=True)
+                    r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)
+                    auth_meta["retried_401"] = True
             if r.status_code != 200:
                 raise RuntimeError(f"Endpoint API HTTP {r.status_code}")
             agents = ((r.json().get("data") or {}).get("affected_items") or [])
@@ -346,20 +356,25 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
                     {"i": ind},
                 ).get("data", [])
             summary = f"{len(slim)} endpoint agent(s) matched; {len(ch_rows)} recent endpoint event(s)"
-            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok", "latency_ms": int((time.time() - t0) * 1000), "summary": summary, "data": {"agents": slim, "recent_events": ch_rows}}
+            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok", "latency_ms": int((time.time() - t0) * 1000), "summary": summary, "auth_meta": auth_meta, "data": {"agents": slim, "recent_events": ch_rows}}
 
         if proto == "extrahop_api":
-            api_key = (seam.get("api_key") or "").strip()
+            eff_auth = resolve_effective_auth({**seam, "protocol": "extrahop_api"})
+            has_cred = eff_auth.get("type") in ("oauth2", "session_rotating") or bool(eff_auth.get("token") or seam.get("api_key"))
             eh_devices = []
             eh_err = ""
-            if api_key and base_url:
+            auth_meta = {"auth_type": eff_auth.get("type", "none")}
+            if has_cred and base_url:
                 try:
                     body = {"filter": {"field": "ipaddr", "operator": "=", "operand": ind}} if ind else {"limit": 5}
-                    r = requests.post(
+                    eff_seam = {**seam, "auth": eff_auth}
+                    r, auth_meta = authenticated_request(
+                        "POST",
                         f"{base_url}/api/v1/devices/search",
-                        headers={"Authorization": f"ExtraHop apikey={api_key}", "Accept": "application/json"},
-                        json=body,
-                        verify=False,
+                        eff_seam,
+                        headers={"Accept": "application/json"},
+                        json_body=body,
+                        verify=bool(seam.get("verify_tls", False)),
                         timeout=6,
                     )
                     if r.status_code < 300:
@@ -378,38 +393,62 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
                     "ORDER BY a.ts DESC LIMIT 6",
                     {"i": ind, "like": f"%{ind}%"},
                 ).get("data", [])
-            summary = f"{len(ndr_rows)} NDR detection(s)" + (f", {len(eh_devices)} ExtraHop device(s)" if api_key else " (NDR API key optional for live device pull)")
-            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok", "latency_ms": int((time.time() - t0) * 1000), "summary": summary, "data": {"ndr_detections": ndr_rows, "extrahop_devices": eh_devices, "rest_note": eh_err}}
+            summary = f"{len(ndr_rows)} NDR detection(s)" + (f", {len(eh_devices)} ExtraHop device(s)" if has_cred else " (NDR API key optional for live device pull)")
+            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok", "latency_ms": int((time.time() - t0) * 1000), "summary": summary, "auth_meta": auth_meta, "data": {"ndr_detections": ndr_rows, "extrahop_devices": eh_devices, "rest_note": eh_err}}
 
         if proto == "mcp_http":
             if not base_url:
                 return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "unconfigured", "latency_ms": 0, "summary": "No MCP URL configured", "data": {}}
-            headers = {"Content-Type": "application/json"}
-            if seam.get("api_key"):
-                headers["Authorization"] = f"Bearer {seam['api_key']}"
-            r = requests.post(
+            tool_name = str(seam.get("mcp_tool_name") or "get_host_timeline").strip() or "get_host_timeline"
+            raw_args = str(seam.get("mcp_args_template") or "").strip()
+            if raw_args:
+                rendered = raw_args.replace("{indicator}", ind)
+                try:
+                    tool_args = json.loads(rendered)
+                except Exception:
+                    tool_args = {"ip": ind}
+            else:
+                tool_args = {"ip": ind}
+            r, auth_meta = authenticated_request(
+                "POST",
                 base_url,
-                headers=headers,
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_host_timeline", "arguments": {"ip": ind}}},
-                verify=False,
+                seam,
+                headers={"Content-Type": "application/json"},
+                json_body={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool_name, "arguments": tool_args}},
+                verify=bool(seam.get("verify_tls", False)),
                 timeout=8,
             )
-            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok" if r.status_code == 200 else "error", "latency_ms": int((time.time() - t0) * 1000), "summary": f"MCP HTTP {r.status_code}", "data": r.json() if r.headers.get("content-type", "").startswith("application/json") else {"raw": r.text[:400]}}
+            return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok" if r.status_code == 200 else "error", "latency_ms": int((time.time() - t0) * 1000), "summary": f"MCP HTTP {r.status_code} ({auth_meta.get('auth_type','none')})", "auth_meta": auth_meta, "data": r.json() if r.headers.get("content-type", "").startswith("application/json") else {"raw": r.text[:400]}}
 
         # Generic REST API seam (External EDR / Identity / CDR / NGFW)
         if not base_url:
             return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "unconfigured", "latency_ms": 0, "summary": "Base URL not configured", "data": {}}
         qpath = (seam.get("query_path") or "").replace("{indicator}", ind)
         url = base_url + (qpath if qpath.startswith("/") or not qpath else "/" + qpath)
-        headers = {"Accept": "application/json"}
-        if seam.get("api_key"):
-            if seam.get("auth_type") == "apikey":
-                headers["x-apikey"] = seam["api_key"]
-            else:
-                headers["Authorization"] = f"Bearer {seam['api_key']}"
-        r = requests.get(url, headers=headers, verify=False, timeout=6)
+        http_method = str(seam.get("http_method") or "GET").strip().upper()
+        if http_method not in ("GET", "POST", "PUT", "PATCH"):
+            http_method = "GET"
+        req_json = None
+        req_data = None
+        body_tpl = str(seam.get("request_body_template") or "").strip()
+        if http_method != "GET" and body_tpl:
+            rendered_body = body_tpl.replace("{indicator}", ind)
+            try:
+                req_json = json.loads(rendered_body)
+            except Exception:
+                req_data = rendered_body
+        r, auth_meta = authenticated_request(
+            http_method,
+            url,
+            seam,
+            headers={"Accept": "application/json"},
+            json_body=req_json,
+            data=req_data,
+            verify=bool(seam.get("verify_tls", False)),
+            timeout=6,
+        )
         data = r.json() if "json" in (r.headers.get("content-type") or "") else {"raw": r.text[:500]}
-        return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok" if r.status_code < 300 else "error", "latency_ms": int((time.time() - t0) * 1000), "summary": f"REST HTTP {r.status_code}", "data": data}
+        return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "ok" if r.status_code < 300 else "error", "latency_ms": int((time.time() - t0) * 1000), "summary": f"REST {http_method} HTTP {r.status_code} ({auth_meta.get('auth_type','none')})", "auth_meta": auth_meta, "data": data}
     except Exception as e:
         return {"seam_id": sid, "category": cat, "name": name, "ip": seam.get("ip", ""), "status": "error", "latency_ms": int((time.time() - t0) * 1000), "summary": str(e), "data": {}}
 

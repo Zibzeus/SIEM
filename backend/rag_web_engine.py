@@ -141,61 +141,61 @@ def _is_public_web_url(url):
 
 def discover_remote_mcp_tools(server_cfg, timeout=8):
     """Query an external MCP JSON-RPC 2.0 server (`tools/list`), blocking metadata SSRF."""
+    from connector_auth import authenticated_request
+
     url = str((server_cfg or {}).get("url") or "").strip()
     if _is_metadata_blocked(url):
         return {"ok": False, "error": "Invalid or metadata-blocked MCP URL", "tools": []}
-    headers = {"Content-Type": "application/json"}
-    tok = str((server_cfg or {}).get("auth_token") or "").strip()
-    if tok:
-        headers["Authorization"] = f"Bearer {tok}" if not tok.lower().startswith("bearer ") else tok
     try:
-        r = requests.post(
+        r, auth_meta = authenticated_request(
+            "POST",
             url,
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-            headers=headers,
+            server_cfg,
+            headers={"Content-Type": "application/json"},
+            json_body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
             verify=bool((server_cfg or {}).get("verify_tls", True)),
             timeout=timeout,
         )
         if r.status_code >= 400:
-            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:240]}", "tools": []}
+            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:240]}", "tools": [], "auth_meta": auth_meta}
         body = r.json()
         tools = ((body.get("result") or {}).get("tools")) or []
-        return {"ok": True, "tools": tools, "count": len(tools)}
+        return {"ok": True, "tools": tools, "count": len(tools), "auth_meta": auth_meta}
     except Exception as e:
         return {"ok": False, "error": str(e), "tools": []}
 
 
 def call_remote_mcp_tool(server_cfg, tool_name, arguments=None, timeout=12):
     """Invoke a read-only tool on an external MCP JSON-RPC 2.0 server."""
+    from connector_auth import authenticated_request
+
     url = str((server_cfg or {}).get("url") or "").strip()
     if _is_metadata_blocked(url):
         return {"ok": False, "error": "Blocked MCP URL"}
-    headers = {"Content-Type": "application/json"}
-    tok = str((server_cfg or {}).get("auth_token") or "").strip()
-    if tok:
-        headers["Authorization"] = f"Bearer {tok}" if not tok.lower().startswith("bearer ") else tok
     try:
-        r = requests.post(
+        r, auth_meta = authenticated_request(
+            "POST",
             url,
-            json={
+            server_cfg,
+            headers={"Content-Type": "application/json"},
+            json_body={
                 "jsonrpc": "2.0",
                 "id": 2,
                 "method": "tools/call",
                 "params": {"name": tool_name, "arguments": arguments or {}},
             },
-            headers=headers,
             verify=bool((server_cfg or {}).get("verify_tls", True)),
             timeout=timeout,
         )
         if r.status_code >= 400:
-            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:240]}"}
+            return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:240]}", "auth_meta": auth_meta}
         body = r.json()
         res = body.get("result") or {}
         if res.get("isError"):
             return {"ok": False, "error": str(res.get("content") or "MCP tool error")[:300]}
         content = res.get("content") or []
         txt = "\n".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
-        return {"ok": True, "server": server_cfg.get("name") or server_cfg.get("id"), "tool": tool_name, "output": txt[:2000]}
+        return {"ok": True, "server": server_cfg.get("name") or server_cfg.get("id"), "tool": tool_name, "output": txt[:2000], "auth_meta": auth_meta}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 

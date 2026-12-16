@@ -46,7 +46,9 @@ from edr_ioa import (
     search_process_telemetry,
     _load_rust_agents_map,
 )
+import ai_models
 import cloud_connectors
+import connector_auth
 import exposure_engine
 import playbooks_engine
 import pqc_engine
@@ -126,7 +128,8 @@ def _validate_password_strength(pw):
 def _parse_tenants_list(val, role="tier1_analyst"):
     return rastro_auth._parse_tenants(val, role)
 
-app = Flask(__name__, template_folder="/opt/rastrosoc/templates")
+_TPL_DIR = "/opt/rastrosoc/templates" if os.path.isdir("/opt/rastrosoc/templates") else os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
+app = Flask(__name__, template_folder=_TPL_DIR)
 
 _AUTH_CACHE = {}
 _DEDUP_CACHE = {}
@@ -189,6 +192,7 @@ DEFAULT_CONFIG = {
             "output_per_1m": 25.0,
         },
     },
+    "ai_model_catalog": {},
     "mcp_servers": [],
     "web_intel": {
         "enabled": True,
@@ -1095,6 +1099,17 @@ def resolve_model_slot(slot_name, cfg, has_sensitive=False, is_auto=False, model
                 raise RuntimeError("Daily AI FinOps budget reached 100% — unattended AI paused by circuit breaker")
 
     slot = dict(port.get(slot_name) or {})
+    if slot_name == "local_private":
+        return {
+            "tier": "local_private",
+            "base_url": (base_url_override or slot.get("base_url") or "").strip(),
+            "api_key": (slot.get("api_key") or "").strip(),
+            "model": (model_override or slot.get("model") or "llama3.1").strip(),
+            "max_tokens": int(slot.get("max_tokens") or 800),
+            "input_per_1m": 0.0,
+            "cached_per_1m": 0.0,
+            "output_per_1m": 0.0,
+        }
     inv_fallback = dict(port.get("investigation") or {})
     resolved_base = (base_url_override or slot.get("base_url") or inv_fallback.get("base_url") or ai.get("base_url") or "").strip()
     resolved_key = (slot.get("api_key") or inv_fallback.get("api_key") or ai.get("api_key") or "").strip()
@@ -2311,6 +2326,9 @@ def seams_endpoint():
             val = c.get("api_key", "")
             c["api_key_set"] = bool(val)
             c["api_key"] = mask_secret(val)
+            eff_auth = connector_auth.resolve_effective_auth(s)
+            c["auth"] = connector_auth.mask_auth_config(eff_auth)
+            c["token_status"] = connector_auth.get_token_status(s)
             out.append(c)
         return jsonify({"seams": out})
 
@@ -2324,26 +2342,76 @@ def seams_endpoint():
     if (new_key.startswith("****") or new_key == "__KEEP__") and existing:
         new_key = existing.get("api_key", "")
 
+    proto = str(body.get("protocol") or (existing or {}).get("protocol") or "rest_api").strip()
+    raw_auth = body.get("auth") if isinstance(body.get("auth"), dict) else None
+    ex_auth = (existing or {}).get("auth") if isinstance((existing or {}).get("auth"), dict) else None
+    leg_atype = str(body.get("auth_type") or (existing or {}).get("auth_type") or ("extrahop_apikey" if proto == "extrahop_api" else "bearer"))
+    eff_auth = connector_auth.normalize_auth_config(
+        raw_auth, existing_auth=ex_auth, legacy_auth_type=leg_atype, legacy_api_key=new_key
+    )
+    if eff_auth.get("type") == "static_token" and eff_auth.get("token"):
+        new_key = eff_auth["token"]
+
     rec = {
         "id": sid,
         "category": str(body.get("category") or (existing or {}).get("category") or "EDR"),
         "name": str(body.get("name") or (existing or {}).get("name") or sid),
         "ip": str(body.get("ip") if "ip" in body else (existing or {}).get("ip", "")).strip(),
         "base_url": str(body.get("base_url") if "base_url" in body else (existing or {}).get("base_url", "")).strip(),
-        "protocol": str(body.get("protocol") or (existing or {}).get("protocol") or "rest_api"),
-        "auth_type": str(body.get("auth_type") or (existing or {}).get("auth_type") or "bearer"),
+        "protocol": proto,
+        "auth_type": str(eff_auth.get("type") or leg_atype),
+        "auth": eff_auth,
         "api_key": new_key,
+        "http_method": str(body.get("http_method") or (existing or {}).get("http_method") or "GET").strip().upper(),
         "query_path": str(body.get("query_path") if "query_path" in body else (existing or {}).get("query_path", "/api/v1/hosts?ip={indicator}")).strip(),
+        "request_body_template": str(body.get("request_body_template") if "request_body_template" in body else (existing or {}).get("request_body_template", "")),
+        "mcp_tool_name": str(body.get("mcp_tool_name") if "mcp_tool_name" in body else (existing or {}).get("mcp_tool_name", "get_host_timeline")).strip(),
+        "mcp_args_template": str(body.get("mcp_args_template") if "mcp_args_template" in body else (existing or {}).get("mcp_args_template", '{"ip": "{indicator}"}')),
+        "verify_tls": bool(body.get("verify_tls") if "verify_tls" in body else (existing or {}).get("verify_tls", True)),
         "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", True)),
         "notes": str(body.get("notes") if "notes" in body else (existing or {}).get("notes", "")).strip(),
     }
+    connector_auth.clear_token_cache(sid)
     if existing:
         cfg["seams"] = [rec if s.get("id") == sid else s for s in seams]
     else:
         cfg["seams"] = seams + [rec]
     save_config(cfg)
-    append_audit("seam_registry", request.rastro_user, "human", "upsert_seam", target=sid, policy_decision="ALLOW", details={"category": rec["category"], "ip": rec["ip"], "enabled": rec["enabled"]})
-    return jsonify({"ok": True, "id": sid})
+    append_audit("seam_registry", request.rastro_user, "human", "upsert_seam", target=sid, policy_decision="ALLOW", details={"category": rec["category"], "protocol": rec["protocol"], "auth_type": rec["auth"]["type"], "ip": rec["ip"], "enabled": rec["enabled"]})
+    return jsonify({"ok": True, "id": sid, "auth_type": rec["auth"]["type"]})
+
+
+@app.route("/rastro-api/seams/<sid>/test-auth", methods=["POST"])
+@require_auth(is_api=True)
+def test_seam_auth(sid):
+    cfg = load_config()
+    seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == sid), None)
+    if not seam:
+        return jsonify({"error": "Seam not found"}), 404
+    return jsonify(connector_auth.test_auth_flow(seam))
+
+
+@app.route("/rastro-api/auth/test-connector", methods=["POST"])
+@require_auth(is_api=True)
+def test_connector_auth_inline():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    cid = str(body.get("id") or "").strip()
+    existing = next((s for s in (cfg.get("seams") or []) if s.get("id") == cid), None)
+    if not existing:
+        existing = next((s for s in (cfg.get("mcp_servers") or []) if s.get("id") == cid), None)
+    if not existing:
+        existing = next((c for c in (cfg.get("response_connectors") or []) if c.get("id") == cid), None)
+    raw_auth = body.get("auth") if isinstance(body.get("auth"), dict) else None
+    ex_auth = (existing or {}).get("auth") if isinstance((existing or {}).get("auth"), dict) else None
+    leg_tok = str(body.get("api_key") or body.get("auth_token") or "")
+    if (leg_tok.startswith("****") or leg_tok == "__KEEP__") and existing:
+        leg_tok = existing.get("api_key") or existing.get("auth_token") or ""
+    eff_auth = connector_auth.normalize_auth_config(
+        raw_auth, existing_auth=ex_auth, legacy_auth_type=body.get("auth_type", ""), legacy_api_key=leg_tok
+    )
+    tmp_cfg = {**body, "id": cid or "inline-test", "auth": eff_auth}
+    return jsonify(connector_auth.test_auth_flow(tmp_cfg))
 
 
 @app.route("/rastro-api/seams/<sid>", methods=["DELETE"])
@@ -3385,6 +3453,7 @@ def connectors_endpoint():
             x = dict(c)
             x["api_key_set"] = bool(x.get("api_key"))
             x["api_key"] = mask_secret(x.get("api_key", ""))
+            x["auth"] = connector_auth.mask_auth_config(connector_auth.resolve_effective_auth(c))
             out.append(x)
         return jsonify({"connectors": out})
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "manage_settings"):
@@ -3397,16 +3466,26 @@ def connectors_endpoint():
     new_key = str(body.get("api_key") or "").strip()
     if (new_key.startswith("****") or new_key == "__KEEP__") and existing:
         new_key = existing.get("api_key", "")
+    raw_auth = body.get("auth") if isinstance(body.get("auth"), dict) else None
+    ex_auth = (existing or {}).get("auth") if isinstance((existing or {}).get("auth"), dict) else None
+    eff_auth = connector_auth.normalize_auth_config(
+        raw_auth, existing_auth=ex_auth, legacy_auth_type=body.get("auth_type") or (existing or {}).get("auth_type") or "bearer", legacy_api_key=new_key
+    )
+    if eff_auth.get("type") == "static_token" and eff_auth.get("token"):
+        new_key = eff_auth["token"]
     rec = {
         "id": cid,
         "name": str(body.get("name") or (existing or {}).get("name") or cid),
         "type": str(body.get("type") or (existing or {}).get("type") or "webhook"),
         "base_url": str(body.get("base_url") if "base_url" in body else (existing or {}).get("base_url", "")).strip(),
         "api_key": new_key,
+        "auth": eff_auth,
+        "verify_tls": bool(body.get("verify_tls") if "verify_tls" in body else (existing or {}).get("verify_tls", True)),
         "enabled": bool(body.get("enabled") if "enabled" in body else (existing or {}).get("enabled", False)),
         "mode": str(body.get("mode") or (existing or {}).get("mode") or "dry_run"),
         "notes": str(body.get("notes") if "notes" in body else (existing or {}).get("notes", "")).strip(),
     }
+    connector_auth.clear_token_cache(cid)
     cfg["response_connectors"] = [rec if c["id"] == cid else c for c in conns] if existing else conns + [rec]
     save_config(cfg)
     append_audit("connectors", request.rastro_user, "human", "upsert_connector", target=cid, policy_decision="ALLOW")
@@ -3466,7 +3545,15 @@ def compliance_endpoint():
         if r["prev_hash"] != exp_prev or compute_audit_hash(r["prev_hash"], r["ts"], r["event_type"], r["actor"], r["agent_name"], r["action"], r["target"], r["policy_decision"], r["prompt_hash"], r["evidence_refs"], r["details_json"]) != r["entry_hash"]:
             broken.append(r["seq"])
         exp_prev = r["entry_hash"]
-    return jsonify(evaluate_tenant_compliance(ch_query, mitre_data, {"valid": len(broken) == 0, "checked": len(rows)}, cfg, tenant_id=tid))
+    res = evaluate_tenant_compliance(ch_query, mitre_data, {"valid": len(broken) == 0, "checked": len(rows)}, cfg, tenant_id=tid)
+    fw_f = str(request.args.get("framework") or "").strip()
+    st_f = str(request.args.get("status") or "").strip().upper()
+    if fw_f or st_f:
+        res["controls"] = [
+            c for c in (res.get("controls") or [])
+            if (not fw_f or c.get("framework") == fw_f) and (not st_f or c.get("status") == st_f)
+        ]
+    return jsonify(res)
 
 
 @app.route("/rastro-api/governance/presets")
@@ -3555,6 +3642,7 @@ def agents_endpoint():
                 {"id": s.get("id"), "name": s.get("name"), "category": s.get("category")}
                 for s in (cfg.get("mcp_servers") or []) if s.get("enabled", True)
             ],
+            "connected_endpoints": ai_models.build_connected_endpoints_view(cfg),
         })
     if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
         return jsonify({"error": "RBAC forbidden"}), 403
@@ -3739,6 +3827,8 @@ def mcp_servers_endpoint():
             if item.get("auth_token"):
                 item["auth_token_set"] = True
                 item["auth_token"] = mask_secret(item["auth_token"])
+            item["auth"] = connector_auth.mask_auth_config(connector_auth.resolve_effective_auth(s))
+            item["token_status"] = connector_auth.get_token_status(s)
             safe_remote.append(item)
         return jsonify({
             "native_domains": list(rag_web_engine.MCP_DOMAIN_SCOPES.values()),
@@ -3754,16 +3844,25 @@ def mcp_servers_endpoint():
     existing = next((s for s in servers if s.get("id") == sid), None)
     tok_in = str(body.get("auth_token") or "")
     tok = (existing or {}).get("auth_token", "") if (tok_in.startswith("****") or tok_in == "__KEEP__") else tok_in.strip()
+    raw_auth = body.get("auth") if isinstance(body.get("auth"), dict) else None
+    ex_auth = (existing or {}).get("auth") if isinstance((existing or {}).get("auth"), dict) else None
+    eff_auth = connector_auth.normalize_auth_config(
+        raw_auth, existing_auth=ex_auth, legacy_auth_type="bearer" if tok else "none", legacy_api_key=tok
+    )
+    if eff_auth.get("type") == "static_token" and eff_auth.get("token"):
+        tok = eff_auth["token"]
     rec = {
         "id": sid,
         "name": str(body.get("name") or sid).strip(),
         "category": str(body.get("category") or "NDR").strip(),
         "url": str(body.get("url") or "").strip(),
         "auth_token": tok,
+        "auth": eff_auth,
         "verify_tls": bool(body.get("verify_tls", True)),
         "enabled": bool(body.get("enabled", True)),
         "cached_tools": (existing or {}).get("cached_tools") or [],
     }
+    connector_auth.clear_token_cache(sid)
     cfg["mcp_servers"] = [rec if s.get("id") == sid else s for s in servers] if existing else servers + [rec]
     save_config(cfg)
     append_audit("mcp_registry", request.rastro_user, "human", "upsert_mcp_server", target=sid, policy_decision="ALLOW")
@@ -5595,28 +5694,139 @@ def rotate_mcp_token():
     return jsonify({"ok": True, "mcp_api_token": cfg["mcp_api_token"]})
 
 
+@app.route("/rastro-api/ai/models", methods=["GET"])
+@require_auth(is_api=True)
+def ai_models_list():
+    cfg = load_config()
+    return jsonify({
+        "endpoints": ai_models.build_connected_endpoints_view(cfg),
+        "catalog": cfg.get("ai_model_catalog") or {},
+    })
+
+
+@app.route("/rastro-api/ai/models/discover", methods=["POST"])
+@require_auth(is_api=True)
+def ai_models_discover():
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    slot = str(body.get("slot") or "default").strip()
+    ai_cfg = cfg.get("ai") or {}
+    port = cfg.get("portfolio") or {}
+
+    if slot == "frontier":
+        fr = port.get("frontier") or {}
+        base_url = str(body.get("base_url") or fr.get("base_url") or ai_cfg.get("base_url") or "").strip()
+        raw_key = str(body.get("api_key") or "").strip()
+        api_key = raw_key if (raw_key and not raw_key.startswith("****")) else (fr.get("api_key") or ai_cfg.get("api_key") or "")
+    elif slot == "local_private":
+        loc = port.get("local_private") or {}
+        base_url = str(body.get("base_url") or loc.get("base_url") or "").strip()
+        raw_key = str(body.get("api_key") or "").strip()
+        api_key = raw_key if (raw_key and not raw_key.startswith("****")) else (loc.get("api_key") or "")
+    else:
+        base_url = str(body.get("base_url") or ai_cfg.get("base_url") or "").strip()
+        raw_key = str(body.get("api_key") or "").strip()
+        api_key = raw_key if (raw_key and not raw_key.startswith("****")) else (ai_cfg.get("api_key") or "")
+
+    disc = ai_models.discover_provider_models(base_url, api_key=api_key)
+    if disc.get("ok") and body.get("save", True):
+        ai_models.update_model_catalog(cfg, slot, base_url, disc, verified=bool(body.get("verified", False)))
+        save_config(cfg)
+    return jsonify({**disc, "slot": slot, "endpoints": ai_models.build_connected_endpoints_view(cfg)})
+
+
 @app.route("/rastro-api/settings/test-ai", methods=["POST"])
 @require_auth(is_api=True)
 def test_ai():
     cfg = load_config()
     body = request.get_json(silent=True) or {}
+    slot = str(body.get("slot") or "default").strip()
     test_cfg = json.loads(json.dumps(cfg))
-    for k, v in body.items():
-        if k == "api_key":
-            sv = str(v or "").strip()
-            if sv and not sv.startswith("****"):
-                test_cfg["ai"]["api_key"] = sv
-        elif k in test_cfg["ai"]:
-            test_cfg["ai"][k] = v
+
+    ai_cfg = test_cfg.setdefault("ai", {})
+    port = test_cfg.setdefault("portfolio", {})
+    if slot == "frontier":
+        fr = port.setdefault("frontier", {})
+        if body.get("base_url"):
+            fr["base_url"] = str(body["base_url"]).strip()
+        sv = str(body.get("api_key") or "").strip()
+        if sv and not sv.startswith("****"):
+            fr["api_key"] = sv
+        if body.get("model"):
+            fr["model"] = str(body["model"]).strip()
+        target_base = str(fr.get("base_url") or ai_cfg.get("base_url") or "").strip()
+        target_key = str(fr.get("api_key") or ai_cfg.get("api_key") or "").strip()
+        target_model = str(fr.get("model") or ai_cfg.get("model") or "").strip()
+        call_slot = "frontier"
+    elif slot == "local_private":
+        loc = port.setdefault("local_private", {})
+        loc["enabled"] = True
+        if body.get("base_url"):
+            loc["base_url"] = str(body["base_url"]).strip()
+        sv = str(body.get("api_key") or "").strip()
+        if sv and not sv.startswith("****"):
+            loc["api_key"] = sv
+        if body.get("model"):
+            loc["model"] = str(body["model"]).strip()
+        target_base = str(loc.get("base_url") or "").strip()
+        target_key = str(loc.get("api_key") or "").strip()
+        target_model = str(loc.get("model") or "").strip()
+        call_slot = "local_private"
+    else:
+        for k, v in body.items():
+            if k == "api_key":
+                sv = str(v or "").strip()
+                if sv and not sv.startswith("****"):
+                    ai_cfg["api_key"] = sv
+            elif k in ai_cfg:
+                ai_cfg[k] = v
+        target_base = str(ai_cfg.get("base_url") or "").strip()
+        target_key = str(ai_cfg.get("api_key") or "").strip()
+        target_model = str(ai_cfg.get("model") or "").strip()
+        call_slot = "triage"
+
+    disc = ai_models.discover_provider_models(target_base, api_key=target_key)
+    model_override = target_model
+    if not model_override and disc.get("ok") and disc.get("models"):
+        model_override = disc["models"][0]["id"]
+
     try:
         reply, latency_ms, model, usage = call_llm_metered(
-            "triage", "connection_test",
+            call_slot,
+            "connection_test",
             [{"role": "user", "content": "Reply with exactly: Rastro AI Advisor connected."}],
-            test_cfg, json_mode=False, actor=request.rastro_user,
+            test_cfg,
+            json_mode=False,
+            actor=request.rastro_user,
+            model_override=model_override,
+            base_url_override=target_base,
         )
-        return jsonify({"ok": True, "latency_ms": latency_ms, "model": model, "reply": reply[:200], "usage": usage})
+        # Auto-refresh and persist discovered models as single source of truth after test succeeds
+        if disc.get("ok"):
+            ai_models.update_model_catalog(cfg, slot, target_base, disc, verified=True)
+            save_config(cfg)
+        return jsonify({
+            "ok": True,
+            "slot": slot,
+            "latency_ms": latency_ms,
+            "model": model,
+            "reply": reply[:200],
+            "usage": usage,
+            "discovery_ok": bool(disc.get("ok")),
+            "discovered_count": int(disc.get("count") or 0),
+            "discovered_models": disc.get("models") or [],
+            "discovery_error": "" if disc.get("ok") else disc.get("error", ""),
+            "endpoints": ai_models.build_connected_endpoints_view(cfg),
+        })
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 400
+        return jsonify({
+            "ok": False,
+            "slot": slot,
+            "error": str(e),
+            "discovery_ok": bool(disc.get("ok")),
+            "discovered_count": int(disc.get("count") or 0),
+            "discovered_models": disc.get("models") or [],
+        }), 400
 
 
 @app.route("/rastro-api/settings/test-notify", methods=["POST"])

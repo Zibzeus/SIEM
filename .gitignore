@@ -24,6 +24,9 @@ docs-site/
 .DS_Store
 *.log
 *.tmp
+.coverage
+.pytest_cache/
+htmlcov/
 
 # Rust build artifacts
 rust/**/target/

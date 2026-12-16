@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 import yaml
 
+from connector_auth import authenticated_request
 from correlation_engine import (
     DEFAULT_CORRELATION_RULES,
     parse_utc_ts,
@@ -1069,12 +1070,17 @@ def execute_live_containment(action_type, target, approval_id, actor, cfg):
             results.append(f"{c['id']}: dry_run simulated {action_type} -> {target}")
             continue
         try:
-            hdrs = {"Content-Type": "application/json"}
-            if c.get("api_key"):
-                hdrs["Authorization"] = f"Bearer {c['api_key']}"
             payload = {"approval_id": approval_id, "action": action_type, "target": target, "approved_by": actor}
-            r = requests.post(c["base_url"], json=payload, headers=hdrs, verify=False, timeout=8)
-            results.append(f"{c['id']}: live HTTP {r.status_code}")
+            r, auth_meta = authenticated_request(
+                "POST",
+                c["base_url"],
+                c,
+                headers={"Content-Type": "application/json"},
+                json_body=payload,
+                verify=bool(c.get("verify_tls", False)),
+                timeout=8,
+            )
+            results.append(f"{c['id']}: live HTTP {r.status_code} ({auth_meta.get('auth_type','none')})")
         except Exception as e:
             results.append(f"{c['id']}: error {str(e)[:80]}")
     if not results:

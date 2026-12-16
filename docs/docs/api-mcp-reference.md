@@ -49,7 +49,7 @@ sequenceDiagram
 
 ---
 
-## Daftar Lengkap 26 MCP Tools (`/rastro-mcp`)
+## Daftar Lengkap 29 MCP Tools (`/rastro-mcp` & Scoped `/rastro-mcp/<domain>`)
 
 | # | Nama Tool | Deskripsi |
 | :-: | :--- | :--- |
@@ -79,6 +79,13 @@ sequenceDiagram
 | 24 | `list_cloud_k8s_alerts` | Daftar alert Kubernetes Audit, Serverless, dan Cloud Identity terbaru |
 | 25 | `get_pqc_audit_summary` | Ringkasan kesiapan Post-Quantum Cryptography (NIST FIPS 203/204/205) & risiko HNDL teratas |
 | 26 | `list_cwpp_workloads` | Inventori container & pod Kubernetes/Docker yang diaudit oleh `rastro-agent` CWPP |
+| 27 | `search_rag_docs` | Pencarian semantik/kata kunci pada RAG Knowledge Base (`rastrosoc.rag_chunks`) |
+| 28 | `web_search_intel` | Fallback Live Internet Intelligence (NVD API v2, OSV.dev, Bing RSS, GitHub Advisories) |
+| 29 | `get_unified_platform_report` | Ringkasan laporan lintas modul SIEM, EDR, Exposure, CWPP, PQC, dan Governance |
+
+### Endpoint Integrasi, Auth Dinamis & Model Discovery
+- `POST /rastro-api/auth/test-connector` & `POST /rastro-api/seams/<sid>/test-auth` — Pengujian token acquisition **OAuth 2.0**, **Static Token / Custom Header / Basic**, dan **Session / Rotating Token** (dengan auto-refresh & single-retry on HTTP 401).
+- `GET /rastro-api/ai/models` & `POST /rastro-api/ai/models/discover` — Penemuan model `/v1/models` (atau Ollama `/api/tags`) otomatis sebagai single source of truth untuk AI Settings & L1–L3 Agent Studio.
 
 === "Contoh Konfigurasi MCP Client"
     ```json

@@ -3,6 +3,11 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+from compliance_engine import (
+    ALL_FRAMEWORKS,
+    DEFAULT_ENABLED_FRAMEWORKS,
+    evaluate_compliance_matrix,
+)
 from rag_web_engine import (
     call_remote_mcp_tool,
     resolve_allowed_tools_for_scopes,
@@ -11,16 +16,6 @@ from rag_web_engine import (
 from reports_engine import md_to_html, now_wib_str
 
 WIB_TZ = timezone(timedelta(hours=7))
-
-ALL_FRAMEWORKS = [
-    "ISO/IEC 27001:2022",
-    "NIST CSF 2.0",
-    "UU PDP 27/2022 & BSSN",
-    "OJK POJK 11/2022",
-    "PCI-DSS 4.0",
-    "SOC 2 Type II",
-    "HIPAA",
-]
 
 SKILL_TEMPLATES = {
     "triage": """# Alert Triage Playbook
@@ -212,10 +207,11 @@ INDUSTRY_PRESETS = {
         },
         "governance": {
             "industry_preset": "fsi_banking",
-            "enabled_frameworks": ["OJK POJK 11/2022", "PCI-DSS 4.0", "ISO/IEC 27001:2022", "UU PDP 27/2022 & BSSN"],
+            "enabled_frameworks": ["OJK POJK 11/2022", "PCI-DSS 4.0", "ISO/IEC 27001:2022", "UU PDP 27/2022 & BSSN", "NIST PQC / CNSA 2.0"],
             "custom_controls": [
                 {"id": "OJK-POJK11-01", "framework": "OJK POJK 11/2022", "title": "Incident Notification & Critical SLA <= 15m", "check_type": "mtta_under_sla"},
                 {"id": "PCI-REQ-10", "framework": "PCI-DSS 4.0", "title": "Tamper-Evident Audit Logs & CDE Sensor Visibility", "check_type": "audit_valid"},
+                {"id": "PQC-FSI-01", "framework": "NIST PQC / CNSA 2.0", "title": "Zero Deprecated TLS/SSH Ciphers on Core Banking", "check_type": "pqc_no_weak"},
             ],
         },
     },
@@ -237,9 +233,10 @@ INDUSTRY_PRESETS = {
         },
         "governance": {
             "industry_preset": "government_bssn",
-            "enabled_frameworks": ["UU PDP 27/2022 & BSSN", "ISO/IEC 27001:2022", "NIST CSF 2.0"],
+            "enabled_frameworks": ["UU PDP 27/2022 & BSSN", "ISO/IEC 27001:2022", "NIST CSF 2.0", "NIST SP 800-53 Rev. 5", "NIST PQC / CNSA 2.0"],
             "custom_controls": [
                 {"id": "BSSN-CSIRT-01", "framework": "UU PDP 27/2022 & BSSN", "title": "WIB Forensic Telemetry & Behavioral IOA Active", "check_type": "ioa_enabled"},
+                {"id": "NIST-800-53-MFA", "framework": "NIST SP 800-53 Rev. 5", "title": "2FA / MFA Enforced for SOC Admins", "check_type": "mfa_enforced"},
             ],
         },
     },
@@ -261,9 +258,10 @@ INDUSTRY_PRESETS = {
         },
         "governance": {
             "industry_preset": "healthcare",
-            "enabled_frameworks": ["UU PDP 27/2022 & BSSN", "HIPAA", "ISO/IEC 27001:2022"],
+            "enabled_frameworks": ["UU PDP 27/2022 & BSSN", "HIPAA", "ISO/IEC 27001:2022", "CIS Controls v8"],
             "custom_controls": [
                 {"id": "HIPAA-164.312", "framework": "HIPAA", "title": "ePHI Endpoint Audit & Ransomware IOA Protection", "check_type": "ioa_enabled"},
+                {"id": "HIPAA-KEV-01", "framework": "HIPAA", "title": "Zero Open CISA KEV on ePHI Assets", "check_type": "kev_zero"},
             ],
         },
     },
@@ -285,9 +283,10 @@ INDUSTRY_PRESETS = {
         },
         "governance": {
             "industry_preset": "enterprise_saas",
-            "enabled_frameworks": ["NIST CSF 2.0", "SOC 2 Type II", "ISO/IEC 27001:2022"],
+            "enabled_frameworks": ["NIST CSF 2.0", "SOC 2 Type II", "ISO/IEC 27001:2022", "CIS Controls v8", "GDPR / EU NIS2", "NIST PQC / CNSA 2.0"],
             "custom_controls": [
                 {"id": "SOC2-CC7.2", "framework": "SOC 2 Type II", "title": "Continuous Anomaly & IOC Monitoring", "check_type": "min_sensors"},
+                {"id": "NIS2-KEV-01", "framework": "GDPR / EU NIS2", "title": "Zero Open CISA KEV Findings", "check_type": "kev_zero"},
             ],
         },
     },
@@ -326,8 +325,7 @@ def resolve_tenant_governance(tenant_id, cfg):
         "data_residency": ov_pol.get("data_residency") or "cloud_allowed",
     }
 
-    default_fws = ["ISO/IEC 27001:2022", "NIST CSF 2.0", "UU PDP 27/2022 & BSSN"]
-    enabled_fws = list(ov_gov.get("enabled_frameworks") or default_fws)
+    enabled_fws = list(ov_gov.get("enabled_frameworks") or DEFAULT_ENABLED_FRAMEWORKS)
     custom_ctrls = list(ov_gov.get("custom_controls") or [])
 
     governance = {
@@ -345,110 +343,12 @@ def resolve_tenant_governance(tenant_id, cfg):
     }
 
 
-def evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id="rastro-hq"):
-    """Evaluate dynamic per-company compliance frameworks + custom company controls."""
+def evaluate_tenant_compliance(ch_query, mitre_data, audit_info, cfg, tenant_id="rastro-hq", user_list=None):
+    """Evaluate dynamic per-company compliance frameworks + custom company controls via compliance_engine."""
     profile = resolve_tenant_governance(tenant_id, cfg)
-    pol = profile["policy"]
-    gov = profile["governance"]
-    enabled_fws = gov["enabled_frameworks"]
-
-    try:
-        a_stats = (ch_query("SELECT count() AS total, uniqExact(source_ip) AS sensors FROM rastrosoc.alerts").get("data") or [{}])[0]
-    except Exception:
-        a_stats = {"total": 0, "sensors": 0}
-    try:
-        case_rows = ch_query("SELECT status, sla_minutes FROM rastrosoc.cases FINAL").get("data") or []
-    except Exception:
-        case_rows = []
-    try:
-        ioc_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.ioc_watchlist FINAL").get("data") or [{}])[0].get("c") or 0)
-    except Exception:
-        ioc_cnt = 0
-    try:
-        corr_cnt = int((ch_query("SELECT count() AS c FROM rastrosoc.correlated_incidents FINAL").get("data") or [{}])[0].get("c") or 0)
-    except Exception:
-        corr_cnt = 0
-
-    total_alerts = int(a_stats.get("total") or 0)
-    sensors = int(a_stats.get("sensors") or 0)
-    case_cnt = len(case_rows)
-    mitre_sum = (mitre_data or {}).get("summary") or {}
-    active_tactics = int(mitre_sum.get("active_tactics") or 0)
-    audit_valid = bool((audit_info or {}).get("valid", False))
-    audit_checked = int((audit_info or {}).get("checked") or 0)
-    ioa_cnt = len([r for r in (cfg.get("ioa_rules") or []) if r.get("enabled", True)])
-    has_ti_ext = any((cfg.get("threat_intel") or {}).get(k) for k in ("virustotal_api_key", "abuseipdb_api_key", "otx_api_key"))
-
-    catalog = [
-        ("ISO/IEC 27001:2022", "A.8.15 Logging", "Centralized Event Logging & Audit Integrity", "PASS" if (total_alerts > 0 and audit_valid) else "WARN", f"{total_alerts} alerts; SHA-256 ledger valid={audit_valid} ({audit_checked} entries)"),
-        ("ISO/IEC 27001:2022", "A.8.16 Monitoring", "Continuous NDR & Endpoint Telemetry", "PASS" if sensors >= 2 else "WARN", f"{sensors} active sensor IPs reporting"),
-        ("ISO/IEC 27001:2022", "A.5.7 Threat Intel", "Threat Intelligence & Retroactive IOC Sweep", "PASS" if (ioc_cnt > 0 or has_ti_ext) else "WARN", f"{ioc_cnt} watchlist IOCs; TI feeds={'active' if has_ti_ext else 'on-demand cache'}"),
-        ("ISO/IEC 27001:2022", "A.5.24/26 Response", "Incident Correlation & Case SLA", "PASS" if (corr_cnt > 0 and case_cnt > 0) else "WARN", f"{corr_cnt} correlated stories; {case_cnt} cases (Crit SLA {pol['sla_critical_minutes']}m)"),
-        ("NIST CSF 2.0", "DE.CM Monitoring", "NDR, Endpoint Command Capture & IOA Visibility", "PASS" if (total_alerts > 0 and active_tactics >= 3) else "WARN", f"{active_tactics}/14 MITRE tactics covered; {ioa_cnt} active IOAs"),
-        ("NIST CSF 2.0", "DE.AE Analysis", "Multi-Source Event Correlation & Retrospection", "PASS" if corr_cnt > 0 else "WARN", f"{corr_cnt} cross-source / kill-chain incident stories"),
-        ("NIST CSF 2.0", "RS.MI Mitigation", "HITL Containment Gate & Policy Guardrails", "PASS" if not pol["auto_approve_tier1"] or pol["phase_mode"] in ("phase2_pilot", "phase3_production") else "WARN", f"Mode={pol['phase_mode']}; Protected={len(pol['protected_assets'])}; DualT2={pol['require_dual_approval_tier2']}"),
-        ("UU PDP 27/2022 & BSSN", "Pasal 35 Keamanan Data", "Deteksi Akses Ilegal, IOA & Pelindungan Endpoint", "PASS" if (sensors >= 2 and ioa_cnt > 0) else "WARN", f"{sensors} sensor aktif; {ioa_cnt} rule Behavioral IOA"),
-        ("UU PDP 27/2022 & BSSN", "Pasal 46 Notifikasi 3x24j", "Pelacakan SLA Kasus & Eskalasi Manajemen", "PASS" if (case_cnt > 0 or cfg.get("automation", {}).get("auto_retrospect_enabled")) else "WARN", f"Target SLA kritis {pol['sla_critical_minutes']}m; {case_cnt} case"),
-        ("UU PDP 27/2022 & BSSN", "Perban BSSN Log Audit", "Tamper-Evident Time-Stamped WIB Forensic Trail", "PASS" if audit_valid else "GAP", f"Hash chain valid={audit_valid}; Zona waktu WIB (UTC+7)"),
-        ("OJK POJK 11/2022", "POJK-11 Tata Kelola Siber", "Manajemen Risiko Siber & Dual Approval Containment", "PASS" if pol["require_dual_approval_tier2"] else "WARN", f"Dual Tier-2 Approval={'ON' if pol['require_dual_approval_tier2'] else 'OFF'}; Max/Hr={pol['max_containment_per_hour']}"),
-        ("OJK POJK 11/2022", "POJK-11 Pelaporan Insiden", "Pemantauan Real-Time & SLA Eskalasi Kritis", "PASS" if pol["sla_critical_minutes"] <= 30 and corr_cnt > 0 else "WARN", f"SLA Kritis={pol['sla_critical_minutes']}m; Residensi Data={pol['data_residency']}"),
-        ("PCI-DSS 4.0", "PCI Req 10 Log & Audit", "Immutable Forensic Audit Logs & Clock Sync (WIB)", "PASS" if audit_valid and total_alerts > 0 else "GAP", f"Audit chain={audit_valid}; {total_alerts} immutable log events"),
-        ("PCI-DSS 4.0", "PCI Req 11.5 Detection", "Intrusion & Behavioral IOA Detection on Assets", "PASS" if ioa_cnt >= 5 and sensors >= 2 else "WARN", f"{ioa_cnt} Behavioral IOAs & ExtraHop NDR active"),
-        ("SOC 2 Type II", "CC7.2 System Monitoring", "Continuous Security Event & Command Monitoring", "PASS" if total_alerts > 0 and ioa_cnt > 0 else "WARN", f"{total_alerts} monitored events; FinOps cap ${pol['daily_budget_usd']}/day"),
-        ("SOC 2 Type II", "CC7.4 Incident Response", "Human-in-the-Loop Incident Handling & Cases", "PASS" if case_cnt > 0 or corr_cnt > 0 else "WARN", f"{case_cnt} managed cases; Protected assets={len(pol['protected_assets'])}"),
-        ("HIPAA", "164.312(b) Audit Controls", "ePHI Access & Process Execution Audit Trail", "PASS" if audit_valid and ioa_cnt > 0 else "WARN", f"Audit ledger valid={audit_valid}; Residency={pol['data_residency']}"),
-        ("HIPAA", "164.308(a)(6) Security Incidents", "Ransomware Shadow-Copy IOA & Response Workflow", "PASS" if ioa_cnt >= 5 else "WARN", "IOA-003 Ransomware Inhibit & HITL Containment Gate active"),
-    ]
-
-    controls = [
-        {"framework": fw, "control_id": cid, "title": title, "status": st, "evidence": ev}
-        for fw, cid, title, st, ev in catalog
-        if fw in enabled_fws
-    ]
-
-    check_evals = {
-        "audit_valid": ("PASS" if audit_valid else "GAP", f"SHA-256 ledger valid={audit_valid} ({audit_checked} rows)"),
-        "min_sensors": ("PASS" if sensors >= 2 else "WARN", f"{sensors} active telemetry sensors"),
-        "ioa_enabled": ("PASS" if ioa_cnt >= 5 else "WARN", f"{ioa_cnt} active Behavioral IOA rules"),
-        "ioc_active": ("PASS" if ioc_cnt > 0 else "WARN", f"{ioc_cnt} tracked IOC indicators"),
-        "hitl_enforced": ("PASS" if not pol["auto_approve_tier1"] else "WARN", f"HITL enforced; Protected assets={len(pol['protected_assets'])}"),
-        "mtta_under_sla": ("PASS" if pol["sla_critical_minutes"] <= 60 else "WARN", f"Target Critical SLA={pol['sla_critical_minutes']}m"),
-        "manual_pass": ("PASS", "Attested PASS by company governance administrator"),
-        "manual_warn": ("WARN", "Marked for remediation review by company admin"),
-    }
-
-    for cc in gov["custom_controls"]:
-        ctype = cc.get("check_type") or "manual_pass"
-        st, ev = check_evals.get(ctype, ("PASS", "Custom governance control active"))
-        fw = cc.get("framework") or (enabled_fws[0] if enabled_fws else "Custom Policy")
-        controls.append(
-            {
-                "framework": fw,
-                "control_id": cc.get("id") or "CUSTOM-CTRL",
-                "title": cc.get("title") or "Custom Company Governance Control",
-                "status": st,
-                "evidence": ev,
-                "custom": True,
-            }
-        )
-
-    summary = {}
-    for fw in sorted({c["framework"] for c in controls}):
-        fc = [c for c in controls if c["framework"] == fw]
-        passed = sum(1 for c in fc if c["status"] == "PASS")
-        warned = sum(1 for c in fc if c["status"] == "WARN")
-        score = round(((passed + 0.5 * warned) / max(1, len(fc))) * 100, 1)
-        summary[fw] = {"total": len(fc), "pass": passed, "warn": warned, "gap": len(fc) - passed - warned, "score_pct": score}
-
-    return {
-        "tenant_id": profile["tenant_id"],
-        "tenant_name": profile["tenant_name"],
-        "industry_preset": gov["industry_preset"],
-        "policy_summary": pol,
-        "generated_wib": now_wib_str(),
-        "frameworks": summary,
-        "controls": controls,
-    }
+    return evaluate_compliance_matrix(
+        ch_query, mitre_data, audit_info, cfg, tenant_profile=profile, tenant_id=tenant_id, user_list=user_list
+    )
 
 
 def run_custom_agent(
