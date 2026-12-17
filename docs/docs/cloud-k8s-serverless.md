@@ -28,7 +28,8 @@ flowchart TB
   EXT -->|"/rastro-api/ingest/serverless"| ENG
   ENT & GWS & CT -->|"/rastro-api/ingest/cloud-identity & Poller"| ENG
 
-  ENG --> CHA[("ClickHouse\nalerts")]
+  ENG -->|"nats_or_ch_insert (rastro.telemetry.*)"| NATS["NATS JetStream + rastro-ingestor\n(Automatic CH Fallback)"]
+  NATS --> CHA[("ClickHouse\nalerts")]
   ENG -->|"Rule Level >= 10"| SOAR["SOAR Playbooks\nPB-K8S · PB-SERVERLESS"]
 ```
 

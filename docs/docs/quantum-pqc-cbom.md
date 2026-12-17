@@ -49,8 +49,8 @@ flowchart TB
 
 ## Cara Menggunakan & Panduan Migrasi Cepat
 
-1. Buka menu **Exposure Management** → tab **Quantum / PQC (CBOM)** (atau `⌘K` → *Quantum / PQC Readiness & CBOM*).
-2. Masukkan target IP/CIDR RFC1918 (mis. `10.100.31.111`), klik **Run PQC Audit (TLS & SSH)**, atau jalankan **Trigger Rust Agent Scan** untuk Host CBOM.
+1. Buka menu **Posture & PQC (CBOM)** (atau `⌘K` → *Posture & PQC Readiness (CBOM)*).
+2. Masukkan target IP/CIDR RFC1918 (mis. `10.100.31.111`), klik **Run PQC Audit (TLS & SSH)**, atau jalankan **Trigger Rust Agent Scan** untuk Host CBOM. Pemanggil API juga dapat menambahkan `?async=1` atau `{"async": true}` pada `POST /rastro-api/pqc/scan` (`HTTP 202`) agar probe berjalan non-blocking di **`rastro-worker`** lalu di-poll lewat `/rastro-api/jobs/<job_id>`.
 3. Klik **Export CycloneDX 1.6 CBOM** untuk mengunduh dokumen kepatuhan berstandar industri (`rastrosoc-cbom-cyclonedx-1.6.json`).
 
 === "OpenSSH >= 9.9 / 9.0 PQC Hybrid"

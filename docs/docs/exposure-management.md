@@ -48,8 +48,9 @@ flowchart TB
 | **Quantum / PQC & CBOM** | Probe TLS 1.3 `X25519MLKEM768` & `SSH_MSG_KEXINIT` + inventori OpenSSL/OpenSSH/Go & sertifikat publik host | Identifikasi risiko HNDL, `Deprecated / Critical` crypto, serta ekspor **CycloneDX 1.6 CBOM** |
 | **Container CWPP** | `crictl` / `docker` / cgroup runtime workload discovery di `rastro-agent` | Container `privileged`, `runAsRoot`, `hostPID`, `hostNetwork`, socket ter-mount |
 
-!!! warning "Guardrail Keamanan Defensive Probe"
+!!! warning "Guardrail Keamanan Defensive Probe & Eksekusi Async (`?async=1`)"
     Probe jaringan bersifat **murni defensif** (tanpa payload eksploitasi). Target otomatis dibatasi hanya ke alamat privat **RFC1918 / loopback** (maksimal `/24` dan `64` host per scan) kecuali masuk *allowlist* `exposure.allowed_targets`.
+    Untuk target subnet/armada besar, tambahkan `?async=1` atau `"async": true` pada `POST /rastro-api/exposure/scan/network` maupun `/scan/agent` guna memproses scan secara asinkron di **`rastro-worker`** (`HTTP 202`) lalu pantau status via `GET /rastro-api/jobs/<job_id>`.
 
 ---
 

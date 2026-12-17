@@ -1,6 +1,6 @@
 # Referensi REST API, 29 MCP Tools & Arsitektur Docs
 
-RastroSOC provides **authenticated REST APIs** across all 6 security domains plus a **Read-Only JSON-RPC 2.0 MCP Server (`/rastro-mcp`)** exposing **29 MCP Tools** (plus scoped domain endpoints `/rastro-mcp/<domain>`) for Claude Desktop, Gemini CLI, Codex, and custom agents.
+RastroSOC provides **authenticated modular REST APIs** (`backend/api/routers/*` validated with **Pydantic v2** `HTTP 422` schemas) across all 6 security domains plus a **Read-Only JSON-RPC 2.0 MCP Server (`/rastro-mcp`)** exposing **29 MCP Tools** (plus scoped domain endpoints `/rastro-mcp/<domain>`) for Claude Desktop, Gemini CLI, Codex, and custom agents.
 
 ---
 
@@ -11,7 +11,7 @@ sequenceDiagram
   autonumber
   participant CLI as Desktop AI Client (Claude / Gemini / Codex)
   participant MCP as /rastro-mcp (Bearer Auth Guard)
-  participant CH as ClickHouse OLAP (25 ZSTD Tables)
+  participant CH as ClickHouse OLAP (29 ZSTD Tables)
   participant EXP as Exposure, PQC & SOAR Engine
   participant AUD as SHA-256 Audit Ledger
 
@@ -30,7 +30,8 @@ sequenceDiagram
 
 | Endpoint | Method | Fungsi |
 | :--- | :---: | :--- |
-| `/rastro-api/health` | `GET` | Status ClickHouse, rasio kompresi storage, Rust Ingestor RSS, budget & approvals |
+| `/rastro-api/health` | `GET` | Status ClickHouse, **NATS JetStream** (`RASTRO_TELEMETRY`, `RASTRO_DLQ`, `RASTRO_JOBS`), rasio kompresi, `rastro-ingestor` `:9108/metrics`, budget & approvals |
+| `/rastro-api/jobs` & `/jobs/<job_id>` & `/jobs/enqueue` | `GET/POST` | Monitor & antrekan background jobs asinkron (`exposure_*_scan`, `pqc_network_scan`, `report_snapshot`, `rag_ingest`) pada `rastro-worker` |
 | `/rastro-api/search` | `GET` | Simple Search DSL + bucket WIB timeline |
 | `/rastro-api/edr/agents` & `/telemetry` | `GET` | Inventori armada EDR + Rust sensor (`rust_agent_online`) & telemetry kernel |
 | `/rastro-api/agent/exposure` & `/events` | `POST` | Telemetry Exposure/SBOM/CIS dan event FIM/Persistence dari `rastro-agent` |
@@ -44,7 +45,8 @@ sequenceDiagram
 | `/rastro-api/ingest/k8s-audit` & `/serverless` & `/cloud-identity` | `POST` | Webhook ingest Kubernetes Audit, Serverless, dan Entra/Workspace/CloudTrail |
 | `/rastro-api/playbooks` & `/<id>/run` & `/runs` | `GET/POST` | Manajemen YAML SOAR playbooks, dry-run/eksekusi & riwayat |
 | `/rastro-api/ticketing/config` & `/cloud/config` | `GET/POST` | Konfigurasi Jira/ServiceNow/TheHive & Cloud Identity pollers |
-| `/rastro-api/rtr/sessions` & `/rtr/exec` | `GET/POST` | Sesi interaktif & eksekusi perintah Real Time Response |
+| `/rastro-api/rtr/sessions` & `/rtr/exec` | `GET/POST` | Sesi interaktif & eksekusi perintah Real Time Response (allowlisted + sanitized) |
+| `/rastro-api/rtr/approvals` & `/<id>/decide` | `GET/POST` | Antrean & persetujuan **Four-Eyes (two-person)** untuk aksi RTR destruktif (menolak self-approval `HTTP 403`) |
 | `/rastro-api/cases` & `/approvals` & `/audit/verify` | `GET/POST` | Case SLA management, HITL Approvals & SHA-256 Audit Ledger verification |
 | `/rastro-api/mission-control` | `GET` | Aggregated Waiting, Running Cases, Triage Recommended, Verdicts, Errors & FinOps Rail |
 | `/rastro-api/triage/devices`, `/queue` & `/action` | `GET/POST` | Entity-grouped Kill-Chain triage, ranked detection queue & `investigate`/`watch`/`not_a_concern` actions |
@@ -92,7 +94,8 @@ sequenceDiagram
 | 28 | `web_search_intel` | Fallback Live Internet Intelligence (NVD API v2, OSV.dev, Bing RSS, GitHub Advisories) |
 | 29 | `get_unified_platform_report` | Ringkasan laporan lintas modul SIEM, EDR, Exposure, CWPP, PQC, dan Governance |
 
-### Endpoint Integrasi, Auth Dinamis & Model Discovery
+### Endpoint Integrasi, Async Offloading (`?async=1`), Auth Dinamis & Model Discovery
+- **Async Background Jobs (`HTTP 202`):** Endpoint `/rastro-api/exposure/scan/agent`, `/rastro-api/exposure/scan/network`, `/rastro-api/pqc/scan`, `/rastro-api/reports/snapshots`, dan `/rastro-api/rag/docs` mendukung `?async=1` atau JSON `{"async": true}` untuk mengeksekusi tugas berat di `rastro-worker.service` via NATS JetStream (`RASTRO_JOBS`) lalu di-poll via `GET /rastro-api/jobs/<job_id>`.
 - `POST /rastro-api/auth/test-connector` & `POST /rastro-api/seams/<sid>/test-auth` — Pengujian token acquisition **OAuth 2.0**, **Static Token / Custom Header / Basic**, dan **Session / Rotating Token** (dengan auto-refresh & single-retry on HTTP 401).
 - `GET /rastro-api/ai/models` & `POST /rastro-api/ai/models/discover` — Penemuan model `/v1/models` (atau Ollama `/api/tags`) otomatis sebagai single source of truth untuk AI Settings & L1–L3 Agent Studio.
 

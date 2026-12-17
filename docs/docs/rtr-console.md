@@ -1,6 +1,6 @@
 # Real Time Response (RTR) — Remote Endpoint Control
 
-**Rastro Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser, lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **RBAC Tier Guardrails**, **Safe-Stop**, dan audit permanen di ClickHouse.
+**Rastro Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser, lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **Command Allowlist & Argument Sanitization**, **Four-Eyes Approval (Two-Person Principle)** untuk aksi destruktif, **Ed25519 + SHA-256** verifikasi OTA update, **Safe-Stop**, dan audit permanen di ClickHouse.
 
 ---
 
@@ -53,9 +53,13 @@ flowchart TD
   RBAC -->|"tier1_analyst + TIER2_ADMIN"| B2
   RBAC -->|"Lolos"| GUARD{"Cek Pola Destruktif\n(rm -rf /, mkfs, shutdown, format)"}
   GUARD -->|"Cocok"| B3["BLOCKED_BY_SAFETY_GUARD (rc 126)"]
-  GUARD -->|"Aman"| POL{"Aset Terproteksi?\n(blockip / isolate)"}
+  GUARD -->|"Aman"| ALLOW["Strict Allowlist & Arg Sanitization\n(Anti Shell / PowerShell Injection)"]
+  ALLOW -->|"Ditolak"| B3["BLOCKED_BY_ALLOWLIST (rc 126)"]
+  ALLOW -->|"Lolos"| POL{"Aset Terproteksi?\n(blockip / isolate)"}
   POL -->|"Protected CIDR/IP"| B4["BLOCKED_BY_POLICY (rc 126)"]
-  POL -->|"Izinkan"| EXEC["Eksekusi Perintah + Catat Audit Ledger"]
+  POL -->|"Izinkan"| FOUR{"Aksi Destruktif +\nFour-Eyes Aktif?"}
+  FOUR -->|"Ya"| PENDING["PENDING_SECOND_APPROVAL\n(/rastro-api/rtr/approvals · Peer Approve != Requester)"]
+  FOUR -->|"Tidak / Disetujui Peer"| EXEC["Eksekusi Perintah + Catat Audit Ledger"]
 ```
 
 ---
@@ -77,13 +81,15 @@ flowchart TD
 Rastro RTR v2.0 menggunakan arsitektur **Thin Launcher + Auto-Synced Core**:
 1. **Sensor Baru:** 1-Click Installer otomatis memasang *thin launcher*, **RTR Core v2.0**, dan tugas terjadwal **Self-Updater per jam** (`RastroEdrAutoUpdate` di Windows / `cron.hourly` di Linux).
 2. **Pembaruan Otomatis via `1514/TCP`:** Klik **Push Core Sync (1514/TCP)** di header RTR Console atau jalankan `self-update` pada sensor core `#000` untuk mendorong `rastro-rtr-core.ps1`/`.py` langsung lewat kanal terenkripsi `1514/TCP` (`shared/default/merged.mg`).
-3. **Sensor Lama (*Legacy Bootstrap 1 Kali*):** Untuk sensor lama yang ter-enroll sebelum RTR ada, jalankan 1 baris skrip **Legacy 1-Time Bootstrap** di bawah satu kali saja; setelah itu sensor otomatis memantau `/rastro-assets/rastro-rtr-manifest.json` setiap jam selama server utama dapat dijangkau.
+3. **Four-Eyes Principle (Persetujuan Dua Orang):** Saat `require_two_person_rtr` aktif, perintah destruktif/aktif (`TIER1_ACTIVE` / `TIER2_ADMIN`) otomatis menahan eksekusi dengan status `PENDING_SECOND_APPROVAL`. Rekan operator lain harus menyetujui via **HITL / RTR Approvals** (`POST /rastro-api/rtr/approvals/<id>/decide`) — self-approval oleh pemohon otomatis ditolak dengan HTTP `403`.
+4. **Pembaruan Terverifikasi Ed25519 + SHA-256 (`assets/rastro-self-update.*` & `rastro-agent/src/updater/`):** Sebelum skrip self-update atau biner `rastro-agent` dijalankan, agen memverifikasi **signature Ed25519** manifest terhadap public key terpasang (`/etc/rastrosoc/update_signing.pub` / embedded key) dan mencocokkan digest **SHA-256** biner; biner yang dimodifikasi atau tidak bertanda tangan otomatis ditolak.
+5. **Sensor Lama (*Legacy Bootstrap 1 Kali*):** Untuk sensor lama yang ter-enroll sebelum RTR ada, jalankan 1 baris skrip **Legacy 1-Time Bootstrap** di bawah satu kali saja; setelah itu sensor otomatis memantau `/rastro-assets/rastro-rtr-manifest.json` setiap jam selama server utama dapat dijangkau.
 
 ```mermaid
 flowchart LR
   SRV["Rastro Core (shared/default)"] -->|"Push Core v2.0 (1514/TCP)"| SH["Endpoint shared/rastro-rtr-core"]
-  MAN["HTTPS Manifest\nrastro-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater\nTask / Cron"]
-  UPD -->|"Update Thin Launcher & Sysmon XML"| BIN["active-response/bin/rastro-rtr"]
+  MAN["Signed Manifest + Ed25519\nrastro-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater\nVerify Ed25519 + SHA-256"]
+  UPD -->|"Signature Valid"| BIN["active-response/bin/rastro-rtr"]
   BIN -->|"Auto-Prefer Shared Core"| SH
 ```
 

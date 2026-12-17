@@ -4,27 +4,60 @@ Halaman **Fast Search** menggantikan query bahasa lama yang kompleks dengan **Si
 
 ---
 
-## Pipeline Ingesti hingga Kueri WIB
+## Pipeline Ingesti Zero-Loss (NATS JetStream + Rust) hingga Kueri WIB
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant SRC as NDR / EDR / Auditd
-  participant ENG as Rules & IOA Engine
-  participant ING as rastro-ingestor (Rust + NATS JetStream)
+  participant SRC as NDR / EDR / Auditd / API Ingest
+  participant ING_P as rastro-ingestor (Producer v2.0.0)
+  participant NATS as NATS JetStream (:4222)
+  participant ING_C as rastro-ingestor (Consumer)
+  participant DLQ as RASTRO_DLQ (rastro.dlq.telemetry)
   participant CH as ClickHouse OLAP (UTC Storage)
   participant API as Rastro Search API
   participant UI as Console & Histogram (WIB UTC+7)
 
-  SRC->>ENG: Kirim syslog CEF / WinEvent / auditd
-  ENG->>ING: Tulis alerts.json (enriched MITRE & rule_id)
-  ING->>ING: Ekstrak src_ip, dst_ip, MAC, proc_cmd & kernel_*
-  ING->>CH: Batch INSERT (500 rows) ke rastrosoc.alerts
+  SRC->>ING_P: Kirim syslog CEF (:5514), alerts.json, atau /rastro-api/ingest/*
+  ING_P->>ING_P: Ekstrak src_ip, dst_ip, MAC, proc_cmd & kernel_*
+  ING_P->>NATS: Publish durable PubAck (RASTRO_TELEMETRY)
+  ING_P->>ING_P: Persist alerts.json offset hanya setelah PubAck sukses
+  NATS->>ING_C: Pull batch (hingga 500 rows) oleh consumer ch_ingestor
+  alt ClickHouse Online
+    ING_C->>CH: Batch INSERT JSONEachRow ke rastrosoc.alerts
+    ING_C->>NATS: +ACK batch
+  else ClickHouse Restart / Transient Error
+    ING_C->>NATS: -NAK exponential backoff (retry_count++) — nol event hilang
+  else Payload Poison-Pill / Malformed (4xx)
+    ING_C->>DLQ: Quarantine pesan invalid + reason + +TERM
+  end
   UI->>API: GET /rastro-api/search?q=source:ndr sev:high&range=24h
   API->>CH: Parameterized SQL Query + toTimezone(ts, 'Asia/Jakarta')
   CH-->>API: Hasil hit + 24 bucket timeline WIB
   API-->>UI: Render tabel + Stacked SVG Bar Chart WIB
 ```
+
+---
+
+## Migrasi Skema ClickHouse Berversi & Optimasi Storage
+
+Skema ClickHouse (`rastrosoc` — 29 tabel) kini dikelola melalui file migrasi SQL idempoten bernomor di `clickhouse/migrations/` yang dicatat pada tabel `rastrosoc.schema_migrations`:
+
+| Migrasi | Cakupan & Optimasi |
+| :--- | :--- |
+| `0001_init.sql` | Tabel inti SIEM/EDR (`alerts`, `ai_advisories`, `approval_queue`, `cases`, `audit_ledger`, `rtr_*`, `mitre_coverage`, dll.) |
+| `0002_exposure_pqc_cwpp.sql` | Tabel Exposure Management, CIS hardening, PQC/CBOM (`exposure_pqc_audit`), dan Hybrid CWPP (`cwpp_workloads`) |
+| `0003_workflows_rag_artifacts.sql` | Tabel Agentic SOC Workflows (`triage_state`, `deep_hunts`, `report_snapshots`, `slide_decks`, `rag_documents`, `rag_chunks`) |
+| `0004_async_jobs_and_optimizations.sql` | Tabel `rastrosoc.async_jobs`, codec kompresi `ZSTD(3)`/`ZSTD(6)`, skip indexes, dan `ttl_only_drop_parts = 1` |
+
+```bash
+# Cek status migrasi, dry-run, atau terapkan ke ClickHouse:
+python3 clickhouse/migrate.py --status
+python3 clickhouse/migrate.py --dry-run
+python3 clickhouse/migrate.py
+```
+
+Metrik backpressure `rastro-ingestor` dapat dipantau real-time pada `http://127.0.0.1:9108/metrics` (`nats_connected`, `stream_pending`, `retry_count`, `current_backoff_ms`, `dlq_published`, `batches_flushed`, `rss_mb`).
 
 ---
 

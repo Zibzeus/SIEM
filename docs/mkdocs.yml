@@ -1,5 +1,5 @@
 site_name: RastroSOC — Docs
-site_description: Operational & architectural documentation for RastroSOC (Agentic SOC Workflows, ClickHouse SIEM ZSTD, Rust Sensor v1.4.0, PQC CBOM, Hybrid K8s/Serverless CWPP, SOAR & 29 MCP Tools).
+site_description: Operational & architectural documentation for RastroSOC (Agentic SOC Workflows, NATS JetStream + Rust Ingestor v2.0.0, ClickHouse 29 Versioned ZSTD Tables, Async Worker, Rust Sensor v1.4.0 with 4-Eyes/Ed25519 RTR, PQC CBOM, Hybrid K8s/Serverless CWPP, SOAR & 29 MCP Tools).
 site_url: https://10.100.31.111/rastro-docs/
 
 theme:
