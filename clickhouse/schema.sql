@@ -1,3 +1,5 @@
+-- NOTE: Canonical versioned DDL now lives in clickhouse/migrations/*.sql (run via clickhouse/migrate.py).
+-- This file is retained as an initial reference snapshot.
 CREATE DATABASE IF NOT EXISTS rastrosoc;
 
 CREATE TABLE IF NOT EXISTS rastrosoc.ai_advisories
