@@ -322,7 +322,6 @@ impl NatsJsClient {
         let create_subj = format!("$JS.API.CONSUMER.CREATE.{}.{}", stream, durable);
         let cfg = json!({
             "stream_name": stream,
-            "durable_name": durable,
             "config": {
                 "durable_name": durable,
                 "ack_policy": "explicit",

@@ -421,7 +421,7 @@ fn run_nats_consumer_loop(
             }
         };
 
-        if let Err(e) = client.ensure_stream(STREAM_TELEMETRY, &["rastro.telemetry.>"], false, 4 * 1024 * 1024 * 1024) {
+        if let Err(e) = client.ensure_stream(STREAM_TELEMETRY, &["rastro.telemetry.>"], false, 2 * 1024 * 1024 * 1024) {
             eprintln!("[rastro-ingestor] ensure_stream telemetry failed: {}", e);
             thread::sleep(Duration::from_secs(1));
             continue;

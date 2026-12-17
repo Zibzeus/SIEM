@@ -264,7 +264,6 @@ class NatsJsClient:
             f"$JS.API.CONSUMER.CREATE.{stream}.{durable}",
             {
                 "stream_name": stream,
-                "durable_name": durable,
                 "config": {
                     "durable_name": durable,
                     "ack_policy": "explicit",
@@ -350,7 +349,7 @@ def ensure_streams(addr: str | None = None) -> bool:
     if not is_nats_configured():
         return False
     with NatsJsClient.connect(addr=addr, client_name="rastro-bootstrap") as client:
-        client.ensure_stream(STREAM_TELEMETRY, ["rastro.telemetry.>"], workqueue=False, max_bytes=4 * 1024 * 1024 * 1024)
+        client.ensure_stream(STREAM_TELEMETRY, ["rastro.telemetry.>"], workqueue=False, max_bytes=2 * 1024 * 1024 * 1024)
         client.ensure_stream(STREAM_DLQ, ["rastro.dlq.>"], workqueue=False, max_bytes=512 * 1024 * 1024)
         client.ensure_stream(STREAM_JOBS, ["rastro.jobs.>"], workqueue=True, max_bytes=256 * 1024 * 1024)
         client.ensure_pull_consumer(STREAM_JOBS, CONSUMER_WORKER, max_deliver=4)
@@ -363,7 +362,7 @@ def publish_telemetry(subject: str, rows: list[dict], addr: str | None = None) -
         return False, 0
     try:
         with NatsJsClient.connect(addr=addr, client_name="rastro-api-telemetry", timeout=2.5) as client:
-            client.ensure_stream(STREAM_TELEMETRY, ["rastro.telemetry.>"], workqueue=False, max_bytes=4 * 1024 * 1024 * 1024)
+            client.ensure_stream(STREAM_TELEMETRY, ["rastro.telemetry.>"], workqueue=False, max_bytes=2 * 1024 * 1024 * 1024)
             sent = 0
             for r in rows:
                 payload = json.dumps(r, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
