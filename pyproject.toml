@@ -1,0 +1,41 @@
+[project]
+name = "rastrosoc"
+version = "2.1.0"
+description = "RastroSOC: Unified 6-in-1 Agentic SOC, ClickHouse SIEM, Rust EDR/RTR, Exposure Management, CWPP & PQC CBOM Platform"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "bcrypt>=4.1.0,<5.0.0",
+    "cryptography>=42.0.0,<47.0.0",
+    "flask>=3.0.0,<4.0.0",
+    "gunicorn>=22.0.0,<24.0.0",
+    "pydantic>=2.7.0,<3.0.0",
+    "python-pptx>=0.6.23,<2.0.0",
+    "pyyaml>=6.0.1,<7.0.0",
+    "qrcode>=7.4.2,<9.0.0",
+    "requests>=2.31.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "bandit>=1.7.9,<2.0.0",
+    "pytest>=8.0.0,<10.0.0",
+    "pytest-cov>=5.0.0,<8.0.0",
+    "ruff>=0.6.0,<1.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["backend"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "E701", "E702", "B904"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+skips = ["B101"]
