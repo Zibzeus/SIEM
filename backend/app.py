@@ -73,6 +73,9 @@ from rtr_engine import (
     list_rtr_sessions,
     probe_sensor_rtr,
     record_rtr_callback,
+    request_rtr_approval,
+    decide_rtr_approval,
+    list_rtr_approvals,
     sync_rtr_core_to_shared,
 )
 from soc_platform import (
@@ -2013,7 +2016,7 @@ def decide_approval(aid):
             mode = pcfg.get("response_execution_mode", "live")
             if mode == "live" and rem_cmd and cur["target"]:
                 sess = create_rtr_session(cfg, ch_insert, cur["target"], request.rastro_user)
-                rtr_res = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, sess["session_id"], cur["target"], f"run {rem_cmd}", request.rastro_user, resolve_user_rbac(request.rastro_user, cfg))
+                rtr_res = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, sess["session_id"], cur["target"], f"run {rem_cmd}", request.rastro_user, resolve_user_rbac(request.rastro_user, cfg), bypass_two_person=True)
                 exec_result = f"RTR execution exit={rtr_res.get('exit_code')}: {(rtr_res.get('stdout') or rtr_res.get('stderr') or '')[:220]}"
             else:
                 exec_result = f"[{mode}] Approved exposure remediation for {cur['target']}: {rem_cmd[:180]}"
@@ -4342,7 +4345,8 @@ def rtr_exec_endpoint():
     session_id = str(body.get("session_id") or "").strip()
     sensor_id = str(body.get("sensor_id") or "000").strip()
     command = str(body.get("command") or "").strip()
-    out = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, session_id, sensor_id, command, request.rastro_user, rbac)
+    approval_id = str(body.get("approval_id") or "").strip()
+    out = execute_rtr_command(cfg, ch_query, ch_insert, evaluate_policy_gate, append_audit, session_id, sensor_id, command, request.rastro_user, rbac, approval_id=approval_id)
     if not out.get("ok"):
         return jsonify(out), 400
     return jsonify(out)

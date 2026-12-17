@@ -22,6 +22,7 @@ except Exception:
 
 AUTH_DB_PATH = "/var/lib/rastrosoc/auth.db"
 VALID_ROLES = {"containment_approver", "tier1_analyst", "executive_readonly"}
+FOUR_EYES_APPROVER_ROLES = {"admin", "containment_approver"}
 SYSTEM_SKIP_USERS = {"kibanaserver", "kibanaro", "logstash", "readall", "snapshotrestore", "anomalyadmin"}
 MAX_FAILS = 8
 LOCK_SECONDS = 300
@@ -282,8 +283,9 @@ def validate_session(raw_tok: str):
     now_ts = time.time()
     conn = _db()
     try:
-        row = conn.execute("SELECT username, expires_at FROM sessions WHERE token_hash = ?", (tok_hash,)).fetchone()
-        if not row:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now_ts,))
+        row = conn.execute("SELECT token_hash, username, expires_at FROM sessions WHERE token_hash = ?", (tok_hash,)).fetchone()
+        if not row or not hmac.compare_digest(str(row["token_hash"]), tok_hash):
             return None
         if float(row["expires_at"]) < now_ts:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (tok_hash,))
@@ -295,6 +297,20 @@ def validate_session(raw_tok: str):
         return row["username"]
     finally:
         conn.close()
+
+
+def can_approve_four_eyes(requester: str, approver: str, approver_role: str) -> tuple[bool, str]:
+    """Enforce two-person (four-eyes) separation and approver role privilege."""
+    req_norm = str(requester or "").strip().lower()
+    app_norm = str(approver or "").strip().lower()
+    role_norm = str(approver_role or "").strip().lower()
+    if not req_norm or not app_norm:
+        return False, "Requester and approver identities are required"
+    if hmac.compare_digest(req_norm, app_norm):
+        return False, "Four-eyes violation: requester cannot approve their own destructive RTR action"
+    if role_norm not in FOUR_EYES_APPROVER_ROLES:
+        return False, f"Role '{approver_role}' lacks authority to approve destructive RTR actions"
+    return True, "OK"
 
 
 def revoke_session(raw_tok: str):

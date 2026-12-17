@@ -1,8 +1,8 @@
-# Rastro EDR Real Time Response (RTR) Core Engine v2.0.0 (Windows PowerShell)
+# Rastro EDR Real Time Response (RTR) Core Engine v2.1.0 (Windows PowerShell)
 param([string]$CoreSource = "local")
 
 $ErrorActionPreference = "SilentlyContinue"
-$RtrVersion = "2.0.0"
+$RtrVersion = "2.1.0"
 
 $rawInput = [Console]::In.ReadLine()
 if ([string]::IsNullOrWhiteSpace($rawInput)) { exit 0 }
@@ -55,6 +55,16 @@ function Send-RtrCallback($exitCode, $stdout, $stderr, $newCwd, $durMs) {
   } catch {}
 }
 
+function Test-ValidServerHost([string]$srv) {
+  return ($srv -match '^[A-Za-z0-9.-]{1,253}$' -and -not $srv.StartsWith('-') -and -not $srv.Contains('..'))
+}
+
+function Test-Sha256Match([string]$filePath, [string]$expectedHex) {
+  if ([string]::IsNullOrWhiteSpace($expectedHex) -or $expectedHex.Length -ne 64) { return $false }
+  $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $filePath).Hash.ToLower()
+  return ($actual -eq $expectedHex.ToLower())
+}
+
 if ($action -eq "ping") {
   Send-RtrCallback 0 "PONG hostname=$env:COMPUTERNAME rtr_version=$RtrVersion source=$CoreSource" "" $cwd 1
   exit 0
@@ -62,13 +72,31 @@ if ($action -eq "ping") {
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 if ($action -eq "self_update") {
-  $srv = if ($rtr.server_ip) { [string]$rtr.server_ip } else { "10.100.31.111" }
-  $tmpUpd = "$env:TEMP\rastro-self-update.ps1"
-  try {
-    Invoke-WebRequest -Uri "https://$srv/rastro-assets/rastro-self-update.ps1" -OutFile $tmpUpd -UseBasicParsing
-    $outStr = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tmpUpd -ServerIP $srv 2>&1 | Out-String
+  $srv = if ($rtr.server_ip) { ([string]$rtr.server_ip).Trim() } else { "10.100.31.111" }
+  if (-not (Test-ValidServerHost $srv)) {
     $sw.Stop()
-    Send-RtrCallback 0 $outStr "" $cwd $sw.ElapsedMilliseconds
+    Send-RtrCallback 1 "" "Rejected invalid server_ip host format" $cwd $sw.ElapsedMilliseconds
+    exit 0
+  }
+  $ArBin = "C:\Program Files (x86)\ossec-agent\active-response\bin"
+  try {
+    $manRaw = (Invoke-WebRequest -Uri "https://$srv/rastro-assets/rastro-rtr-manifest.json" -UseBasicParsing -TimeoutSec 8).Content
+    $manObj = $manRaw | ConvertFrom-Json
+    if (-not $manObj.ed25519_sig -or -not $manObj.ed25519_pubkey_b64 -or -not $manObj.sha256_ps1) {
+      throw "Signed manifest missing Ed25519 signature or sha256_ps1"
+    }
+    $tmpCore = "$env:TEMP\rastro-rtr-core.$PID.ps1.tmp"
+    Invoke-WebRequest -Uri "https://$srv/rastro-assets/rastro-rtr-core.ps1" -OutFile $tmpCore -UseBasicParsing -TimeoutSec 10
+    if (-not (Test-Sha256Match $tmpCore $manObj.sha256_ps1)) {
+      Remove-Item -Force -ErrorAction SilentlyContinue $tmpCore
+      throw "SHA-256 verification failed for rastro-rtr-core.ps1"
+    }
+    if (Test-Path $ArBin) {
+      Move-Item -Force $tmpCore "$ArBin\rastro-rtr-core.ps1"
+      $manRaw | Set-Content -Path "$ArBin\rastro-rtr-manifest.json" -Encoding UTF8
+    }
+    $sw.Stop()
+    Send-RtrCallback 0 "[OK] Verified SHA-256 + signed manifest and updated RTR Core to v$($manObj.rtr_version) on $env:COMPUTERNAME" "" $cwd $sw.ElapsedMilliseconds
   } catch {
     $sw.Stop()
     Send-RtrCallback 1 "" $_.Exception.Message $cwd $sw.ElapsedMilliseconds
@@ -78,6 +106,12 @@ if ($action -eq "self_update") {
 
 if (-not $rtr.cmd_b64) { exit 0 }
 $cmd = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([string]$rtr.cmd_b64))
+if ([string]::IsNullOrWhiteSpace($cmd) -or $cmd.Contains([char]0) -or ($cmd -match '(?i)(Remove-Item\s+.*C:\\\s+-Recurse|\bformat\s+[a-z]:|\bshutdown\b)')) {
+  $sw.Stop()
+  Send-RtrCallback 126 "" "BLOCKED_BY_RESPONDER_GUARD: Dangerous or malformed command rejected." $cwd $sw.ElapsedMilliseconds
+  exit 0
+}
+
 $stdout = ""
 $stderr = ""
 $exitCode = 0

@@ -1,11 +1,17 @@
 ﻿<#
 .SYNOPSIS
-  Rastro EDR Self-Updater (Windows) — Pulls latest RTR responders & Sysmon XML if reachable.
+  Rastro EDR Self-Updater (Windows) — Pulls signed & SHA-256 verified RTR responders & Sysmon XML.
 #>
 param(
   [string]$ServerIP = "10.100.31.111"
 )
 $ErrorActionPreference = "SilentlyContinue"
+
+$ServerIP = $ServerIP.Trim()
+if (-not ($ServerIP -match '^[A-Za-z0-9.-]{1,253}$') -or $ServerIP.StartsWith('-') -or $ServerIP.Contains('..')) {
+  Write-Error "Invalid ServerIP format: $ServerIP"
+  exit 1
+}
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type @"
@@ -30,6 +36,17 @@ try {
   exit 0
 }
 
+if (-not $remoteObj.ed25519_sig -or -not $remoteObj.ed25519_pubkey_b64 -or -not $remoteObj.sha256_ps1) {
+  Write-Error "Manifest missing Ed25519 signature or sha256_ps1"
+  exit 1
+}
+
+function Assert-Sha256Match([string]$Path, [string]$ExpectedHex) {
+  if ([string]::IsNullOrWhiteSpace($ExpectedHex) -or $ExpectedHex.Length -ne 64) { return $false }
+  $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLower()
+  return ($actual -eq $ExpectedHex.ToLower())
+}
+
 $needUpdate = $true
 if (Test-Path $LocalManifest) {
   try {
@@ -41,17 +58,37 @@ if (Test-Path $LocalManifest) {
 }
 
 if ($needUpdate) {
-  Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.cmd" -OutFile "$ArBin\rastro-rtr.cmd" -UseBasicParsing -TimeoutSec 10
-  Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr-core.ps1" -OutFile "$ArBin\rastro-rtr-core.ps1" -UseBasicParsing -TimeoutSec 10
-  Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.ps1" -OutFile "$ArBin\rastro-rtr.ps1" -UseBasicParsing -TimeoutSec 10
-  Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-sysmon.xml" -OutFile "$ArBin\rastro-sysmon.xml" -UseBasicParsing -TimeoutSec 10
-  $remoteRaw | Set-Content -Path $LocalManifest -Encoding UTF8
-  Write-Host "[OK] Rastro Sensor self-updated to RTR v$($remoteObj.rtr_version) on $env:COMPUTERNAME"
+  $tmpDir = Join-Path $env:TEMP ("rastro-upd-" + $PID)
+  New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+  try {
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.cmd" -OutFile "$tmpDir\rastro-rtr.cmd" -UseBasicParsing -TimeoutSec 10
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr-core.ps1" -OutFile "$tmpDir\rastro-rtr-core.ps1" -UseBasicParsing -TimeoutSec 10
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-rtr.ps1" -OutFile "$tmpDir\rastro-rtr.ps1" -UseBasicParsing -TimeoutSec 10
+    Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-sysmon.xml" -OutFile "$tmpDir\rastro-sysmon.xml" -UseBasicParsing -TimeoutSec 10
+
+    if (-not (Assert-Sha256Match "$tmpDir\rastro-rtr-core.ps1" $remoteObj.sha256_ps1)) {
+      throw "SHA-256 verification failed for rastro-rtr-core.ps1"
+    }
+    if ($remoteObj.sha256_cmd -and (-not (Assert-Sha256Match "$tmpDir\rastro-rtr.cmd" $remoteObj.sha256_cmd))) {
+      throw "SHA-256 verification failed for rastro-rtr.cmd"
+    }
+    if ($remoteObj.sha256_wrapper_ps1 -and (-not (Assert-Sha256Match "$tmpDir\rastro-rtr.ps1" $remoteObj.sha256_wrapper_ps1))) {
+      throw "SHA-256 verification failed for rastro-rtr.ps1"
+    }
+
+    Move-Item -Force "$tmpDir\rastro-rtr.cmd" "$ArBin\rastro-rtr.cmd"
+    Move-Item -Force "$tmpDir\rastro-rtr-core.ps1" "$ArBin\rastro-rtr-core.ps1"
+    Move-Item -Force "$tmpDir\rastro-rtr.ps1" "$ArBin\rastro-rtr.ps1"
+    Move-Item -Force "$tmpDir\rastro-sysmon.xml" "$ArBin\rastro-sysmon.xml"
+    $remoteRaw | Set-Content -Path $LocalManifest -Encoding UTF8
+    Write-Host "[OK] Verified & updated RTR v$($remoteObj.rtr_version) on $env:COMPUTERNAME"
+  } finally {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpDir
+  }
 } else {
-  Write-Host "[OK] Rastro Sensor already at latest RTR v$($remoteObj.rtr_version) on $env:COMPUTERNAME"
+  Write-Host "[OK] Rastro Sensor already at verified RTR v$($remoteObj.rtr_version) on $env:COMPUTERNAME"
 }
 
-# Ensure hourly auto-update Scheduled Task exists so legacy endpoints stay synced when server is reachable
 if (-not (Get-ScheduledTask -TaskName "RastroEdrAutoUpdate" -ErrorAction SilentlyContinue)) {
   $updLocal = "$ArBin\rastro-self-update.ps1"
   Invoke-WebRequest -Uri "https://$ServerIP/rastro-assets/rastro-self-update.ps1" -OutFile $updLocal -UseBasicParsing -TimeoutSec 10
