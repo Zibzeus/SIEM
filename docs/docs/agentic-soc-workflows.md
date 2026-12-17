@@ -10,13 +10,13 @@ Every figure in RastroSOC is queried live from ClickHouse (`rastrosoc.*`), Rust 
 
 ```mermaid
 flowchart LR
-  MC["1. Mission Control\nWaiting · Running · Verdicts · Errors"] --> TR["2. Human-First Triage\nDevice Kill Chain & Ranked Queue"]
-  TR -->|"Investigate (Human Approved)"| INV["3. 3-Column Investigations\nPlanned -> Investigating -> Verdict"]
-  TR -->|"Watch / Not a Concern 30d"| SUP["Suppressed / Monitored\nAuto-expires at TTL"]
-  INV -->|"CONTAIN / REMEDIATE"| HITL{"4. HITL Approvals Gate\nPolicy Gate · Safe-Stop · Telegram"}
-  INV --> REP["5. Reports, Slides & Replay\nSHA-256 Provenance · .pptx · Audit Trail"]
-  HUNT["Hunt & Deep Hunt\nBounded Rounds & USD Budget"] --> INV
-  CG["Context Graph\nZoomable Multi-Ring & Path Analysis"] --> INV
+  MC["[1] Mission Control<br/>Waiting · Running · Verdicts · Errors"] --> TR["[2] Human-First Triage<br/>Device Kill Chain & Ranked Queue"]
+  TR -->|"Investigate (Human Approved)"| INV["[3] 3-Column Investigations<br/>Planned -> Investigating -> Verdict"]
+  TR -->|"Watch / Not a Concern 30d"| SUP["Suppressed / Monitored<br/>Auto-expires at TTL"]
+  INV -->|"CONTAIN / REMEDIATE"| HITL{"[4] HITL Approvals Gate<br/>Policy Gate · Safe-Stop · Telegram"}
+  INV --> REP["[5] Reports, Slides & Replay<br/>SHA-256 Provenance · .pptx · Audit Trail"]
+  HUNT["Hunt & Deep Hunt<br/>Bounded Rounds & USD Budget"] --> INV
+  CG["Context Graph<br/>Zoomable Multi-Ring & Path Analysis"] --> INV
 ```
 
 ---

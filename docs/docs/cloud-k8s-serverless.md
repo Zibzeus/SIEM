@@ -9,28 +9,28 @@ RastroSOC menerapkan arsitektur **Hybrid CNAPP / CWPP** sesuai standar industri:
 ```mermaid
 flowchart TB
   subgraph K8S["Kubernetes Cluster (Agent + Webhook)"]
-    DS["rastro-agent v1.4.0 DaemonSet (CWPP Node)\ncontainerd / CRI · Privileged/Root Pods · FIM · PQC"]
-    API["kube-apiserver Audit Webhook (Control Plane)\nK8S-001..K8S-007 RBAC & exec"]
+    DS["rastro-agent v1.4.0 DaemonSet (CWPP Node)<br/>containerd / CRI · Privileged/Root Pods · FIM · PQC"]
+    API["kube-apiserver Audit Webhook (Control Plane)<br/>K8S-001..K8S-007 RBAC & exec"]
   end
 
   subgraph SLS["Serverless CWPP Extension + Webhook"]
-    EXT["rastro-serverless-ext (Rust v1.4.0)\nAWS Lambda Telemetry API · Cloud Run Sidecar\n/tmp Executables · IMDS · Log Tail"]
+    EXT["rastro-serverless-ext (Rust v1.4.0)<br/>AWS Lambda Telemetry API · Cloud Run Sidecar<br/>/tmp Executables · IMDS · Log Tail"]
   end
 
   subgraph CLD["Cloud & Identity Providers (Agentless CSPM/ITDR)"]
-    ENT["Microsoft Entra ID\nGraph Risk Detections"]
-    GWS["Google Workspace\nLogin / Admin Reports"]
+    ENT["Microsoft Entra ID<br/>Graph Risk Detections"]
+    GWS["Google Workspace<br/>Login / Admin Reports"]
     CT["AWS CloudTrail"]
   end
 
-  DS -->|"/rastro-api/agent/exposure -> cwpp_workloads"| CHW[("ClickHouse\ncwpp_workloads · exposure_findings")]
-  API -->|"/rastro-api/ingest/k8s-audit"| ENG["cloud_connectors.py\nRule Engine + Normalizer"]
+  DS -->|"/rastro-api/agent/exposure -> cwpp_workloads"| CHW[("ClickHouse<br/>cwpp_workloads · exposure_findings")]
+  API -->|"/rastro-api/ingest/k8s-audit"| ENG["cloud_connectors.py<br/>Rule Engine + Normalizer"]
   EXT -->|"/rastro-api/ingest/serverless"| ENG
   ENT & GWS & CT -->|"/rastro-api/ingest/cloud-identity & Poller"| ENG
 
-  ENG -->|"nats_or_ch_insert (rastro.telemetry.*)"| NATS["NATS JetStream + rastro-ingestor\n(Automatic CH Fallback)"]
-  NATS --> CHA[("ClickHouse\nalerts")]
-  ENG -->|"Rule Level >= 10"| SOAR["SOAR Playbooks\nPB-K8S · PB-SERVERLESS"]
+  ENG -->|"nats_or_ch_insert (rastro.telemetry.*)"| NATS["NATS JetStream + rastro-ingestor<br/>(Automatic CH Fallback)"]
+  NATS --> CHA[("ClickHouse<br/>alerts")]
+  ENG -->|"Rule Level >= 10"| SOAR["SOAR Playbooks<br/>PB-K8S · PB-SERVERLESS"]
 ```
 
 ---

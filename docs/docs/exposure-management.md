@@ -8,21 +8,21 @@ RastroSOC menggabungkan **Unified Rust Sensor (`rastro-agent` v1.4.0)** dan **De
 
 ```mermaid
 flowchart TB
-  subgraph COLLECT["1. Telemetry & Asset Inventory"]
-    AG["rastro-agent v1.4.0 (Linux & Windows)\nOS/App SBOM · CIS · Ports · PQC CBOM · Containers"]
-    NP["Defensive Network & PQC Probe (RFC1918)\nTCP Connect · X.509/TLS ML-KEM · SSH KEXINIT"]
-    IMP["External Scanner Importer\nNuclei JSONL · Trivy JSON · SARIF 2.1.0"]
+  subgraph COLLECT["[1] Telemetry & Asset Inventory"]
+    AG["rastro-agent v1.4.0 (Linux & Windows)<br/>OS/App SBOM · CIS · Ports · PQC CBOM · Containers"]
+    NP["Defensive Network & PQC Probe (RFC1918)<br/>TCP Connect · X.509/TLS ML-KEM · SSH KEXINIT"]
+    IMP["External Scanner Importer<br/>Nuclei JSONL · Trivy JSON · SARIF 2.1.0"]
   end
 
-  subgraph INTEL["2. Threat Intelligence & Watchlist"]
-    OSV["OSV.dev Querybatch\nUbuntu · Debian · npm · PyPI · Packagist · Go"]
-    WL["High-Profile CVE Watchlist\nReact2Shell · Next.js · PHP2Shell · Log4Shell · regreSSHion"]
+  subgraph INTEL["[2] Threat Intelligence & Watchlist"]
+    OSV["OSV.dev Querybatch<br/>Ubuntu · Debian · npm · PyPI · Packagist · Go"]
+    WL["High-Profile CVE Watchlist<br/>React2Shell · Next.js · PHP2Shell · Log4Shell · regreSSHion"]
     KEV["CISA KEV Catalog + FIRST EPSS API"]
   end
 
-  subgraph SCORE["3. Composite Priority (0-100) & Drift"]
-    CH[("ClickHouse ZSTD\nexposure_assets · exposure_findings\nexposure_scans · exposure_drifts")]
-    HITL["Closed-Loop HITL RTR Fix\nPackage Upgrade / CIS Hardening"]
+  subgraph SCORE["[3] Composite Priority (0-100) & Drift"]
+    CH[("ClickHouse ZSTD<br/>exposure_assets · exposure_findings<br/>exposure_scans · exposure_drifts")]
+    HITL["Closed-Loop HITL RTR Fix<br/>Package Upgrade / CIS Hardening"]
   end
 
   AG --> OSV

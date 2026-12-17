@@ -9,7 +9,7 @@ Rastro mengadopsi arsitektur **Agentic SOC (Pull Model)** untuk melengkapi SIEM 
 ```mermaid
 flowchart TB
   subgraph PUSH["SIEM Tradisional (Push All)"]
-    P1["NGFW · EDR · NDR · Identity · CDR"] -->|"Forward terus-menerus"| P2["Central Indexer\nBiaya ingest & duplikasi tinggi"]
+    P1["NGFW · EDR · NDR · Identity · CDR"] -->|"Forward terus-menerus"| P2["Central Indexer<br/>Biaya ingest & duplikasi tinggi"]
     P2 --> P3["Analis query manual"]
   end
 
@@ -29,10 +29,10 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  IMP["Import IOC Payload\nIP · Domain · SHA-256 · URL"] --> PARSE["Parser Multi-Format\nPlain · CSV · STIX 2.1 · MISP JSON"]
-  PARSE --> WL[("ClickHouse\nioc_watchlist")]
-  WL --> SWEEP["Sweep Historis 24h / 7d / 30d / 90d\nScan src_ip · dst_ip · proc_cmd · full_log"]
-  SWEEP --> RES["Hasil Match & Timeline WIB\nrastrosoc.ioc_sweeps"]
+  IMP["Import IOC Payload<br/>IP · Domain · SHA-256 · URL"] --> PARSE["Parser Multi-Format<br/>Plain · CSV · STIX 2.1 · MISP JSON"]
+  PARSE --> WL[("ClickHouse<br/>ioc_watchlist")]
+  WL --> SWEEP["Sweep Historis 24h / 7d / 30d / 90d<br/>Scan src_ip · dst_ip · proc_cmd · full_log"]
+  SWEEP --> RES["Hasil Match & Timeline WIB<br/>rastrosoc.ioc_sweeps"]
 ```
 
 ---

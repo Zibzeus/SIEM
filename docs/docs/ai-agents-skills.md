@@ -8,13 +8,13 @@ RastroSOC combines **L1–L3 Multi-Agent Orchestration**, **Custom Agent Studio*
 
 ```mermaid
 flowchart LR
-  IN["Alert / Case Question / Hunt"] --> RAG["1. Internal RAG Knowledge Base\nUpload Runbooks / Advisories (Chroma/ClickHouse)"]
-  RAG -->|"Gap in Internal Docs"| WEB["2. Optional Web Intel Fallback\nNVD API v2 · OSV.dev · GitHub Advisories"]
-  IN --> L1["L1 Triage Slot (Fast/Low-Cost)\nVerdict + Confidence + Dedup 900s"]
-  L1 -->|"Escalate / High Risk"| L2["L2 Specialist Agents\nEDR · NDR · Exposure · Scoped MCP Tools"]
-  L2 --> L3["L3 Lead Investigation / Manager\nHypothesis · Would Settle It · HITL Proposal"]
-  L3 --> FIN{"FinOps Budget Guard\nUSD & Token Cap"}
-  FIN -->|"Safe"| GATE["Policy Gate & HITL Approval\nProtected Assets · Safe-Stop"]
+  IN["Alert / Case Question / Hunt"] --> RAG["[1] Internal RAG Knowledge Base<br/>Upload Runbooks / Advisories (Chroma/ClickHouse)"]
+  RAG -->|"Gap in Internal Docs"| WEB["[2] Optional Web Intel Fallback<br/>NVD API v2 · OSV.dev · GitHub Advisories"]
+  IN --> L1["L1 Triage Slot (Fast/Low-Cost)<br/>Verdict + Confidence + Dedup 900s"]
+  L1 -->|"Escalate / High Risk"| L2["L2 Specialist Agents<br/>EDR · NDR · Exposure · Scoped MCP Tools"]
+  L2 --> L3["L3 Lead Investigation / Manager<br/>Hypothesis · Would Settle It · HITL Proposal"]
+  L3 --> FIN{"FinOps Budget Guard<br/>USD & Token Cap"}
+  FIN -->|"Safe"| GATE["Policy Gate & HITL Approval<br/>Protected Assets · Safe-Stop"]
 ```
 
 ---

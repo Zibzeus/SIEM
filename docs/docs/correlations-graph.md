@@ -8,11 +8,11 @@ Halaman **Tuning & Rules** memvisualisasikan rantai serangan lintas-sumber dalam
 
 ```mermaid
 flowchart LR
-  C0["Col 0: Sensor Host\nrastrosoc-core · 10.100.31.101"] -->|"spawns / observed"| C1["Col 1: Parent / Source\nsshd · sudo · Src IP"]
-  C1 -->|"execve / ptrace / triggered"| C2["Col 2: Process / Kernel / NDR\nBinary · Syscall · Deteksi L10+"]
-  C2 -->|"matches IOA / connects"| C3["Col 3: Behavioral IOA / Target\nIOA-002 · IOA-013 · Dst IP"]
-  C3 -->|"technique"| C4["Col 4: MITRE ATT&CK\nT1059 · T1003.001 · T1071"]
-  C2 -.->|"Klik Node"| DR["Slide-Over Forensic Drawer\nPID · PPID · UID · CWD · Full Cmd"]
+  C0["Col 0: Sensor Host<br/>rastrosoc-core · 10.100.31.101"] -->|"spawns / observed"| C1["Col 1: Parent / Source<br/>sshd · sudo · Src IP"]
+  C1 -->|"execve / ptrace / triggered"| C2["Col 2: Process / Kernel / NDR<br/>Binary · Syscall · Deteksi L10+"]
+  C2 -->|"matches IOA / connects"| C3["Col 3: Behavioral IOA / Target<br/>IOA-002 · IOA-013 · Dst IP"]
+  C3 -->|"technique"| C4["Col 4: MITRE ATT&CK<br/>T1059 · T1003.001 · T1071"]
+  C2 -.->|"Klik Node"| DR["Slide-Over Forensic Drawer<br/>PID · PPID · UID · CWD · Full Cmd"]
 ```
 
 ---
@@ -23,10 +23,10 @@ Sebelum mengaktifkan rule korelasi baru, uji rule Sigma YAML terhadap histori Cl
 
 ```mermaid
 flowchart LR
-  YML["Paste / Sample Sigma YAML"] --> PARSE["POST /sigma/parse\nKonversi Logsource & Tags"]
-  PARSE --> DRY["POST /correlations/backtest\nUji ke ClickHouse 30 Hari"]
+  YML["Paste / Sample Sigma YAML"] --> PARSE["POST /sigma/parse<br/>Konversi Logsource & Tags"]
+  PARSE --> DRY["POST /correlations/backtest<br/>Uji ke ClickHouse 30 Hari"]
   DRY --> SCORE{"Noise Rating"}
-  SCORE -->|"LOW / MEDIUM"| ACT["POST /correlations/rules\nAktifkan ke Engine"]
+  SCORE -->|"LOW / MEDIUM"| ACT["POST /correlations/rules<br/>Aktifkan ke Engine"]
   SCORE -->|"HIGH"| TUNE["Perketat Filter Keywords"] --> YML
 ```
 

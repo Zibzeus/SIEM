@@ -51,14 +51,14 @@ flowchart TD
   SS -->|"Tidak / READ"| RBAC{"Cek RBAC Role"}
   RBAC -->|"executive_readonly + Write"| B2["BLOCKED_BY_RBAC (rc 126)"]
   RBAC -->|"tier1_analyst + TIER2_ADMIN"| B2
-  RBAC -->|"Lolos"| GUARD{"Cek Pola Destruktif\n(rm -rf /, mkfs, shutdown, format)"}
+  RBAC -->|"Lolos"| GUARD{"Cek Pola Destruktif<br/>(rm -rf /, mkfs, shutdown, format)"}
   GUARD -->|"Cocok"| B3["BLOCKED_BY_SAFETY_GUARD (rc 126)"]
-  GUARD -->|"Aman"| ALLOW["Strict Allowlist & Arg Sanitization\n(Anti Shell / PowerShell Injection)"]
-  ALLOW -->|"Ditolak"| B3["BLOCKED_BY_ALLOWLIST (rc 126)"]
-  ALLOW -->|"Lolos"| POL{"Aset Terproteksi?\n(blockip / isolate)"}
+  GUARD -->|"Aman"| ALLOW["Strict Allowlist & Arg Sanitization<br/>(Anti Shell / PowerShell Injection)"]
+  ALLOW -->|"Ditolak"| B3_ALW["BLOCKED_BY_ALLOWLIST (rc 126)"]
+  ALLOW -->|"Lolos"| POL{"Aset Terproteksi?<br/>(blockip / isolate)"}
   POL -->|"Protected CIDR/IP"| B4["BLOCKED_BY_POLICY (rc 126)"]
-  POL -->|"Izinkan"| FOUR{"Aksi Destruktif +\nFour-Eyes Aktif?"}
-  FOUR -->|"Ya"| PENDING["PENDING_SECOND_APPROVAL\n(/rastro-api/rtr/approvals · Peer Approve != Requester)"]
+  POL -->|"Izinkan"| FOUR{"Aksi Destruktif +<br/>Four-Eyes Aktif?"}
+  FOUR -->|"Ya"| PENDING["PENDING_SECOND_APPROVAL<br/>(/rastro-api/rtr/approvals · Peer Approve != Requester)"]
   FOUR -->|"Tidak / Disetujui Peer"| EXEC["Eksekusi Perintah + Catat Audit Ledger"]
 ```
 
@@ -88,7 +88,7 @@ Rastro RTR v2.0 menggunakan arsitektur **Thin Launcher + Auto-Synced Core**:
 ```mermaid
 flowchart LR
   SRV["Rastro Core (shared/default)"] -->|"Push Core v2.0 (1514/TCP)"| SH["Endpoint shared/rastro-rtr-core"]
-  MAN["Signed Manifest + Ed25519\nrastro-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater\nVerify Ed25519 + SHA-256"]
+  MAN["Signed Manifest + Ed25519<br/>rastro-rtr-manifest.json"] -->|"Hourly Check / self-update"| UPD["Endpoint Self-Updater<br/>Verify Ed25519 + SHA-256"]
   UPD -->|"Signature Valid"| BIN["active-response/bin/rastro-rtr"]
   BIN -->|"Auto-Prefer Shared Core"| SH
 ```

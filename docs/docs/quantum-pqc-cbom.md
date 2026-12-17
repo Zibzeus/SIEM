@@ -8,22 +8,22 @@ Menghadapi ancaman **HNDL (*Harvest Now, Decrypt Later*)** di mana penyerang mer
 
 ```mermaid
 flowchart TB
-  subgraph NET["1. Defensive Network PQC Probe (RFC1918)"]
-    TLS["TLS 1.3 ClientHello Probe\nX25519MLKEM768 (0x11ec)\nSecP256r1MLKEM768 · Kyber768Draft00"]
-    X509["X.509 & Grover Cipher Check\nRSA / ECDSA / Ed25519 · AES-256 vs AES-128"]
-    SSH["SSH_MSG_KEXINIT Probe (Port 22)\nmlkem768x25519 · sntrup761 · SHA-1 Check"]
+  subgraph NET["[1] Defensive Network PQC Probe (RFC1918)"]
+    TLS["TLS 1.3 ClientHello Probe<br/>X25519MLKEM768 (0x11ec)<br/>SecP256r1MLKEM768 · Kyber768Draft00"]
+    X509["X.509 & Grover Cipher Check<br/>RSA / ECDSA / Ed25519 · AES-256 vs AES-128"]
+    SSH["SSH_MSG_KEXINIT Probe (Port 22)<br/>mlkem768x25519 · sntrup761 · SHA-1 Check"]
   end
 
-  subgraph HOST["2. rastro-agent v1.4.0 Host CBOM (Tanpa Private Key)"]
-    LIBS["Crypto Libraries\nOpenSSL (>=3.5/oqsprovider) · OpenSSH · Go 1.24+"]
-    PUB["Public Key & Cert Metadata\n/etc/ssh/ssh_host_*.pub · Nginx Certs · Win Store"]
-    CFG["Service Config Posture\nsshd_config KexAlgorithms · nginx ssl_ecdh_curve"]
+  subgraph HOST["[2] rastro-agent v1.4.0 Host CBOM (Tanpa Private Key)"]
+    LIBS["Crypto Libraries<br/>OpenSSL (>=3.5/oqsprovider) · OpenSSH · Go 1.24+"]
+    PUB["Public Key & Cert Metadata<br/>/etc/ssh/ssh_host_*.pub · Nginx Certs · Win Store"]
+    CFG["Service Config Posture<br/>sshd_config KexAlgorithms · nginx ssl_ecdh_curve"]
   end
 
-  subgraph ENGINE["3. Scoring, Findings & CycloneDX 1.6"]
-    SCORE["Quantum Grade Engine\nHybrid-PQC Ready · Crypto-Agile · HNDL High Risk · Deprecated"]
-    CH[("ClickHouse ZSTD\nexposure_pqc_audit · exposure_findings")]
-    CBOM["Export CycloneDX 1.6 CBOM JSON\n& MCP Tool: get_pqc_audit_summary"]
+  subgraph ENGINE["[3] Scoring, Findings & CycloneDX 1.6"]
+    SCORE["Quantum Grade Engine<br/>Hybrid-PQC Ready · Crypto-Agile · HNDL High Risk · Deprecated"]
+    CH[("ClickHouse ZSTD<br/>exposure_pqc_audit · exposure_findings")]
+    CBOM["Export CycloneDX 1.6 CBOM JSON<br/>& MCP Tool: get_pqc_audit_summary"]
   end
 
   TLS & X509 & SSH --> SCORE

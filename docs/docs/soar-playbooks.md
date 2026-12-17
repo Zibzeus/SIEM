@@ -8,13 +8,13 @@ RastroSOC menyediakan mesin otomasi **SOAR ringan berbasis YAML**, integrasi tik
 
 ```mermaid
 flowchart LR
-  TRIG["Trigger Event\nEXP-DRIFT · FIM · K8S · Serverless"] --> EVAL{"Match Playbook\nSource + Min Level"}
-  EVAL -->|"Matched"| ACT1["open_case\nCase Management SLA"]
-  EVAL -->|"Matched"| ACT2["rtr_triage_readonly\nRust RTR: ps / netstat"]
-  EVAL -->|"Matched"| ACT3["notify_channels\nTelegram / Slack / Webhook"]
-  EVAL -->|"Matched"| ACT4["create_ticket\nJira / ServiceNow / TheHive"]
-  EVAL -->|"Matched"| ACT5["queue_hitl_containment\nPending Approval Queue"]
-  ACT1 & ACT2 & ACT3 & ACT4 & ACT5 --> LOG[("ClickHouse\nplaybook_runs & audit_ledger")]
+  TRIG["Trigger Event<br/>EXP-DRIFT · FIM · K8S · Serverless"] --> EVAL{"Match Playbook<br/>Source + Min Level"}
+  EVAL -->|"Matched"| ACT1["open_case<br/>Case Management SLA"]
+  EVAL -->|"Matched"| ACT2["rtr_triage_readonly<br/>Rust RTR: ps / netstat"]
+  EVAL -->|"Matched"| ACT3["notify_channels<br/>Telegram / Slack / Webhook"]
+  EVAL -->|"Matched"| ACT4["create_ticket<br/>Jira / ServiceNow / TheHive"]
+  EVAL -->|"Matched"| ACT5["queue_hitl_containment<br/>Pending Approval Queue"]
+  ACT1 & ACT2 & ACT3 & ACT4 & ACT5 --> LOG[("ClickHouse<br/>playbook_runs & audit_ledger")]
 ```
 
 ---

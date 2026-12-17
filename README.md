@@ -10,27 +10,27 @@ All telemetry, timelines, histograms, correlated stories, provenance reports, an
 
 ```mermaid
 flowchart TB
-  NDR["ExtraHop Reveal(x) NDR\nCEF / Syslog :5514"] --> ING_P["rastro-ingestor v2.0.0 (Producer)\n:5514 Syslog · alerts.json Tailer"]
-  RA["rastro-agent v1.4.0 (Linux & Windows)\nRTR (Ed25519/4-Eyes) · SBOM · CIS · FIM · PQC · CWPP"] --> ING_API["API Ingest & Async Router\n(/agent/events · /ingest/* · ?async=1)"]
-  K8S["Kubernetes Audit + DaemonSet\n& Serverless Ext (Lambda / Cloud Run)"] --> ING_API
-  CLD["Cloud Identity & Probe\nEntra ID · GWS · CloudTrail · TLS 1.3 ML-KEM / SSH Probe"] --> EXP["Exposure, PQC & CWPP Engines\nOSV.dev · CISA KEV · EPSS · FIPS 203/204"]
+  NDR["ExtraHop Reveal(x) NDR<br/>CEF / Syslog :5514"] --> ING_P["rastro-ingestor v2.0.0 (Producer)<br/>:5514 Syslog · alerts.json Tailer"]
+  RA["rastro-agent v1.4.0 (Linux & Windows)<br/>RTR (Ed25519/4-Eyes) · SBOM · CIS · FIM · PQC · CWPP"] --> ING_API["API Ingest & Async Router<br/>(/agent/events · /ingest/* · ?async=1)"]
+  K8S["Kubernetes Audit + DaemonSet<br/>& Serverless Ext (Lambda / Cloud Run)"] --> ING_API
+  CLD["Cloud Identity & Probe<br/>Entra ID · GWS · CloudTrail · TLS 1.3 ML-KEM / SSH Probe"] --> EXP["Exposure, PQC & CWPP Engines<br/>OSV.dev · CISA KEV · EPSS · FIPS 203/204"]
 
-  ING_P -->|"JetStream PubAck"| NATS[("NATS JetStream (:4222 / :8222)\nRASTRO_TELEMETRY · RASTRO_JOBS · RASTRO_DLQ")]
+  ING_P -->|"JetStream PubAck"| NATS[("NATS JetStream (:4222 / :8222)<br/>RASTRO_TELEMETRY · RASTRO_JOBS · RASTRO_DLQ")]
   ING_API -->|"nats_or_ch_insert · publish_job"| NATS
-  NATS -->|"Batch Pull (500) + Backoff / DLQ"| ING_C["rastro-ingestor v2.0.0 (Consumer)\n:9108/metrics Backpressure"]
-  NATS -->|"RASTRO_JOBS Pull"| WRK["rastro-worker.service\nAsync Exposure · PQC · Reports · RAG"]
-  ING_C --> CH[("ClickHouse OLAP\n29 Versioned ZSTD Tables (~24x)")]
+  NATS -->|"Batch Pull (500) + Backoff / DLQ"| ING_C["rastro-ingestor v2.0.0 (Consumer)<br/>:9108/metrics Backpressure"]
+  NATS -->|"RASTRO_JOBS Pull"| WRK["rastro-worker.service<br/>Async Exposure · PQC · Reports · RAG"]
+  ING_C --> CH[("ClickHouse OLAP<br/>29 Versioned ZSTD Tables (~24x)")]
   EXP --> CH
   WRK --> CH
 
-  CH --> UI["RastroSOC Console (Cmd+K)\nAgentic SOC · SIEM · EDR/RTR · Exposure · CWPP · PQC"]
-  CH --> RTR["Real Time Response (RTR)\n4-Eyes Approval · Ed25519 OTA Update"]
-  SEAMS["Split REST & MCP Seams\nOAuth 2.0 · Static · Rotating Session Auth"] --> AI["L1–L3 Agent Studio & SKILL.md\n/v1/models Discovery · RAG · Web Intel · 29 MCP Tools"]
+  CH --> UI["RastroSOC Console (Cmd+K)<br/>Agentic SOC · SIEM · EDR/RTR · Exposure · CWPP · PQC"]
+  CH --> RTR["Real Time Response (RTR)<br/>4-Eyes Approval · Ed25519 OTA Update"]
+  SEAMS["Split REST & MCP Seams<br/>OAuth 2.0 · Static · Rotating Session Auth"] --> AI["L1–L3 Agent Studio & SKILL.md<br/>/v1/models Discovery · RAG · Web Intel · 29 MCP Tools"]
   CH --> AI
-  AI --> HITL{"HITL Approval Gate\nSafe-Stop · RBAC · 2FA · Telegram"}
-  SOAR["SOAR Playbooks & Ticketing\nJira · ServiceNow · TheHive"] --> HITL
+  AI --> HITL{"HITL Approval Gate<br/>Safe-Stop · RBAC · 2FA · Telegram"}
+  SOAR["SOAR Playbooks & Ticketing<br/>Jira · ServiceNow · TheHive"] --> HITL
   RTR <-->|"HTTPS Poll / Callback"| RA
-  HITL --> AUD["SHA-256 Hash-Chained Audit Ledger\n& Provenance Reports / .pptx"]
+  HITL --> AUD["SHA-256 Hash-Chained Audit Ledger<br/>& Provenance Reports / .pptx"]
 ```
 
 ---

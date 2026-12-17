@@ -9,22 +9,22 @@ Modul **EDR Fleet & Kernel** menangkap perintah eksekusi sistem hingga level **s
 ```mermaid
 flowchart LR
   subgraph EP["Endpoint Host (Windows / Linux)"]
-    WLOG["Windows Telemetry\nSysmon EID 1/3/10/11/13/22\nSecurity 4688 · PS 4104"]
-    LLOG["Linux Kernel Auditd\nexecve · ptrace · setuid · setgid\ninit_module · /etc/shadow"]
+    WLOG["Windows Telemetry<br/>Sysmon EID 1/3/10/11/13/22<br/>Security 4688 · PS 4104"]
+    LLOG["Linux Kernel Auditd<br/>execve · ptrace · setuid · setgid<br/>init_module · /etc/shadow"]
   end
 
   subgraph STREAM["Encrypted Stream & Promotion"]
     TLS["Sensor Telemetry TLS :1514"]
-    IOAR["IOA & Kernel Rules\n102000-102015"]
+    IOAR["IOA & Kernel Rules<br/>102000-102015"]
   end
 
   subgraph CH["ClickHouse Kernel Columns"]
-    KCOLS[("proc_cmd · proc_pid\nkernel_syscall · kernel_ppid\nkernel_uid · kernel_cwd · kernel_exe")]
+    KCOLS[("proc_cmd · proc_pid<br/>kernel_syscall · kernel_ppid<br/>kernel_uid · kernel_cwd · kernel_exe")]
   end
 
   subgraph VIEW["Console Inspection"]
-    DEEP["Per-Sensor Inspector\nKlik Sensor -> Log & Process Tree"]
-    DRAWER["Slide-Over Forensic Drawer\nPID/PPID · UID · CWD · Full Cmd"]
+    DEEP["Per-Sensor Inspector<br/>Klik Sensor -> Log & Process Tree"]
+    DRAWER["Slide-Over Forensic Drawer<br/>PID/PPID · UID · CWD · Full Cmd"]
   end
 
   WLOG --> TLS

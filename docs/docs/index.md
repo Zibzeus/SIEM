@@ -15,34 +15,34 @@
 
 ```mermaid
 flowchart TB
-  subgraph SRC["1. Endpoint, Network & Cloud Sources"]
-    NDR["ExtraHop Reveal(x) NDR\nCEF / Syslog :5514"]
-    RA["Unified Rust Sensor v1.4.0 (Linux & Windows)\nRTR (4-Eyes/Ed25519) · SBOM · CIS · PQC CBOM · K8s CWPP"]
-    K8S["Kubernetes Audit + DaemonSet\nServerless CWPP Ext (Lambda / Cloud Run)"]
-    CLD["Cloud Identity & Probe\nEntra ID · GWS · CloudTrail · TLS 1.3 ML-KEM · SSH KEX"]
+  subgraph SRC["[1] Endpoint, Network & Cloud Sources"]
+    NDR["ExtraHop Reveal(x) NDR<br/>CEF / Syslog :5514"]
+    RA["Unified Rust Sensor v1.4.0 (Linux & Windows)<br/>RTR (4-Eyes/Ed25519) · SBOM · CIS · PQC CBOM · K8s CWPP"]
+    K8S["Kubernetes Audit + DaemonSet<br/>Serverless CWPP Ext (Lambda / Cloud Run)"]
+    CLD["Cloud Identity & Probe<br/>Entra ID · GWS · CloudTrail · TLS 1.3 ML-KEM · SSH KEX"]
   end
 
-  subgraph DET["2. Durable NATS JetStream & Rust/Async Pipelines"]
-    ING_P["rastro-ingestor v2.0.0 (Producer)\n:5514 Syslog · alerts.json Tailer"]
-    NATS[("NATS JetStream (:4222 / :8222)\nRASTRO_TELEMETRY · RASTRO_JOBS · RASTRO_DLQ")]
-    ING_C["rastro-ingestor v2.0.0 (Consumer)\n500-Batch Flush · Exponential Backoff · :9108/metrics"]
-    WRK["rastro-worker.service\nAsync Exposure · PQC · Reports · RAG (?async=1)"]
-    EXP["Exposure, PQC & CWPP Engines\nOSV.dev · KEV · EPSS · FIPS 203/204 · Rules"]
+  subgraph DET["[2] Durable NATS JetStream & Rust/Async Pipelines"]
+    ING_P["rastro-ingestor v2.0.0 (Producer)<br/>:5514 Syslog · alerts.json Tailer"]
+    NATS[("NATS JetStream (:4222 / :8222)<br/>RASTRO_TELEMETRY · RASTRO_JOBS · RASTRO_DLQ")]
+    ING_C["rastro-ingestor v2.0.0 (Consumer)<br/>500-Batch Flush · Exponential Backoff · :9108/metrics"]
+    WRK["rastro-worker.service<br/>Async Exposure · PQC · Reports · RAG (?async=1)"]
+    EXP["Exposure, PQC & CWPP Engines<br/>OSV.dev · KEV · EPSS · FIPS 203/204 · Rules"]
   end
 
-  subgraph CORE["3. ClickHouse OLAP (29 Versioned ZSTD Tables) & Pull Seams"]
-    CH[("ClickHouse (Migrations 0001..0004)\nalerts · cases · triage_state · deep_hunts · report_snapshots · async_jobs")]
+  subgraph CORE["[3] ClickHouse OLAP (29 Versioned ZSTD Tables) & Pull Seams"]
+    CH[("ClickHouse (Migrations 0001..0004)<br/>alerts · cases · triage_state · deep_hunts · report_snapshots · async_jobs")]
     SEAMS["Agentic Seam Registry (REST / MCP / OAuth 2.0 / Rotating Auth)"]
   end
 
-  subgraph UI["4. RastroSOC Console (Cmd/Ctrl+K) — Modular Fast API Routers"]
-    AG["Agentic SOC\nMission Control · Triage · 3-Col Cases · Deep Hunt · Context Graph · Slides (.pptx) · Replay"]
-    SIEM["SIEM, EDR & Exposure\nLog Explorer · Attack Mindmap · RTR · Exposure/KEV · CWPP · PQC CBOM"]
-    AI["Playbooks, Custom Agents & AI\n29 MCP Tools · /v1/models Discovery · RAG · Web Intel · FinOps"]
+  subgraph UI["[4] RastroSOC Console (Cmd/Ctrl+K) — Modular Fast API Routers"]
+    AG["Agentic SOC<br/>Mission Control · Triage · 3-Col Cases · Deep Hunt · Context Graph · Slides (.pptx) · Replay"]
+    SIEM["SIEM, EDR & Exposure<br/>Log Explorer · Attack Mindmap · RTR · Exposure/KEV · CWPP · PQC CBOM"]
+    AI["Playbooks, Custom Agents & AI<br/>29 MCP Tools · /v1/models Discovery · RAG · Web Intel · FinOps"]
   end
 
-  subgraph RESP["5. Policy Gate & Human-in-the-Loop Containment"]
-    HITL{"HITL & 4-Eyes Approval Gate\nSafe-Stop · RBAC · 2FA · Telegram"}
+  subgraph RESP["[5] Policy Gate & Human-in-the-Loop Containment"]
+    HITL{"HITL & 4-Eyes Approval Gate<br/>Safe-Stop · RBAC · 2FA · Telegram"}
     AUD["SHA-256 Hash-Chained Audit Ledger & Provenance Snapshots"]
   end
 

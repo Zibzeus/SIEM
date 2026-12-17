@@ -36,10 +36,10 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-  TEN["Pilih Tenant Perusahaan"] --> PRE["Terapkan Industry Preset\nBanking FSI · Gov BSSN · Healthcare · SaaS"]
-  PRE --> POL["Atur Policy Parameter\nSLA Critical/High · Data Residency · Max Containment/h"]
-  PRE --> FWS["Aktifkan Framework Kepatuhan (11 Frameworks · 63 Kontrol Live)\nISO 27001 · NIST CSF 2.0 · CIS v8 · SOC 2 · PCI-DSS · NIST 800-53 · HIPAA · GDPR/NIS2 · UU PDP/BSSN · OJK POJK 11 · NIST PQC/CNSA 2.0"]
-  FWS --> CUST["Tambah Custom Company Controls\n(Auto-Check ClickHouse/Audit atau Manual Attestation)"]
+  TEN["Pilih Tenant Perusahaan"] --> PRE["Terapkan Industry Preset<br/>Banking FSI · Gov BSSN · Healthcare · SaaS"]
+  PRE --> POL["Atur Policy Parameter<br/>SLA Critical/High · Data Residency · Max Containment/h"]
+  PRE --> FWS["Aktifkan Framework Kepatuhan (11 Frameworks · 63 Kontrol Live)<br/>ISO 27001 · NIST CSF 2.0 · CIS v8 · SOC 2 · PCI-DSS · NIST 800-53 · HIPAA · GDPR/NIS2 · UU PDP/BSSN · OJK POJK 11 · NIST PQC/CNSA 2.0"]
+  FWS --> CUST["Tambah Custom Company Controls<br/>(Auto-Check ClickHouse/Audit atau Manual Attestation)"]
   POL --> EVAL["Live Compliance Posture Matrix (% Pass/Warn/Gap)"]
   CUST --> EVAL
 ```

@@ -8,13 +8,13 @@ A step-by-step operational walkthrough of the daily **Agentic SOC & SIEM** workf
 
 ```mermaid
 flowchart LR
-  S1["1. Login & Select Tenant\n/rastro/ (RBAC + TOTP 2FA)"] --> S2["2. Mission Control\nWaiting · Running · NATS/Ingestor Health"]
-  S2 --> S3["3. Human-First Triage\nKill Chain & Ranked Queue"]
-  S3 --> S4["4. 3-Col Case Workspace\nBrief · Would Settle It · Transcript"]
+  S1["[1] Login & Select Tenant<br/>/rastro/ (RBAC + TOTP 2FA)"] --> S2["[2] Mission Control<br/>Waiting · Running · NATS/Ingestor Health"]
+  S2 --> S3["[3] Human-First Triage<br/>Kill Chain & Ranked Queue"]
+  S3 --> S4["[4] 3-Col Case Workspace<br/>Brief · Would Settle It · Transcript"]
   S4 --> S5{"Live Host / Network Check?"}
-  S5 -->|"Host"| S6["5A. EDR & RTR Console\nAllowlisted Commands + 4-Eyes Approval"]
-  S5 -->|"Lateral / SIEM"| S7["5B. Log Explorer & Context Graph\nClickHouse Search + Shortest Path"]
-  S6 --> S8["6. HITL Gate & Export\nApprove · SHA-256 Report · Slides (.pptx)"]
+  S5 -->|"Host"| S6["[5A] EDR & RTR Console<br/>Allowlisted Commands + 4-Eyes Approval"]
+  S5 -->|"Lateral / SIEM"| S7["[5B] Log Explorer & Context Graph<br/>ClickHouse Search + Shortest Path"]
+  S6 --> S8["[6] HITL Gate & Export<br/>Approve · SHA-256 Report · Slides (.pptx)"]
   S7 --> S8
 ```
 
