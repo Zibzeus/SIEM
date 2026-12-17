@@ -1,0 +1,15 @@
+[Unit]
+Description=RastroSOC NATS JetStream Durable Message Buffer
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Group=wazuh
+ExecStart=/usr/local/bin/nats-server -c /etc/rastrosoc/nats-server.conf
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

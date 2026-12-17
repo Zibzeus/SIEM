@@ -1,14 +1,17 @@
 [Unit]
-Description=RastroSOC High-Performance ClickHouse Alert & Syslog Ingestor (Rust)
-After=network.target clickhouse-server.service wazuh-manager.service
-Wants=clickhouse-server.service
+Description=RastroSOC High-Performance ClickHouse Alert & Syslog Ingestor (Rust + NATS JetStream)
+After=network.target nats-server.service clickhouse-server.service wazuh-manager.service
+Wants=nats-server.service clickhouse-server.service
 
 [Service]
 Type=simple
 User=root
 Group=wazuh
+Environment=RASTRO_NATS_URL=127.0.0.1:4222
 Environment=RASTRO_SYSLOG_ADDR=0.0.0.0:5514
 Environment=RASTRO_METRICS_ADDR=127.0.0.1:9108
+Environment=RASTRO_BATCH_SIZE=500
+Environment=RASTRO_MAX_RETRIES=5
 ExecStart=/opt/rastrosoc/bin/rastro-ingestor
 Restart=always
 RestartSec=3

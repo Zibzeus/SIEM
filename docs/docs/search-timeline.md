@@ -11,7 +11,7 @@ sequenceDiagram
   autonumber
   participant SRC as NDR / EDR / Auditd
   participant ENG as Rules & IOA Engine
-  participant ING as ch_ingestor.py
+  participant ING as rastro-ingestor (Rust + NATS JetStream)
   participant CH as ClickHouse OLAP (UTC Storage)
   participant API as Rastro Search API
   participant UI as Console & Histogram (WIB UTC+7)
