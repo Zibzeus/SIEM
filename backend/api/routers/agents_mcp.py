@@ -28,6 +28,7 @@ from api.deps import (
     exec_search,
     exposure_engine,
     has_permission,
+    is_async_requested,
     json,
     list_cases,
     list_edr_agents,
@@ -36,6 +37,7 @@ from api.deps import (
     lookup_threat_intel,
     mask_secret,
     md_to_html,
+    nats_bus,
     os,
     playbooks_engine,
     pqc_engine,
@@ -699,6 +701,18 @@ def rag_docs_endpoint():
         fname = str(body.get("filename") or "")
         if not title or not content:
             return jsonify({"error": "title and content are required"}), 400
+        if is_async_requested(body):
+            try:
+                job = nats_bus.publish_job(
+                    "rag_ingest",
+                    {"title": title, "content": content, "category": category, "domain_tags": tags, "filename": fname, "source_type": src_type, "tenant_id": tid},
+                    actor=request.rastro_user,
+                    ch_insert_fn=ch_insert,
+                )
+            except Exception as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 503
+            append_audit("rag_kb", request.rastro_user, "human", "ingest_rag_doc_async", target=job["job_id"], policy_decision="ALLOW")
+            return jsonify({"ok": True, "queued": True, "job_id": job["job_id"], "job": job}), 202
 
     try:
         doc = rag_web_engine.ingest_rag_document(

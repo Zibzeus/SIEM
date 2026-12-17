@@ -1,0 +1,18 @@
+[Unit]
+Description=RastroSOC NATS JetStream Async Worker Daemon (Exposure, PQC, Reports & RAG Offload)
+After=network.target nats-server.service clickhouse-server.service rastrosoc-api.service
+Wants=nats-server.service
+
+[Service]
+Type=simple
+User=root
+Group=wazuh
+WorkingDirectory=/opt/rastrosoc
+EnvironmentFile=-/etc/rastrosoc/rastro.env
+Environment=RASTRO_NATS_URL=127.0.0.1:4222
+ExecStart=/opt/rastrosoc/.venv/bin/python3 /opt/rastrosoc/worker_daemon.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

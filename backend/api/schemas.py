@@ -116,6 +116,11 @@ class PostureCheckRequest(_BaseSchema):
     scope: str = Field(default="all", max_length=128)
 
 
+class JobEnqueueRequest(_BaseSchema):
+    job_type: str = Field(min_length=1, max_length=64)
+    payload: dict = Field(default_factory=dict)
+
+
 def parse_payload(model_cls: type[BaseModel], raw: dict | None = None) -> BaseModel:
     """Validate raw dict using Pydantic v2 model."""
     return model_cls.model_validate(raw if isinstance(raw, dict) else {})

@@ -30,12 +30,14 @@ from api.deps import (
     exec_search,
     get_case,
     has_permission,
+    is_async_requested,
     json,
     list_iocs,
     load_config,
     lookup_threat_intel,
     mask_secret,
     md_to_html,
+    nats_bus,
     parse_ioc_payload,
     parse_sigma_yaml,
     preview_correlation_rule,
@@ -917,6 +919,13 @@ def report_snapshots_endpoint():
     cid = str(body.get("case_id") or "").strip()
     days = max(1, min(90, int(body.get("days") or 7)))
     tid = str(body.get("tenant_id") or "rastro-hq").strip()
+    if is_async_requested(body):
+        try:
+            job = nats_bus.publish_job("report_snapshot", {"report_type": rtype, "case_id": cid, "days": days, "tenant_id": tid}, actor=request.rastro_user, ch_insert_fn=ch_insert)
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 503
+        append_audit("report_snapshot", request.rastro_user, "human", "generate_report_snapshot_async", target=job["job_id"], policy_decision="ALLOW")
+        return jsonify({"ok": True, "queued": True, "job_id": job["job_id"], "job": job}), 202
     try:
         snap = reporting_artifacts.create_report_snapshot(
             ch_query, ch_insert, cfg,

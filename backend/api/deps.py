@@ -48,6 +48,7 @@ import ai_models
 import cloud_connectors
 import connector_auth
 import exposure_engine
+import nats_bus
 import playbooks_engine
 import pqc_engine
 import rastro_auth
@@ -1959,6 +1960,28 @@ def apply_settings_update(cfg, incoming):
             merge_node(cfg.setdefault(sec, {}), incoming[sec], (sec,))
 
 
+def is_async_requested(body: dict | None = None) -> bool:
+    """Return True when caller opts into async job execution via ?async=1 or JSON {\"async\": true}."""
+    q_val = str(request.args.get("async") or "").strip().lower()
+    if q_val in ("1", "true", "yes"):
+        return True
+    if isinstance(body, dict) and str(body.get("async") or "").strip().lower() in ("1", "true"):
+        return True
+    return bool(isinstance(body, dict) and body.get("async") is True)
+
+
+def nats_or_ch_insert(table: str, rows: list[dict], subject: str = "rastro.telemetry.agent") -> str:
+    """Publish alert rows durably to NATS JetStream when available; fall back directly to ClickHouse."""
+    if not rows:
+        return "empty"
+    if table == "rastrosoc.alerts":
+        ok, _cnt = nats_bus.publish_telemetry(subject, rows)
+        if ok:
+            return "nats"
+    ch_insert(table, rows)
+    return "clickhouse"
+
+
 __all__ = [
     "AUDIT_LOCK",
     "CH_URL",
@@ -2060,6 +2083,7 @@ __all__ = [
     "hashlib",
     "index_advisory_opensearch",
     "ipaddress",
+    "is_async_requested",
     "is_public_ip",
     "json",
     "list_all_rtr_scripts",
@@ -2075,6 +2099,8 @@ __all__ = [
     "mask_cfg_view",
     "mask_secret",
     "md_to_html",
+    "nats_bus",
+    "nats_or_ch_insert",
     "optimize_alert_packet",
     "os",
     "parse_ai_json",

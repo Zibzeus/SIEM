@@ -10,8 +10,10 @@ from api.deps import (
     ch_insert,
     ch_query,
     dispatch_notifications,
+    is_async_requested,
     json,
     load_config,
+    nats_bus,
     pqc_engine,
     require_auth
 )
@@ -51,6 +53,13 @@ def pqc_scan_endpoint():
     target = parsed.target or "10.100.31.111"
     ports_raw = str(parsed.ports or "").strip()
     ports = [int(p.strip()) for p in ports_raw.split(",") if p.strip().isdigit()] if ports_raw else None
+    if is_async_requested(body):
+        try:
+            job = nats_bus.publish_job("pqc_network_scan", {"target": target, "ports": ports}, actor=request.rastro_user, ch_insert_fn=ch_insert)
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 503
+        append_audit("pqc_audit", request.rastro_user, "pqc_engine", "network_pqc_audit_async", target=target, policy_decision="ALLOW_TIER0_READ")
+        return jsonify({"ok": True, "queued": True, "job_id": job["job_id"], "job": job}), 202
     try:
         res = pqc_engine.run_network_pqc_audit(
             target, ports=ports, actor=request.rastro_user,

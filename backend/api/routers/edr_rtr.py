@@ -38,6 +38,7 @@ from api.deps import (
     list_rtr_history,
     list_rtr_sessions,
     load_config,
+    nats_or_ch_insert,
     os,
     probe_sensor_rtr,
     re,
@@ -633,13 +634,14 @@ def rust_agent_events_endpoint():
             proc_user="root",
         ))
     if alerts:
-        ch_insert("rastrosoc.alerts", alerts)
+        ingest_via = nats_or_ch_insert("rastrosoc.alerts", alerts, subject="rastro.telemetry.agent")
         cfg = load_config()
         for a in alerts:
             if int(a.get("rule_level") or 0) >= 8:
                 _run_soar_for_event(a, cfg, actor=f"agent:{sid}")
         _cache_invalidate("health:")
-    return jsonify({"ok": True, "events_ingested": len(alerts)})
+        return jsonify({"ok": True, "events_ingested": len(alerts), "pipeline": ingest_via})
+    return jsonify({"ok": True, "events_ingested": 0})
 
 
 @bp.route("/rastro-api/agent/self-update", methods=["POST"])

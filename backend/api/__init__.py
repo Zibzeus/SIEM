@@ -10,6 +10,7 @@ from api.routers import (
     compliance,
     edr_rtr,
     exposure,
+    jobs,
     pqc,
     siem,
 )
@@ -17,7 +18,7 @@ from api.routers import (
 
 def register_routers(app):
     """Attach all domain Blueprints and global error handlers to the Flask app."""
-    for mod in (auth, siem, edr_rtr, exposure, pqc, compliance, agents_mcp, cases):
+    for mod in (auth, siem, edr_rtr, exposure, pqc, compliance, agents_mcp, cases, jobs):
         app.register_blueprint(mod.bp)
 
     @app.errorhandler(ValidationError)

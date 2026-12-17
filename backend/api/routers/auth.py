@@ -27,6 +27,7 @@ from api.deps import (
     json,
     load_config,
     mask_cfg_view,
+    nats_bus,
     rastro_auth,
     re,
     require_auth,
@@ -249,6 +250,7 @@ def health():
         "safe_stop": bool((cfg.get("policy") or {}).get("safe_stop")),
         "budget": budget,
         "ingestor_metrics": ing_metrics,
+        "nats": nats_bus.nats_health(),
         "rbac": resolve_user_rbac(cur_user, cfg) if cur_user else None,
         "tenants": [{"id": t["id"], "name": t["name"]} for t in (cfg.get("tenants") or DEFAULT_TENANTS)],
     })

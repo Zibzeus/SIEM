@@ -26,9 +26,12 @@ from api.deps import (
     execute_live_containment,
     exposure_engine,
     has_permission,
+    is_async_requested,
     json,
     load_config,
     mask_secret,
+    nats_bus,
+    nats_or_ch_insert,
     os,
     playbooks_engine,
     require_auth,
@@ -272,6 +275,14 @@ def exposure_scan_agent_endpoint():
     if not targets:
         return jsonify({"ok": False, "error": "No online Rust agent matched the target"}), 404
 
+    if is_async_requested(body):
+        try:
+            job = nats_bus.publish_job("exposure_agent_scan", {"agent_id": req_aid, "sensor_id": req_sid}, actor=request.rastro_user, ch_insert_fn=ch_insert)
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 503
+        append_audit("exposure_scan", request.rastro_user, "human", "agent_scan_async", target=",".join(a for a, _ in targets), policy_decision="ALLOW_TIER0_READ")
+        return jsonify({"ok": True, "queued": True, "job_id": job["job_id"], "job": job}), 202
+
     results = []
     for aid, info in targets:
         res = _enqueue_and_wait_rust_agent(aid, "exposure-on-demand", "exposure_scan", "/", timeout_sec=22.0)
@@ -310,6 +321,13 @@ def exposure_scan_network_endpoint():
         ports = [int(p.strip()) for p in raw_ports.split(",") if p.strip().isdigit()]
     elif isinstance(raw_ports, list):
         ports = [int(p) for p in raw_ports if str(p).isdigit()]
+    if is_async_requested(body):
+        try:
+            job = nats_bus.publish_job("exposure_network_scan", {"target": target, "ports": ports}, actor=request.rastro_user, ch_insert_fn=ch_insert)
+        except Exception as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 503
+        append_audit("exposure_probe", request.rastro_user, "exposure_engine", "network_probe_async", target=target, policy_decision="ALLOW_TIER0_READ")
+        return jsonify({"ok": True, "queued": True, "job_id": job["job_id"], "job": job}), 202
     try:
         res = exposure_engine.run_network_exposure_probe(target, ports=ports, actor=request.rastro_user, cfg=cfg, ch_query=ch_query, ch_insert=ch_insert, notify_fn=dispatch_notifications)
         _cache_invalidate("exposure:")
@@ -542,7 +560,7 @@ def ingest_k8s_audit_endpoint():
         return jsonify({"error": "Unauthorized"}), 401
     body = request.get_json(silent=True) or {}
     try:
-        res = cloud_connectors.ingest_k8s_audit(body, ch_insert)
+        res = cloud_connectors.ingest_k8s_audit(body, lambda tbl, rows: nats_or_ch_insert(tbl, rows, subject="rastro.telemetry.k8s"))
         cfg = load_config()
         soar_runs = 0
         for a in res.get("alerts") or []:
@@ -566,7 +584,7 @@ def ingest_serverless_endpoint():
     if isinstance(raw, dict) and "provider" in raw:
         prov = raw["provider"]
     try:
-        res = cloud_connectors.ingest_serverless_events(raw, provider=prov, ch_insert=ch_insert)
+        res = cloud_connectors.ingest_serverless_events(raw, provider=prov, ch_insert=lambda tbl, rows: nats_or_ch_insert(tbl, rows, subject="rastro.telemetry.serverless"))
         cfg = load_config()
         soar_runs = 0
         for a in res.get("alerts") or []:
@@ -587,7 +605,7 @@ def ingest_cloud_identity_endpoint():
     prov = request.args.get("provider") or (body.get("provider") if isinstance(body, dict) else None) or "entra_id"
     payload = body.get("events", body) if isinstance(body, dict) and "events" in body else body
     try:
-        res = cloud_connectors.ingest_cloud_identity_events(payload, provider=prov, ch_insert=ch_insert)
+        res = cloud_connectors.ingest_cloud_identity_events(payload, provider=prov, ch_insert=lambda tbl, rows: nats_or_ch_insert(tbl, rows, subject="rastro.telemetry.cloud"))
         append_audit("cloud_identity_ingest", actor, "cloud_connectors", f"ingest_{res['provider']}", target=res["provider"], policy_decision="ALLOW", details={"alerts": res["alerts_created"]})
         return jsonify({"ok": True, "provider": res["provider"], "events_received": res["events_received"], "alerts_created": res["alerts_created"]})
     except ValueError as e:
