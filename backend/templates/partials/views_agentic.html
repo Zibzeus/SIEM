@@ -1,0 +1,850 @@
+      <section id="v-overview" class="view active">
+        <div id="mc-triage-banner" class="mc-banner">
+          <div>
+            <span class="pill warn" id="mc-banner-badge">TRIAGE</span>
+            <span class="txt-sm txt-hi fw-600" id="mc-banner-text">Loading triage recommendations across live ClickHouse telemetry...</span>
+            <span class="txt-xs muted ml-4">Triage recommends; nothing starts until you approve.</span>
+          </div>
+          <div class="flex gap-6">
+            <button class="btn sm primary" onclick="go('triage')">Open Triage Queue</button>
+            <button class="btn sm" onclick="go('approvals')">HITL Approvals</button>
+          </div>
+        </div>
+
+        <div class="mc-layout">
+          <div>
+            <div class="mc-strip-3">
+              <div class="mc-stat-card" onclick="go('approvals')">
+                <div class="txt-xs muted fw-700">WAITING FOR YOU</div>
+                <div class="mc-num txt-warn" id="mc-waiting-cnt">0</div>
+                <div class="txt-xs muted" id="mc-waiting-sub">Pending human approval before external action</div>
+              </div>
+              <div class="mc-stat-card" onclick="go('cases')">
+                <div class="txt-xs muted fw-700">RUNNING CASES</div>
+                <div class="mc-num txt-info" id="mc-running-cnt">0</div>
+                <div class="txt-xs muted" id="mc-running-sub">Active &amp; investigating workflows</div>
+              </div>
+              <div class="mc-stat-card" onclick="go('triage')">
+                <div class="txt-xs muted fw-700">RECOMMENDED BY TRIAGE</div>
+                <div class="mc-num txt-accent" id="mc-triage-cnt">0</div>
+                <div class="txt-xs muted" id="mc-triage-sub">Devices flagged for investigation</div>
+              </div>
+            </div>
+
+            <div class="grid-2 mb-12">
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Recent Verdicts</h3>
+                  <button class="btn sm" onclick="go('cases')">All Cases</button>
+                </div>
+                <div id="mc-verdicts-list"><div class="muted txt-sm">Loading recent investigation &amp; advisory verdicts...</div></div>
+              </div>
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Runs That Stopped With an Error</h3>
+                  <button class="btn sm" onclick="go('hunt')">Deep Hunt</button>
+                </div>
+                <div id="mc-errors-list"><div class="muted txt-sm">Checking failed &amp; interrupted runs...</div></div>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi"><div class="lbl">24h Total Telemetry</div><div class="val" id="ov-total">-</div><div class="sub">ClickHouse Indexed (WIB)</div></div>
+              <div class="kpi sky"><div class="lbl">NDR Detections</div><div class="val txt-info" id="ov-ndr">-</div><div class="sub">Network Sensor Stream</div></div>
+              <div class="kpi crit"><div class="lbl">Critical + High</div><div class="val txt-crit" id="ov-ch">-</div><div class="sub">Priority Detections</div></div>
+              <div class="kpi warn"><div class="lbl">Pending HITL Gate</div><div class="val txt-warn" id="ov-apr">-</div><div class="sub">Awaiting Human Verdict</div></div>
+              <div class="kpi ok"><div class="lbl">Today's AI Spend</div><div class="val txt-ok" id="ov-cost">-</div><div class="sub">FinOps Token Guard</div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Sensor Fleet &amp; Telemetry Sources</h3>
+                  <div class="card-sub">Select an enrolled sensor or log source IP to inspect executed commands, kernel syscalls (execve/ptrace), and process tree.</div>
+                </div>
+                <div class="flex gap-8">
+                  <button class="btn sm" onclick="go('edr', document.querySelector('[data-view=edr]'))">Open EDR &amp; Kernel</button>
+                  <button class="btn sm" onclick="go('automation', document.querySelector('[data-view=automation]'))">Heartbeat Watchdog</button>
+                </div>
+              </div>
+              <div id="ov-sensor-strip" class="sensor-grid mb-10"></div>
+              <div id="ov-sources" class="chips mt-4"></div>
+              <div id="ov-hb" class="txt-sm muted mt-8"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-hdr">
+                  <h3>Top Risky Entities (RBA Score)</h3>
+                  <button class="btn sm primary" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Attack Mindmap</button>
+                </div>
+                <div class="tbl-wrap">
+                  <table><thead><tr><th>Entity IP</th><th>RBA</th><th>Alerts</th><th>Last Seen (WIB)</th></tr></thead><tbody id="ov-rba-body"></tbody></table>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-hdr">
+                  <h3>Latest NDR Detections</h3>
+                  <button class="btn sm" onclick="go('ndr', document.querySelector('[data-view=ndr]'))">View All</button>
+                </div>
+                <div class="tbl-wrap">
+                  <table><thead><tr><th>Time (WIB)</th><th>Source IP</th><th>Title</th><th>Src -&gt; Dst</th><th>Risk</th></tr></thead><tbody id="ov-ndr-body"></tbody></table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Recent AI Advisories</h3>
+                <button class="btn sm" onclick="go('approvals', document.querySelector('[data-view=approvals]'))">Review Queue</button>
+              </div>
+              <div class="tbl-wrap">
+                <table><thead><tr><th>Time (WIB)</th><th>Title</th><th>Verdict</th><th>Model</th></tr></thead><tbody id="ov-adv-body"></tbody></table>
+              </div>
+            </div>
+          </div>
+
+          <aside aria-label="Operational Health Rail">
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Agents</h3><span class="mono txt-xs muted" id="mc-agents-status">-</span></div>
+              <div id="mc-rail-agents"><div class="muted txt-xs">Loading AI &amp; EDR roles...</div></div>
+            </div>
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Connections</h3><span class="mono txt-xs muted" id="mc-conn-status">-</span></div>
+              <div id="mc-rail-conns"><div class="muted txt-xs">Loading live connectors...</div></div>
+            </div>
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Estate</h3><span class="mono txt-xs muted" id="mc-estate-status">-</span></div>
+              <div id="mc-rail-estate"><div class="muted txt-xs">Loading estate coverage...</div></div>
+            </div>
+            <div class="card mb-0">
+              <div class="card-hdr mb-6"><h3>Today (UTC+7 / WIB)</h3></div>
+              <div id="mc-rail-today"><div class="muted txt-xs">Loading model cost &amp; velocity...</div></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="v-triage" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Human-First Triage</h3>
+              <div class="card-sub">Device-grouped risk recommendations with kill-chain progression and a ranked single-detection queue.</div>
+            </div>
+            <div class="flex flex-wrap gap-6">
+              <select id="triage-tr" class="w-auto" onchange="loadTriage()">
+                <option value="24h" selected>Last 24h</option>
+                <option value="7d">Last 7d</option>
+                <option value="30d">Last 30d</option>
+              </select>
+              <button class="btn sm primary" id="tri-mode-dev" onclick="switchTriageMode('devices')">Grouped by Device</button>
+              <button class="btn sm" id="tri-mode-q" onclick="switchTriageMode('queue')">Single Detections</button>
+              <button class="btn sm" onclick="loadTriage()">Refresh</button>
+            </div>
+          </div>
+
+          <div id="tri-devices-pane">
+            <div class="subtabs" id="tri-bucket-tabs">
+              <button class="subtab active" data-bucket="recommended" onclick="setTriageBucket('recommended', this)">Recommended (<span id="tri-cnt-recommended">0</span>)</button>
+              <button class="subtab" data-bucket="needs_look" onclick="setTriageBucket('needs_look', this)">Needs a look (<span id="tri-cnt-needs_look">0</span>)</button>
+              <button class="subtab" data-bucket="watching" onclick="setTriageBucket('watching', this)">Watching (<span id="tri-cnt-watching">0</span>)</button>
+              <button class="subtab" data-bucket="not_a_concern" onclick="setTriageBucket('not_a_concern', this)">Not a concern (<span id="tri-cnt-not_a_concern">0</span>)</button>
+              <button class="subtab" data-bucket="investigating" onclick="setTriageBucket('investigating', this)">Investigating (<span id="tri-cnt-investigating">0</span>)</button>
+            </div>
+            <div id="tri-devices-list"><div class="muted txt-sm">Loading device triage groups from ClickHouse...</div></div>
+          </div>
+
+          <div id="tri-queue-pane" class="hidden">
+            <div class="triage-split">
+              <div class="tbl-wrap scroll-360">
+                <table>
+                  <thead><tr><th>Risk</th><th>Detection</th><th>Entity</th><th>Source</th><th>Count</th></tr></thead>
+                  <tbody id="tri-queue-tb"><tr><td colspan="5" class="muted">Loading queue...</td></tr></tbody>
+                </table>
+              </div>
+              <div id="tri-queue-detail" class="subcard"><div class="muted txt-sm">Select a detection candidate on the left to inspect its structured signal summary.</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-cases" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Investigations Workbench</h3>
+              <div class="card-sub">Edit investigations, inspect timelines &amp; SLA, and collect multiple detections directly from Correlation Rules &amp; Retrospection Rules.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="toggleNewInvestigationForm()">+ New Investigation</button>
+              <button class="btn sm" onclick="go('correlations', document.querySelector('[data-view=correlations]'));switchTab('corr','corr-stories-tab',null)">Browse Correlation Stories</button>
+              <button class="btn sm" onclick="loadCases()">Refresh</button>
+            </div>
+          </div>
+
+          <div id="inv-create-box" class="subcard mb-12 hidden">
+            <div class="card-hdr mb-8">
+              <h4 class="m-0">Open New Investigation &amp; Collect Detections</h4>
+              <button class="btn sm" onclick="toggleNewInvestigationForm(false)">Cancel</button>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Investigation Title</label><input id="inv-new-title" type="text" placeholder="e.g. Multi-Stage Host &amp; NDR Intrusion" /></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Severity</label><select id="inv-new-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+                <div class="field"><label>Primary Entity IP (optional)</label><input id="inv-new-ip" type="text" placeholder="Auto-filled from selected detections or enter IP" /></div>
+              </div>
+            </div>
+            <div class="field"><label>Hypothesis / Summary</label><textarea id="inv-new-summary" rows="2" placeholder="Describe the investigation scope, suspected attack vector, or hypothesis..."></textarea></div>
+            <div class="field">
+              <label>Collect Detections from Correlation &amp; Retrospection Rules (optional multi-select):</label>
+              <div id="inv-new-corr-list" class="inv-picker"><span class="muted txt-sm">Loading correlated &amp; retrospective detections...</span></div>
+            </div>
+            <div class="flex gap-8">
+              <button class="btn primary sm" onclick="saveNewInvestigation()">Create Investigation</button>
+              <button class="btn sm" onclick="toggleNewInvestigationForm(false)">Close</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="case-kpis"></div>
+
+          <div class="inv-workbench">
+            <div>
+              <div class="flex gap-6 mb-8">
+                <select id="inv-filter-status" onchange="renderInvestigationList()" class="w-auto">
+                  <option value="">All Status</option>
+                  <option value="ACTIVE">Active (Open / Investigating)</option>
+                  <option value="OPEN">OPEN</option>
+                  <option value="INVESTIGATING">INVESTIGATING</option>
+                  <option value="CONTAINED">Concluded / Contained</option>
+                  <option value="RESOLVED">Resolved / Verdict</option>
+                  <option value="STOPPED">Stopped</option>
+                </select>
+                <input id="inv-filter-q" type="text" class="flex-1" placeholder="Filter ID, title, or IP..." oninput="renderInvestigationList()" />
+              </div>
+              <div id="cases-list" class="inv-list"><div class="muted txt-sm">Loading investigations...</div></div>
+              <div class="subcard mt-8">
+                <div class="txt-xs fw-700 muted mb-4">RECENTLY ENDED</div>
+                <div id="cases-recently-ended" class="txt-xs muted">No concluded cases yet.</div>
+              </div>
+            </div>
+
+            <div id="inv-detail-pane" class="subcard">
+              <div class="muted txt-sm">Select an investigation on the left or click "+ New Investigation" to open one and collect Correlation / Retrospection detections.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-approvals" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>HITL Approval Gate</h3>
+              <div class="card-sub">All write/containment actions (Host Isolation, Firewall Block, Exposure Remediation) require human analyst approval.</div>
+            </div>
+            <button class="btn primary" onclick="loadApprovals()">Refresh Queue</button>
+          </div>
+          <div class="tbl-wrap">
+            <table style="min-width:960px">
+              <thead>
+                <tr>
+                  <th style="min-width:145px">Created (WIB) / Status</th>
+                  <th style="min-width:220px">Detection &amp; Evidence</th>
+                  <th style="min-width:160px">Proposed Action &amp; Tier</th>
+                  <th style="min-width:250px">AI Verdict &amp; Summary</th>
+                  <th style="min-width:195px">Human Decision</th>
+                </tr>
+              </thead>
+              <tbody id="apr-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-hunt" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Threat Hunt, Autonomous Deep Hunt &amp; Period Comparison</h3>
+              <div class="card-sub">On-demand hypothesis-driven hunting across SIEM logs, EDR commands, and NDR metadata with bounded LLM rounds and budget caps.</div>
+            </div>
+          </div>
+
+          <div class="subtabs">
+            <button class="subtab active" data-tab="hunt-std-tab" onclick="switchTab('hunt','hunt-std-tab',this)">Indicators &amp; Standard Hunt</button>
+            <button class="subtab" data-tab="hunt-deep-tab" onclick="switchTab('hunt','hunt-deep-tab',this); loadDeepHuntsList()">Deep Hunt (Multi-Round)</button>
+            <button class="subtab" data-tab="hunt-cmp-tab" onclick="switchTab('hunt','hunt-cmp-tab',this)">Metric Comparison</button>
+          </div>
+
+          <details class="disclosure-box">
+            <summary><span>What this checks &amp; What it cannot see</span><span class="mono txt-xs muted">Expand boundaries</span></summary>
+            <div class="disclosure-grid">
+              <div><b class="txt-ok">What this checks:</b><div class="muted mt-4">Indexed syslog/CEF/EDR alerts, ExtraHop NDR detections, Shadow-AI / external API indicators, attack-map pairs, and baseline vs current volume comparisons inside ClickHouse.</div></div>
+              <div><b class="txt-warn">What it cannot see:</b><div class="muted mt-4">Unmonitored east-west traffic without NDR spans, deleted local host logs before agent enrollment, or encrypted DNS/DoH payloads where only destination IP metadata is visible.</div></div>
+            </div>
+          </details>
+
+          <div id="hunt-std-tab" class="tab-pane active">
+            <div class="flex flex-wrap gap-8 items-end mb-12">
+              <div class="field min-w-160">
+                <label>Hunt Focus</label>
+                <select id="hunt-type">
+                  <option value="indicators">Indicators &amp; Anomalies</option>
+                  <option value="attack_map">Attack Map (Src → Dst)</option>
+                  <option value="shadow_ai">Shadow AI &amp; LLM Exfil</option>
+                  <option value="new_rare_connections">New &amp; Rare Connections</option>
+                  <option value="top_10">Top 10 Active Rules</option>
+                </select>
+              </div>
+              <div class="field flex-1 min-w-200"><label>Filter Query / Entity (optional)</label><input id="hunt-q" type="text" placeholder="e.g. 10.100.31.111, ssh, T1003, openai..." /></div>
+              <div class="field w-auto"><label>Window</label><select id="hunt-tr"><option value="24h" selected>24h</option><option value="7d">7d</option><option value="30d">30d</option></select></div>
+              <button class="btn primary" onclick="runStdHunt()">Run On-Demand Hunt</button>
+            </div>
+            <div id="hunt-std-out" class="muted txt-sm">Select a Hunt Focus and click "Run On-Demand Hunt" — nothing polls in the background.</div>
+          </div>
+
+          <div id="hunt-deep-tab" class="tab-pane">
+            <div class="subcard mb-12">
+              <div class="flex flex-wrap gap-8 items-end">
+                <div class="field flex-1 min-w-200"><label>Hunt Hypothesis / Request</label><input id="dh-req" type="text" placeholder="e.g. Check lateral SSH movement and credential dumping on internal endpoints over last 7 days" /></div>
+                <div class="field w-auto"><label>Max Rounds</label><input id="dh-rounds" type="number" min="1" max="5" value="3" class="mono" /></div>
+                <div class="field w-auto"><label>Budget Cap ($)</label><input id="dh-budget" type="number" step="0.1" min="0.1" max="10" value="1.0" class="mono" /></div>
+                <div class="field w-auto"><label>Window</label><select id="dh-tr"><option value="24h">24h</option><option value="7d" selected>7d</option><option value="30d">30d</option></select></div>
+                <button class="btn primary" onclick="runDeepHunt()">Start Deep Hunt</button>
+              </div>
+            </div>
+            <div class="dh-grid">
+              <div class="subcard scroll-360" id="dh-list"><div class="muted txt-sm">Loading Deep Hunt sessions...</div></div>
+              <div class="subcard" id="dh-detail"><div class="muted txt-sm">Select a Deep Hunt session or start a new bounded run.</div></div>
+            </div>
+          </div>
+
+          <div id="hunt-cmp-tab" class="tab-pane">
+            <div class="flex flex-wrap gap-8 items-end mb-12">
+              <div class="field flex-1 min-w-200"><label>1. Scope (IP, rule, or blank for all estate)</label><input id="cmp-scope" type="text" placeholder="All estate or entity IP / keyword" /></div>
+              <div class="field w-auto"><label>2. Current Period (hours)</label><input id="cmp-pa" type="number" min="1" max="720" value="24" class="mono" /></div>
+              <div class="field w-auto"><label>Baseline Period (hours)</label><input id="cmp-pb" type="number" min="1" max="720" value="24" class="mono" /></div>
+              <div class="field w-auto"><label>3. Comparison Approach</label><select id="cmp-approach"><option value="volume_and_entities">Volume &amp; Entity Delta</option><option value="severity_shift">Severity Distribution Shift</option></select></div>
+              <button class="btn primary" onclick="runComparison()">Run Comparison</button>
+            </div>
+            <div id="hunt-cmp-out" class="muted txt-sm">Build a period comparison above to measure telemetry deltas without fabricated root causes.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-context-graph" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Unified Context Graph &amp; Path Analysis</h3>
+              <div class="card-sub">Estate-wide entity relationships across Devices, IPs, Users, Workloads, and Threat Indicators.</div>
+            </div>
+            <div class="flex flex-wrap gap-6">
+              <button class="btn sm primary" id="cg-mode-graph" onclick="toggleContextView('graph')">Graph</button>
+              <button class="btn sm" id="cg-mode-table" onclick="toggleContextView('table')">Table</button>
+              <button class="btn sm" onclick="loadContextGraph()">Refresh</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-8 items-end mb-12">
+            <div class="field w-auto"><label>Time Window</label><select id="cg-tr" onchange="loadContextGraph()"><option value="24h">24h</option><option value="7d" selected>7d</option><option value="30d">30d</option></select></div>
+            <div class="field w-auto"><label>Scope</label><select id="cg-scope" onchange="loadContextGraph()"><option value="all">All Traffic &amp; Alerts</option><option value="critical">Critical / High Only</option></select></div>
+            <div class="field w-auto"><label>Entity Type</label><select id="cg-etype" onchange="loadContextGraph()"><option value="all">All Types</option><option value="device">Device</option><option value="ip">IP Address</option><option value="user">User</option><option value="workload">Workload / Pod</option><option value="domain">Domain / Rule</option></select></div>
+            <div class="field flex-1 min-w-200"><label>Search Entity</label><input id="cg-q" type="text" placeholder="Search IP, hostname, user..." onkeydown="if(event.key==='Enter') loadContextGraph()" /></div>
+            <button class="btn primary" onclick="loadContextGraph()">Apply</button>
+          </div>
+
+          <div class="cg-layout">
+            <div>
+              <div id="cg-svg-wrap" class="cg-canvas-wrap">
+                <div class="cg-toolbar">
+                  <div class="falcon-legend">
+                    <span><i class="f-dot" style="background:#0D9488"></i>Device / Workload</span>
+                    <span><i class="f-dot" style="background:#38BDF8"></i>IP Address</span>
+                    <span><i class="f-dot" style="background:#A78BFA"></i>User / Domain</span>
+                    <span><i class="f-dot" style="background:#EF4444"></i>Critical</span>
+                    <span><i class="f-dot" style="background:#F59E0B"></i>Shortest Path / Drift</span>
+                  </div>
+                  <div class="flex items-center gap-4">
+                    <button class="btn sm" type="button" onclick="cgZoom(0.8)" title="Zoom Out">-</button>
+                    <span class="mono txt-xs muted" id="cg-zoom-pct">100%</span>
+                    <button class="btn sm" type="button" onclick="cgZoom(1.25)" title="Zoom In">+</button>
+                    <button class="btn sm" type="button" onclick="cgFit()" title="Fit Graph">Fit</button>
+                    <button class="btn sm" type="button" onclick="cgReset()" title="Reset Camera &amp; Clear Path">Reset</button>
+                  </div>
+                </div>
+                <div id="cg-svg" class="cg-stage" title="Scroll to zoom, drag to pan, click node to inspect"><div class="p-10 muted txt-sm">Loading Context Graph...</div></div>
+              </div>
+              <div id="cg-table-wrap" class="tbl-wrap hidden">
+                <table><thead><tr><th>Node ID</th><th>Type</th><th>Label</th><th>Risk</th><th>Events</th><th>Status</th></tr></thead><tbody id="cg-table-tb"></tbody></table>
+              </div>
+              <div class="subcard mt-10">
+                <div class="flex flex-wrap gap-8 items-end">
+                  <div class="field flex-1 min-w-160"><label>Path Analysis: Source Node</label><select id="cg-path-src"></select></div>
+                  <div class="field flex-1 min-w-160"><label>Target Node</label><select id="cg-path-dst"></select></div>
+                  <button class="btn sm primary" onclick="runContextPathAnalysis()">Find Shortest Path</button>
+                </div>
+                <div id="cg-path-out" class="mono txt-xs muted mt-6">Select source and target nodes to trace shortest hop path.</div>
+              </div>
+            </div>
+            <aside class="subcard">
+              <h4 class="m-0 mb-8">Estate &amp; Selected Entity</h4>
+              <div id="cg-rail"><div class="muted txt-xs">Click any node in Graph or Table to inspect entity telemetry and pivot actions.</div></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-advisor" class="view">
+        <div class="subtabs">
+          <button class="subtab active" data-tab="adv-chat-tab" onclick="switchTab('adv','adv-chat-tab',this)">Copilot &amp; Orchestrator</button>
+          <button class="subtab" data-tab="adv-agents-tab" onclick="switchTab('adv','adv-agents-tab',this);loadAgentsStudio()">L1–L3 Agent Studio</button>
+          <button class="subtab" data-tab="adv-mcp-tab" onclick="switchTab('adv','adv-mcp-tab',this);loadMcpRegistry()">MCP Servers (Per-Source)</button>
+          <button class="subtab" data-tab="adv-rag-tab" onclick="switchTab('adv','adv-rag-tab',this);loadRagDocs()">RAG Knowledge Base</button>
+          <button class="subtab" data-tab="adv-skills-tab" onclick="switchTab('adv','adv-skills-tab',this)">SKILL.md Playbooks</button>
+        </div>
+
+        <div id="adv-chat-tab" class="tab-pane active">
+          <div class="agentic-shell">
+            <div class="card mb-0">
+              <div class="card-hdr">
+                <div>
+                  <h3>Agentic Investigation Stream</h3>
+                  <div class="card-sub">Phase 1–3 Orchestration: L1 Triage -> L2 Scoped MCP (NDR/EDR/ITDR) -> RAG Knowledge Base + Live Internet Fallback -> L3 / SOC Manager Frontier + Policy Gate.</div>
+                </div>
+                <div class="flex flex-wrap gap-6 items-center">
+                  <select id="chat-mode" class="w-auto" title="Execution Mode">
+                    <option value="copilot">Copilot (Single Agent)</option>
+                    <option value="orchestrator">Tiered Orchestrator (L1 -&gt; L2 -&gt; L3/Manager)</option>
+                  </select>
+                  <select id="chat-web-mode" class="w-auto" title="Live Internet Search Fallback">
+                    <option value="auto">Auto Fallback (RAG -&gt; Web)</option>
+                    <option value="always">Always Check Internet</option>
+                    <option value="off">Internal Only (Offline)</option>
+                  </select>
+                </div>
+              </div>
+              <div id="chat-box" class="agentic-stream">
+                <div class="msg ai">Rastro Agentic SOC ready. Ask about any host, IP, CVE, MITRE technique, PQC posture, or run full L1-L3 orchestration with RAG + Internet Threat Intel fallback.</div>
+              </div>
+              <div class="search-row">
+                <input id="chat-in" type="text" class="search-input" placeholder="Ask about threats, recent CVEs (e.g. CVE-2024-3094), host IPs, SOPs, or run Orchestrator..." onkeydown="if(event.key==='Enter') sendChat()" />
+                <button class="btn primary" onclick="sendChat()">Run Investigation</button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-12">
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>SOP &amp; Playbooks</h3>
+                  <select id="chat-skill" class="w-auto"></select>
+                </div>
+                <div class="txt-xs fw-700 muted mb-6">QUICK INVESTIGATION PROMPTS</div>
+                <button class="playbook-btn" onclick="sendChat('Summarize all NDR and endpoint detections over the past 24h and highlight primary threats')"><span>Triage NDR &amp; Endpoint Detections (24h)</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('Investigate CVE-2024-3094 and check live Internet advisories vs exposed assets')"><span>Check Recent CVE + Live Internet Intel</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('Summarize Post-Quantum Cryptography (PQC CBOM) readiness, HNDL risks, and top CISA KEV CVEs')"><span>Audit PQC HNDL &amp; Top CISA KEVs</span><span class="mono txt-sm muted">RUN</span></button>
+                <button class="playbook-btn" onclick="sendChat('What are the top priority incident response actions for the SOC right now?')"><span>Prioritize Active SOC Response Queue</span><span class="mono txt-sm muted">RUN</span></button>
+              </div>
+
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Executive Briefing &amp; MCP</h3>
+                  <div class="flex flex-wrap gap-6">
+                    <button class="btn sm primary" onclick="genReport()">Generate 24h</button>
+                    <button class="btn sm good" onclick="openExecReport(false)">HTML / PDF</button>
+                    <button class="btn sm" onclick="openExecReport(true)">.html</button>
+                  </div>
+                </div>
+                <div id="exec-out" class="detail-box ai-rich scroll-170 mb-10">Click "Generate 24h" or open a standalone printable HTML report.</div>
+                <div class="txt-xs fw-700 muted mb-4">MCP CLIENT CONFIG (29 READ-ONLY TOOLS · 5 SCOPED SERVERS)</div>
+                <div id="mcp-snippet" class="detail-box mono mt-0"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-agents-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>L1–L3 Custom AI Agents (Scoped MCP &amp; Model Portfolio)</h3>
+                  <div class="card-sub">Assign cheap fast models (e.g. DeepSeek / Flash) for L1/NDR engineers and Frontier models (Claude / GPT / Gemini Pro) for L3 &amp; SOC Manager, with strict per-source MCP access.</div>
+                </div>
+                <button class="btn sm" onclick="loadAgentsStudio()">Refresh</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Agent / Tier &amp; Model</th><th>Scoped MCP &amp; Tools</th><th>Flags</th><th>Actions</th></tr></thead>
+                  <tbody id="ag-body"></tbody>
+                </table>
+              </div>
+              <div class="search-row mt-12">
+                <input id="ag-run-prompt" type="text" class="search-input" value="Run scoped security analysis on active alerts, command lines, and SLA posture." placeholder="Task prompt for selected agent..." />
+              </div>
+              <div id="agent-run-out" class="detail-box ai-rich scroll-340 hidden"></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>+ Create / Edit Scoped Agent</h3></div>
+              <input id="ag-id" type="hidden" />
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Agent Name</label><input id="ag-name" type="text" placeholder="e.g. Network Engineer (ExtraHop Only)" /></div>
+                <div class="field"><label>SOC Tier / Role</label>
+                  <select id="ag-tier">
+                    <option value="L1">L1 — Triage Analyst</option>
+                    <option value="L2" selected>L2 — Domain Specialist</option>
+                    <option value="L3">L3 — Threat Hunter</option>
+                    <option value="MANAGER">MANAGER — SOC Orchestrator</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field">
+                  <label>Connected Endpoint Slot</label>
+                  <select id="ag-slot" onchange="onAgentSlotChange()">
+                    <option value="triage">Triage (Default Endpoint)</option>
+                    <option value="investigation" selected>Investigation (Default / Reasoning)</option>
+                    <option value="frontier">Frontier (L3 / SOC Manager)</option>
+                    <option value="local_private">Local Private (Air-Gapped Ollama)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="flex justify-between items-center">
+                    <span>Verified Model Selection</span>
+                    <button type="button" class="btn sm" onclick="syncAgentSlotModels()">Sync Models</button>
+                  </label>
+                  <select id="ag-model-override" onchange="onAgentModelSelectChange()">
+                    <option value="">Use Connected Endpoint Default</option>
+                  </select>
+                  <input id="ag-model-override-custom" type="text" class="model-custom-inp hidden" placeholder="Custom model ID..." />
+                </div>
+              </div>
+              <div id="ag-endpoint-status" class="mono txt-xs muted mb-8">Connected endpoint: loading from AI Settings...</div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Tenant Scope (* = All)</label><input id="ag-tenant" type="text" value="*" /></div>
+                <div class="field"><label>Trigger Mode</label>
+                  <select id="ag-trig"><option value="manual">Manual / On-Demand</option><option value="manual_and_alert">Manual + Alert Hook</option><option value="manual_and_scheduled">Manual + Scheduler</option></select>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-12 mb-8">
+                <label class="chk-inline"><input type="checkbox" id="ag-allow-rag" checked /> Query RAG Knowledge Base</label>
+                <label class="chk-inline"><input type="checkbox" id="ag-allow-web" checked /> Allow Live Internet Fallback</label>
+              </div>
+              <div class="field"><label>Allowed MCP Servers (Least-Privilege Data Scope)</label><div id="ag-mcp-box" class="chips mt-4"></div></div>
+              <div class="field"><label>Bound SKILL.md Playbooks</label><div id="ag-skills-box" class="chips mt-4"></div></div>
+              <div class="field"><label>Allowed Tools (Filtered by MCP Scopes)</label><div id="ag-tools-box" class="chips mt-4"></div></div>
+              <div class="field"><label>Agent System Prompt &amp; Persona</label><textarea id="ag-sys" rows="3" placeholder="Describe this agent's role, constraints, and escalation criteria..."></textarea></div>
+              <div class="flex gap-8">
+                <button class="btn primary" onclick="saveCustomAgent()">Save Custom Agent</button>
+                <button class="btn" onclick="resetAgentForm()">Clear Form</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-mcp-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Native Per-Source Scoped MCP Servers (Phase 1–3 Tool Layer)</h3>
+                <div class="card-sub">Dedicated JSON-RPC 2.0 MCP endpoints per security source so desktop analysts (Claude, Cursor, Gemini CLI) or L2 agents only access authorized domain tools.</div>
+              </div>
+              <button class="btn sm" onclick="loadMcpRegistry()">Refresh</button>
+            </div>
+            <div class="tbl-wrap mb-12">
+              <table>
+                <thead><tr><th>Domain Server</th><th>Endpoint URL</th><th>Allowed Tools</th><th>Phase 1 Client Config</th></tr></thead>
+                <tbody id="mcp-native-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>External Remote MCP Server Registry</h3></div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Server</th><th>Category</th><th>URL / Auth</th><th>Cached Tools</th><th>Actions</th></tr></thead>
+                  <tbody id="mcp-remote-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>+ Register / Edit External MCP Server</h3></div>
+              <input id="mcp-rem-id" type="hidden" />
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Server Name</label><input id="mcp-rem-name" type="text" placeholder="e.g. ExtraHop Reveal(x) MCP" /></div>
+                <div class="field"><label>Category</label><select id="mcp-rem-cat"><option value="NDR">NDR</option><option value="EDR">EDR</option><option value="ITDR">ITDR</option><option value="Exposure">Exposure</option><option value="SIEM">SIEM / Threat Intel</option></select></div>
+              </div>
+              <div class="grid-2 gap-8 items-end">
+                <div class="field"><label>JSON-RPC 2.0 Endpoint URL</label><input id="mcp-rem-url" type="text" placeholder="https://mcp.internal.local/mcp" /></div>
+                <div class="field pb-4"><label class="chk-inline"><input type="checkbox" id="mcp-rem-tls" checked /> Verify TLS Certificate</label></div>
+              </div>
+              <div id="mcp-rem-auth-box" class="auth-box"></div>
+              <input id="mcp-rem-tok" type="hidden" />
+              <div class="flex flex-wrap gap-8">
+                <button class="btn primary sm" onclick="saveRemoteMcpServer()">Save Remote MCP Server</button>
+                <button class="btn sm" onclick="testInlineAuth('mcp')">Test Auth</button>
+                <button class="btn sm" onclick="resetRemoteMcpForm()">Clear</button>
+              </div>
+              <div id="mcp-rem-auth-out" class="banner-info mt-8"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-rag-tab" class="tab-pane">
+          <div class="grid-2 mb-12">
+            <div class="card mb-0">
+              <div class="card-hdr"><h3>+ Add Document to RAG Knowledge Base</h3></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Document Title</label><input id="rag-title" type="text" placeholder="e.g. Incident Escalation Matrix &amp; Runbook" /></div>
+                <div class="grid-2 gap-6">
+                  <div class="field"><label>Category</label><select id="rag-cat"><option value="sop_playbook">SOP / Playbook</option><option value="architecture">Network &amp; Architecture</option><option value="threat_intel">Threat Advisory / CVE</option><option value="compliance">Policy &amp; Compliance</option></select></div>
+                  <div class="field"><label>Domain Tags</label><input id="rag-tags" type="text" value="siem,ndr,edr" placeholder="ndr,edr,itdr,siem" /></div>
+                </div>
+              </div>
+              <div class="field">
+                <label>Upload File (.md, .txt, .pdf, .json, .yaml)</label>
+                <div class="flex gap-8 items-center flex-wrap">
+                  <input id="rag-file" type="file" accept=".md,.txt,.pdf,.json,.yaml,.yml,.html" class="w-auto" />
+                  <button class="btn good sm" onclick="uploadRagDoc()">Upload &amp; Index File</button>
+                </div>
+              </div>
+              <div class="field"><label>Or Paste Document Content Directly</label><textarea id="rag-content" rows="5" placeholder="Paste internal SOPs, network topology, vendor advisories, or escalation steps..."></textarea></div>
+              <button class="btn primary sm" onclick="saveRagTextDoc()">Index Pasted Document</button>
+            </div>
+
+            <div class="card mb-0">
+              <div class="card-hdr"><h3>RAG Context &amp; Live Internet Fallback Tester</h3></div>
+              <div class="card-sub mb-8">Test hybrid RAG retrieval first; if internal docs lack recent CVE/advisory data, test live Internet fallback (NVD, OSV.dev, Bing, GitHub Advisories).</div>
+              <div class="search-row mb-8">
+                <input id="rag-test-q" type="text" class="search-input" placeholder="Query RAG + Internet (e.g. CVE-2024-3094 or ExtraHop containment)..." onkeydown="if(event.key==='Enter') testRagAndWebSearch()" />
+                <button class="btn primary sm" onclick="testRagAndWebSearch()">Test RAG + Web</button>
+              </div>
+              <div id="rag-test-out" class="detail-box scroll-240">Enter a query above to inspect matching internal RAG chunks and live Internet advisories.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Indexed RAG Knowledge Base Library</h3>
+              <button class="btn sm" onclick="loadRagDocs()">Refresh</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Document Title</th><th>Category &amp; Tags</th><th>Chunks / Size</th><th>Updated (WIB)</th><th>Actions</th></tr></thead>
+                <tbody id="rag-docs-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="adv-skills-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>SOC SOP Playbooks (SKILL.md Studio)</h3>
+                <div class="card-sub">Create SOPs from templates or upload .md files, then bind them to Custom AI Agents and Agentic SOC.</div>
+              </div>
+              <div class="flex flex-wrap gap-8">
+                <select id="skill-edit-sel" onchange="loadSkillEditor()"></select>
+                <button class="btn primary" onclick="saveSkillEditor()">Save Skill</button>
+                <button class="btn danger" onclick="deleteSkillEditor()">Delete Skill</button>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; padding:10px; background:var(--input-bg); border:1px solid var(--border); border-radius:7px;">
+              <input id="sk-new-name" type="text" placeholder="New skill name (e.g. ransomware-ir)" class="w-220" />
+              <select id="sk-new-tpl" class="w-auto">
+                <option value="triage">Template: Alert Triage SOP</option>
+                <option value="edr_hunt">Template: EDR &amp; IOA Hunt SOP</option>
+                <option value="ransomware_ir">Template: Ransomware Containment</option>
+                <option value="compliance_audit">Template: Compliance Audit SOP</option>
+              </select>
+              <button class="btn good" onclick="createNewSkill()">+ Create Skill</button>
+              <label class="btn m-0">Upload .md <input type="file" accept=".md,.txt" style="display:none" onchange="uploadSkillFile(this)" /></label>
+            </div>
+            <textarea id="skill-editor" rows="12" class="mono w-full"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-reports" class="view">
+        <div class="card mb-10">
+          <div class="subtabs mb-0">
+            <button class="subtab active" data-tab="rep-3col-tab" onclick="switchTab('rep','rep-3col-tab',this); loadReportSnapshots()">Provenance-Verified Case &amp; Platform Reports</button>
+            <button class="subtab" data-tab="rep-unified-tab" onclick="switchTab('rep','rep-unified-tab',this)">Unified Multi-Module Export (1d–30d)</button>
+          </div>
+        </div>
+
+        <div id="rep-3col-tab" class="tab-pane active">
+          <div class="card mb-10">
+            <div class="card-hdr mb-0">
+              <div>
+                <h3>Provenance-Verified Reports</h3>
+                <div class="card-sub">Immutable HTML snapshots with SHA-256 source and document checksums to detect post-report case drift.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <select id="rep-snap-src-type" class="w-auto">
+                  <option value="unified">Unified Platform Snapshot</option>
+                  <option value="case">Single Case Snapshot</option>
+                </select>
+                <select id="rep-snap-case-id" class="w-auto"></select>
+                <select id="rep-snap-days" class="w-auto">
+                  <option value="1">1d Window</option>
+                  <option value="7" selected>7d Window</option>
+                  <option value="14">14d Window</option>
+                  <option value="30">30d Window</option>
+                </select>
+                <button class="btn primary sm" onclick="createReportSnapshot()">+ Write Snapshot</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rep3-grid">
+            <div class="card">
+              <div class="flex gap-6 mb-8">
+                <input id="rep-snap-q" type="text" placeholder="Filter report title or ID..." oninput="loadReportSnapshots()" />
+              </div>
+              <div id="rep-snap-list" class="scroll-360"><div class="muted txt-sm">Loading saved reports...</div></div>
+            </div>
+            <div class="card">
+              <div id="rep-snap-center"><div class="muted txt-sm">Select a saved report on the left or click "+ Write Snapshot" to generate a checksummed HTML report.</div></div>
+            </div>
+            <div class="card">
+              <h4 class="m-0 mb-8">Provenance &amp; Integrity</h4>
+              <div id="rep-snap-prov"><div class="muted txt-xs">Select a report to verify Source checksum and Document checksum.</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="rep-unified-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Unified Multi-Module Security Reports</h3>
+                <div class="card-sub">Aggregate SIEM/NDR, EDR/IOA/RTR, Exposure/CIS, PQC CBOM, CWPP, MITRE/SOAR &amp; Governance into one customizable report.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <button class="btn primary sm" onclick="loadUnifiedReport()">Generate Preview</button>
+                <button class="btn good sm" onclick="openUnifiedReport('html', false)">Open HTML / Print PDF</button>
+                <button class="btn sm" onclick="openUnifiedReport('html', true)">Download .html</button>
+                <button class="btn sm" onclick="openUnifiedReport('json', true)">Download .json</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-8 mb-10">
+              <span class="txt-xs fw-700 muted">TIMEFRAME:</span>
+              <div class="flex flex-wrap gap-6" id="rep-presets">
+                <button class="btn sm" data-days="1" onclick="setReportDays(1, this)">Last 1 Day</button>
+                <button class="btn sm primary" data-days="7" onclick="setReportDays(7, this)">Last 7 Days</button>
+                <button class="btn sm" data-days="14" onclick="setReportDays(14, this)">Last 14 Days</button>
+                <button class="btn sm" data-days="21" onclick="setReportDays(21, this)">Last 21 Days</button>
+                <button class="btn sm" data-days="30" onclick="setReportDays(30, this)">Last 30 Days</button>
+              </div>
+              <div class="flex items-center gap-6">
+                <span class="txt-xs muted">Custom Days (1-90):</span>
+                <input id="rep-custom-days" type="number" min="1" max="90" value="7" class="w-auto mono" />
+                <button class="btn sm" onclick="setReportDays(document.getElementById('rep-custom-days').value, null)">Apply</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-12 mb-8">
+              <span class="txt-xs fw-700 muted">MODULES:</span>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="siem" checked /> SIEM &amp; NDR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="edr" checked /> EDR &amp; RTR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="exposure" checked /> Exposure &amp; CIS</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="pqc" checked /> PQC CBOM</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="cwpp" checked /> CWPP Cloud/K8s</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="mitre_soar" checked /> MITRE, Cases &amp; SOAR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="governance" checked /> Governance &amp; FinOps</label>
+              <label class="flex items-center gap-4 txt-sm txt-accent"><input type="checkbox" id="rep-include-ai" /> Include AI Executive Narrative</label>
+            </div>
+
+            <div class="txt-xs muted mono" id="rep-meta">Select timeframe and click "Generate Preview" or open printable HTML/PDF.</div>
+          </div>
+
+          <div class="kpi-grid" id="rep-kpis">
+            <div class="kpi"><div class="lbl">Alerts in Window</div><div class="val" id="rk-alerts">-</div><div class="sub" id="rk-alerts-sub">SIEM + NDR</div></div>
+            <div class="kpi"><div class="lbl">EDR Sensors</div><div class="val" id="rk-edr">-</div><div class="sub" id="rk-edr-sub">IOA Hits: -</div></div>
+            <div class="kpi crit"><div class="lbl">Open Exposure</div><div class="val txt-crit" id="rk-exp">-</div><div class="sub" id="rk-exp-sub">Crit/High: -</div></div>
+            <div class="kpi ok"><div class="lbl">PQC Readiness</div><div class="val txt-accent" id="rk-pqc">-</div><div class="sub" id="rk-pqc-sub">HNDL Risk: -</div></div>
+            <div class="kpi"><div class="lbl">CWPP Workloads</div><div class="val" id="rk-cwpp">-</div><div class="sub" id="rk-cwpp-sub">Privileged: -</div></div>
+            <div class="kpi ok"><div class="lbl">Compliance Score</div><div class="val txt-ok" id="rk-comp">-</div><div class="sub" id="rk-comp-sub">Audit: -</div></div>
+          </div>
+
+          <div class="grid-2" id="rep-preview-grid">
+            <div class="card"><div class="muted txt-sm">Loading unified platform security report preview...</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-slides" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Executive &amp; Board Slide Deck Builder (.pptx)</h3>
+              <div class="card-sub">Generate structured briefings with Speaker Notes directly from verified Investigation Cases and export as PowerPoint (.pptx).</div>
+            </div>
+            <div class="flex gap-6">
+              <button class="btn sm" onclick="loadSlidesView()">Refresh</button>
+            </div>
+          </div>
+          <div class="subcard mb-12">
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Deck Title</label><input id="sl-title" type="text" placeholder="e.g. Q4 Security Incident &amp; Exposure Executive Briefing" /></div>
+              <div class="field"><label>Audience</label><input id="sl-audience" type="text" value="Board &amp; Executive Leadership" /></div>
+            </div>
+            <div class="field">
+              <label>Select Investigations to Include:</label>
+              <div id="sl-case-picker" class="flex flex-wrap gap-8"></div>
+            </div>
+            <button class="btn primary sm" onclick="generateSlideDeck()">Generate Slide Deck</button>
+          </div>
+          <div class="dh-grid">
+            <div class="subcard scroll-360" id="sl-list"><div class="muted txt-sm">Loading slide decks...</div></div>
+            <div class="subcard" id="sl-preview"><div class="muted txt-sm">Select a slide deck or click "Generate Slide Deck" to preview slides, speaker notes, and download .pptx.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-replay" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Forensic Step-by-Step Replay</h3>
+              <div class="card-sub">Immutable timeline of agent actions, policy gate checks, HITL decisions, and case milestones from audit_ledger.</div>
+            </div>
+            <div class="flex gap-6">
+              <input id="rp-case-filter" type="text" class="w-auto mono" placeholder="Filter Case / Target ID..." />
+              <button class="btn sm primary" onclick="loadReplayView()">Load Replay</button>
+            </div>
+          </div>
+          <div id="rp-timeline"><div class="muted txt-sm">Loading audit &amp; tool-call replay timeline...</div></div>
+        </div>
+      </section>
+
+      <section id="v-tech-stack" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>How RastroSOC is Built — Architecture &amp; Guardrails</h3>
+              <div class="card-sub">Core operational principles: telemetry from ClickHouse &amp; wire/host seams, structured agentic cases, and strict human approval for external changes.</div>
+            </div>
+          </div>
+          <div class="ts-pillar-grid">
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 1</div><div class="fw-600 txt-hi mt-4">Evidence from ClickHouse, EDR &amp; Wire</div><div class="txt-xs muted mt-4">No invented logs or synthetic assertions. Unavailable metrics render honestly as "Not recorded".</div></div>
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 2</div><div class="fw-600 txt-hi mt-4">Agents Finish the Structured Case</div><div class="txt-xs muted mt-4">Triage &amp; Lead Agents produce verifiable hypotheses, confidence calibration, and explicit Would Settle It gaps.</div></div>
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 3</div><div class="fw-600 txt-hi mt-4">Humans Approve External Changes</div><div class="txt-xs muted mt-4">Every firewall block, host isolate, or RTR command requires Policy Gate + HITL approval.</div></div>
+          </div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="ts-overview" onclick="switchTechStackTab('overview', this)">Overview</button>
+            <button class="subtab" data-tab="ts-arch" onclick="switchTechStackTab('architecture', this)">Architecture</button>
+            <button class="subtab" data-tab="ts-stack" onclick="switchTechStackTab('stack', this)">Tech Stack</button>
+            <button class="subtab" data-tab="ts-ai" onclick="switchTechStackTab('ai', this)">AI Layer</button>
+            <button class="subtab" data-tab="ts-agents" onclick="switchTechStackTab('agents', this)">Agents</button>
+            <button class="subtab" data-tab="ts-evidence" onclick="switchTechStackTab('evidence', this)">Evidence &amp; Provenance</button>
+            <button class="subtab" data-tab="ts-guardrails" onclick="switchTechStackTab('guardrails', this)">Guardrails</button>
+          </div>
+          <div id="ts-content" class="subcard"></div>
+        </div>
+      </section>

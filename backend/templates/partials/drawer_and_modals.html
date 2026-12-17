@@ -1,0 +1,24 @@
+  <div id="drawer-backdrop" class="drawer-backdrop" onclick="closeFalconDrawer()"></div>
+  <aside id="falcon-drawer" class="falcon-drawer" role="dialog" aria-modal="true" aria-label="Forensic Telemetry Inspector" aria-hidden="true">
+    <div class="drawer-hdr">
+      <div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:5px;" id="dr-badges"></div>
+        <div style="font-size:15px; font-weight:700; color:#fff; word-break:break-word;" id="dr-title">Forensic Telemetry Inspector</div>
+        <div class="mono" style="font-size:11px; color:var(--rastro-sky); margin-top:3px;" id="dr-ts">-</div>
+      </div>
+      <button class="btn sm" onclick="closeFalconDrawer()" title="Close (Esc)" aria-label="Close Forensic Inspector">✕</button>
+    </div>
+    <div class="drawer-body" id="dr-body"></div>
+  </aside>
+
+  <div id="toast-stack" aria-live="polite"></div>
+  <div id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette" onclick="if(event.target===this)closeCmdK()">
+    <div class="cmdk-box">
+      <div class="cmdk-head">
+        <span class="pill ok">Quick Jump</span>
+        <input id="cmdk-input" type="text" placeholder="Type view name or action (e.g. exposure, soar, k8s, kev)..." oninput="filterCmdK(this.value)" />
+        <kbd class="kbd">ESC</kbd>
+      </div>
+      <div class="cmdk-list" id="cmdk-list"></div>
+    </div>
+  </div>

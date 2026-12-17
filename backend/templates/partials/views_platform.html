@@ -1,0 +1,720 @@
+      <section id="v-seams" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Seam Registry (Pull Context)</h3>
+              <div class="card-sub">Data stays at the source (NDR, EDR, Identity, CDR, Threat Intel). Agents pull context on demand during investigations.</div>
+            </div>
+          </div>
+          <div class="seam-strip" id="seam-strip"></div>
+          <div class="search-row">
+            <input id="pull-ind" type="text" class="search-input" value="" placeholder="Enter IP, hostname, or user indicator from your telemetry" />
+            <button class="btn primary" onclick="runSeamPull()">Pull Context Across All Enabled Seams</button>
+          </div>
+          <div id="pull-out" class="detail-box" style="display:none"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hdr"><h3>Registered Seams</h3></div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Category / Name</th><th>Source IP / URL</th><th>Protocol</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody id="seams-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Add / Update Seam Connector</h3>
+                <div class="card-sub">Select the integration type below to configure only applicable endpoint &amp; authentication fields.</div>
+              </div>
+              <button class="btn sm" onclick="resetSeamForm()">New / Clear</button>
+            </div>
+            <input id="sm-proto" type="hidden" value="rest_api" />
+            <div class="type-tabs" id="sm-type-tabs">
+              <button type="button" class="type-tab active" data-stype="rest" onclick="switchSeamType('rest')">REST API (Pull)</button>
+              <button type="button" class="type-tab" data-stype="mcp" onclick="switchSeamType('mcp')">MCP Server (JSON-RPC)</button>
+              <button type="button" class="type-tab" data-stype="vendor" onclick="switchSeamType('vendor')">Vendor Native (ExtraHop / EDR)</button>
+              <button type="button" class="type-tab" data-stype="ti" onclick="switchSeamType('ti')">Builtin Threat Intel</button>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Seam ID (blank for new)</label><input id="sm-id" type="text" placeholder="e.g. edr-crowdstrike" /></div>
+              <div class="field"><label>Category</label><select id="sm-cat"><option>NDR</option><option>EDR</option><option>Identity</option><option>CDR</option><option>NGFW</option><option>Threat Intel</option></select></div>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Display Name</label><input id="sm-name" type="text" placeholder="Enterprise EDR / NDR" /></div>
+              <div class="field" id="sm-ip-wrap"><label>Source IP / Host</label><input id="sm-ip" type="text" placeholder="10.100.31.120" /></div>
+            </div>
+
+            <!-- Vendor-native sub-selector -->
+            <div id="sm-vendor-bar" class="field hidden">
+              <label>Native Vendor Driver</label>
+              <select id="sm-vendor-proto" onchange="onVendorDriverChange()">
+                <option value="extrahop_api">ExtraHop Reveal(x) NDR API</option>
+                <option value="endpoint_api">Rastro Endpoint Sensor API</option>
+              </select>
+            </div>
+
+            <!-- Shared URL for REST / MCP / Vendor -->
+            <div id="sm-url-wrap" class="grid-2 gap-8 items-end">
+              <div class="field"><label id="sm-url-lbl">Base URL</label><input id="sm-url" type="text" placeholder="https://api.vendor.local" /></div>
+              <div class="field pb-4"><label class="chk-inline"><input id="sm-tls" type="checkbox" checked /> Verify TLS Certificate</label></div>
+            </div>
+
+            <!-- REST API specific fields -->
+            <div id="sm-sec-rest">
+              <div class="grid-2 gap-8">
+                <div class="field"><label>HTTP Method</label><select id="sm-http-method" onchange="document.getElementById('sm-body-wrap').classList.toggle('hidden', this.value==='GET')"><option value="GET">GET</option><option value="POST">POST</option></select></div>
+                <div class="field"><label>Query Path (supports <code>{indicator}</code>)</label><input id="sm-qpath" type="text" value="/api/v1/hosts?ip={indicator}" /></div>
+              </div>
+              <div id="sm-body-wrap" class="field hidden">
+                <label>POST JSON Body Template (supports <code>{indicator}</code>)</label>
+                <textarea id="sm-body-tpl" rows="2" class="mono" placeholder='{"query": "{indicator}", "limit": 10}'></textarea>
+              </div>
+            </div>
+
+            <!-- MCP Server specific fields -->
+            <div id="sm-sec-mcp" class="hidden">
+              <div class="grid-2 gap-8">
+                <div class="field"><label>MCP Tool Name</label><input id="sm-mcp-tool" type="text" value="get_host_timeline" placeholder="get_host_timeline" /></div>
+                <div class="field"><label>Tool Arguments JSON (<code>{indicator}</code>)</label><input id="sm-mcp-args" type="text" class="mono" value='{"ip": "{indicator}"}' /></div>
+              </div>
+            </div>
+
+            <!-- Builtin TI notice -->
+            <div id="sm-sec-ti" class="auth-box hidden">
+              <div class="txt-sm muted">Uses built-in VirusTotal, AbuseIPDB, and AlienVault OTX API keys configured under <b>Settings -&gt; Policy, FinOps &amp; Alerts</b>. No external URL or query path needed.</div>
+            </div>
+
+            <!-- Reusable Dynamic Auth Panel (REST / MCP / Vendor) -->
+            <div id="sm-auth-box" class="auth-box"></div>
+            <input id="sm-key" type="hidden" />
+
+            <div class="field mb-10"><label class="chk-inline"><input id="sm-en" type="checkbox" checked /> Enable Seam for Agentic Pull</label></div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary" onclick="saveSeam()">Save Seam Connector</button>
+              <button type="button" class="btn" id="sm-test-auth-btn" onclick="testInlineAuth('seam')">Test Auth Flow</button>
+            </div>
+            <div id="sm-auth-out" class="banner-info mt-8"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-automation" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>SOAR Playbooks, Drift &amp; CWPP</h3>
+              <div class="card-sub">Unified Rust Sensor v1.4.0 fleet control, Exposure Drift monitoring, SOAR playbooks + Ticketing, and Kubernetes/Serverless/Cloud connectors.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="runHeartbeatNow()">Check Heartbeats</button>
+              <button class="btn sm" onclick="checkDriftsNow()">Check Exposure Drifts</button>
+              <button class="btn sm" onclick="triggerSelfUpdateAll(false)">Self-Update Fleet</button>
+              <button class="btn sm" onclick="runRetroNow()">Auto-Retrospect</button>
+            </div>
+          </div>
+          <div id="auto-banner" class="banner-info"></div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="auto-hb-tab" onclick="switchTab('auto','auto-hb-tab',this)">Heartbeats &amp; Fleet Update</button>
+            <button class="subtab" data-tab="auto-soar-tab" onclick="switchTab('auto','auto-soar-tab',this)">SOAR Playbooks &amp; Ticketing</button>
+            <button class="subtab" data-tab="auto-drift-tab" onclick="switchTab('auto','auto-drift-tab',this)">Exposure Drift Alerts</button>
+          </div>
+
+          <div id="auto-hb-tab" class="tab-pane active">
+            <div class="kpi-grid" id="auto-kpis"></div>
+            <div class="tbl-wrap mb-12">
+              <table>
+                <thead><tr><th>Sensor Source IP</th><th>Type</th><th>Status</th><th>Last Event (WIB)</th><th>Silence (Min)</th><th>1h Events</th><th>24h Events</th></tr></thead>
+                <tbody id="hb-body"></tbody>
+              </table>
+            </div>
+            <div class="subcard">
+              <div class="card-hdr">
+                <div><h4>Rust Sensor v1.4.0 Manifest &amp; Remote Self-Update</h4><div class="card-sub">Single static Rust binary with SHA-256 manifest verification, Native FIM, Persistence Watcher, PQC CBOM, and CWPP.</div></div>
+                <div class="flex gap-8">
+                  <button class="btn sm good" onclick="triggerSelfUpdateAll(false)">Push Self-Update</button>
+                  <button class="btn sm warn" onclick="triggerSelfUpdateAll(true)">Force Re-Install Latest</button>
+                </div>
+              </div>
+              <pre id="auto-manifest-box" class="mono" style="margin:0; max-height:140px; overflow:auto">Loading manifest...</pre>
+            </div>
+          </div>
+
+          <div id="auto-soar-tab" class="tab-pane">
+            <div class="grid-2 gap-12 mb-12">
+              <div class="subcard">
+                <h4>Configured SOAR Playbooks</h4>
+                <div class="tbl-wrap">
+                  <table>
+                    <thead><tr><th>ID</th><th>Sources &amp; Min Lvl</th><th>Actions</th><th>Run</th></tr></thead>
+                    <tbody id="soar-pb-tb"><tr><td colspan="4" class="muted">Loading playbooks...</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="subcard">
+                <h4>Create / Edit Playbook (YAML) &amp; Ticketing</h4>
+                <div class="field"><label>Playbook YAML Definition</label><textarea id="soar-pb-yaml" rows="4" class="mono" placeholder="id: PB-CUSTOM&#10;name: Custom High Alert Response&#10;trigger_sources: [kubernetes, serverless]&#10;min_level: 10&#10;actions: [open_case, notify_channels, create_ticket]"></textarea></div>
+                <button onclick="savePlaybookYaml()" class="btn primary sm mb-12">Save Playbook YAML</button>
+                <hr style="border-color:var(--border); margin:10px 0" />
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>Ticketing Provider</label><select id="tk-prov"><option value="jira">Jira</option><option value="servicenow">ServiceNow</option><option value="thehive">TheHive</option><option value="webhook">Webhook</option></select></div>
+                  <div class="field"><label>Project Key / User</label><input id="tk-proj" type="text" value="SEC" /></div>
+                </div>
+                <div class="field"><label>Base URL</label><input id="tk-url" type="text" placeholder="https://jira.company.local" /></div>
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>API Token</label><input id="tk-tok" type="password" placeholder="Leave unchanged or paste token" /></div>
+                  <label class="flex gap-6 items-center pt-8"><input id="tk-en" type="checkbox" /> Enable External Ticketing</label>
+                </div>
+                <button class="btn good sm" onclick="saveTicketingCfg()">Save Ticketing Config</button>
+              </div>
+            </div>
+            <h4>Recent Playbook Execution History</h4>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Playbook</th><th>Trigger</th><th>Status</th><th>Actions</th><th>Duration</th><th>Actor</th></tr></thead>
+                <tbody id="soar-runs-tb"><tr><td colspan="7" class="muted">No SOAR runs yet.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="auto-drift-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10">
+              <div class="card-sub">Automatically detects newly exposed ports, new CISA KEVs, CIS posture regressions (PASS->FAIL), and expiring TLS certificates.</div>
+              <button class="btn primary sm" onclick="checkDriftsNow()">Run Drift Check Now</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Asset / IP</th><th>Drift Type</th><th>Severity</th><th>Title</th><th>Notified</th></tr></thead>
+                <tbody id="drift-tb"><tr><td colspan="6" class="muted">No exposure drifts recorded yet.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <section id="v-governance" class="view">
+        <div class="subtabs">
+          <button class="subtab active" data-tab="gov-policy-tab" onclick="switchTab('gov','gov-policy-tab',this)">Company Policy &amp; Presets</button>
+          <button class="subtab" data-tab="gov-comp-tab" onclick="switchTab('gov','gov-comp-tab',this)">Compliance Matrix</button>
+          <button class="subtab" data-tab="gov-mssp-tab" onclick="switchTab('gov','gov-mssp-tab',this)">Tenants &amp; RBAC</button>
+          <button class="subtab" data-tab="gov-fin-tab" onclick="switchTab('gov','gov-fin-tab',this)">FinOps, Eval &amp; Audit Ledger</button>
+        </div>
+
+        <div id="gov-policy-tab" class="tab-pane active">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Tenant Policy &amp; Governance</h3>
+                <div class="card-sub">Configure compliance frameworks, SLAs, AI data residency, containment limits, and custom controls per tenant.</div>
+              </div>
+              <div class="flex flex-wrap gap-8 items-center">
+                <select id="gov-ten-sel" onchange="loadTenantGovernance()"></select>
+                <select id="gov-preset-sel" class="w-auto">
+                  <option value="fsi_banking">Preset: Banking &amp; FSI (OJK + PCI-DSS)</option>
+                  <option value="government_bssn">Preset: Government / BSSN + UU PDP</option>
+                  <option value="healthcare">Preset: Healthcare (HIPAA + UU PDP)</option>
+                  <option value="enterprise_saas">Preset: Enterprise SaaS (SOC 2 + NIST)</option>
+                </select>
+                <button class="btn good" onclick="applyIndustryPreset()">Apply Industry Preset</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>Agentic Phase Mode</label><select id="gp-phase"><option value="phase1_assist">phase1_assist</option><option value="phase2_pilot">phase2_pilot (HITL)</option><option value="phase3_production">phase3_production</option></select></div>
+                  <div class="field"><label>AI Data Residency</label><select id="gp-res"><option value="cloud_allowed">Cloud + Local Allowed</option><option value="local_only">Local Private Only (Air-Gapped)</option></select></div>
+                </div>
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>Critical SLA (Minutes)</label><input id="gp-slac" type="number" value="60" /></div>
+                  <div class="field"><label>High SLA (Minutes)</label><input id="gp-slah" type="number" value="120" /></div>
+                </div>
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>Max Containment / Hour</label><input id="gp-maxc" type="number" value="3" /></div>
+                  <div class="field"><label>Daily AI Budget ($ USD)</label><input id="gp-budg" type="number" step="0.5" value="5.0" /></div>
+                </div>
+                <div class="field"><label>Protected Assets (Company IPs/CIDRs)</label><input id="gp-prot" type="text" placeholder="10.100.31.111, 10.200.1.0/24" /></div>
+                <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:10px; font-size:12px">
+                  <label><input id="gp-dual" type="checkbox" class="w-auto" style="margin-right:5px" /> Dual Approval (Tier 2)</label>
+                  <label><input id="gp-auto1" type="checkbox" class="w-auto" style="margin-right:5px" /> Auto-Approve Tier 1 (Phase 3)</label>
+                  <label><input id="gp-stop" type="checkbox" class="w-auto" style="margin-right:5px" /> Tenant Safe-Stop</label>
+                </div>
+                <button class="btn primary" onclick="saveTenantGovernance()">Save Company Policy &amp; Governance</button>
+              </div>
+              <div>
+                <div class="field"><label>Enabled Compliance Frameworks for Company</label><div id="gov-fws-box" class="chips mt-4"></div></div>
+                <h4 style="margin:10px 0 6px; color:#fff">Company Custom Governance Controls</h4>
+                <div class="grid-2" style="gap:6px">
+                  <input id="gc-fw" type="text" placeholder="Framework (e.g. OJK POJK 11/2022)" />
+                  <input id="gc-id" type="text" placeholder="Control ID (e.g. BANK-CTRL-01)" />
+                </div>
+                <div class="grid-2 gap-6 mt-8">
+                  <input id="gc-title" type="text" placeholder="Control requirement title..." />
+                  <select id="gc-chk">
+                    <option value="audit_valid">Auto-Check: Audit Hash Valid</option>
+                    <option value="min_sensors">Auto-Check: &gt;= 2 Sensors Active</option>
+                    <option value="ioa_enabled">Auto-Check: Behavioral IOAs Active</option>
+                    <option value="ioc_active">Auto-Check: IOC Watchlist Active</option>
+                    <option value="hitl_enforced">Auto-Check: HITL Gate Enforced</option>
+                    <option value="mtta_under_sla">Auto-Check: SLA Target &lt;= 60m</option>
+                    <option value="manual_pass">Manual Attestation: PASS</option>
+                  </select>
+                </div>
+                <button onclick="addCustomControl()" class="btn sm mt-8">+ Add Custom Control</button>
+                <table class="mt-8"><thead><tr><th>Control</th><th>Check</th><th>Del</th></tr></thead><tbody id="gov-cust-body"></tbody></table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Editable Policy Gate Engine &amp; Internet Fallback Guardrails</h3>
+                <div class="card-sub">Customize Tier 0–3 tool/action approvals (`AUTO_ALLOW`, `REQUIRE_HITL`, `REQUIRE_DUAL_HITL`, `DENY`), agent tier permissions (`L1`/`L2`/`L3`/`MANAGER`), and outbound domain allow/block lists.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <button class="btn primary sm" onclick="savePolicyGateRules()">Save Policy Gate Rules</button>
+                <button class="btn sm warn" onclick="resetPolicyGateRules()">Reset Defaults</button>
+              </div>
+            </div>
+            <div class="grid-2 gap-8 mb-12 p-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="flex items-center gap-12 flex-wrap">
+                <label class="flex items-center gap-4 txt-sm"><input type="checkbox" id="pg-web-en" checked /> Enable Live Internet Search Fallback</label>
+                <select id="pg-web-mode" class="w-auto">
+                  <option value="auto">Auto Fallback (CVE / Low RAG)</option>
+                  <option value="always">Always Query Internet</option>
+                  <option value="off">Disabled (Offline)</option>
+                </select>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Allowed Domains (blank = all public)</label><input id="pg-web-allow-dom" type="text" placeholder="nvd.nist.gov, github.com, osv.dev" /></div>
+                <div class="field mb-0"><label>Blocked Domains</label><input id="pg-web-block-dom" type="text" placeholder="pastesite.example" /></div>
+              </div>
+            </div>
+            <div class="tbl-wrap mb-10">
+              <table>
+                <thead><tr><th>Rule ID</th><th>Action Type</th><th>Tier</th><th>Decision</th><th>Allowed Agent Tiers</th><th>Enabled</th><th>Del</th></tr></thead>
+                <tbody id="pg-rules-body"></tbody>
+              </table>
+            </div>
+            <div class="flex flex-wrap gap-6 items-end">
+              <div class="field mb-0 min-w-150"><label>New Action Type</label><input id="pg-add-act" type="text" placeholder="e.g. isolate_pod" /></div>
+              <div class="field mb-0"><label>Tier</label><select id="pg-add-tier" class="w-auto"><option value="0">0 (Read)</option><option value="1">1 (Annotate)</option><option value="2" selected>2 (Contain)</option><option value="3">3 (Critical)</option></select></div>
+              <div class="field mb-0"><label>Decision</label><select id="pg-add-dec" class="w-auto"><option value="AUTO_ALLOW">AUTO_ALLOW</option><option value="REQUIRE_HITL" selected>REQUIRE_HITL</option><option value="REQUIRE_DUAL_HITL">REQUIRE_DUAL_HITL</option><option value="DENY">DENY</option></select></div>
+              <div class="field mb-0 min-w-150"><label>Agent Tiers</label><input id="pg-add-agtiers" type="text" value="L2,L3,MANAGER" /></div>
+              <div class="field mb-0 flex-1 min-w-150"><label>Description</label><input id="pg-add-desc" type="text" placeholder="Describe policy rule..." /></div>
+              <button class="btn good sm" onclick="addPolicyRuleRow()">+ Add Rule</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="gov-comp-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Live Enterprise Compliance Posture Matrix (11 Frameworks)</h3>
+                <div class="card-sub">Every control status &amp; evidence line is computed dynamically from ClickHouse telemetry, Exposure/KEV, CWPP, PQC CBOM, 2FA/RBAC, Policy Gate, and Audit Ledger.</div>
+              </div>
+              <button class="btn primary" onclick="loadGovernance()">Refresh Compliance</button>
+            </div>
+            <div id="comp-overall-strip" class="metric-strip mb-10"></div>
+            <div id="comp-kpis" class="kpi-grid mb-10"></div>
+            <div class="flex flex-wrap gap-8 mb-10 items-center">
+              <select id="comp-fw-filter" class="w-auto" onchange="filterComplianceRows()"><option value="">All Enabled Frameworks</option></select>
+              <select id="comp-st-filter" class="w-auto" onchange="filterComplianceRows()"><option value="">All Statuses</option><option value="GAP">GAP Only</option><option value="WARN">WARN Only</option><option value="PASS">PASS Only</option></select>
+              <input id="comp-q-filter" type="text" class="flex-1 min-w-200" placeholder="Search control ID, domain, or evidence..." oninput="filterComplianceRows()" />
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Framework</th><th>Control / Domain</th><th>Status</th><th>Live Telemetry Evidence</th><th>Remediation Action</th></tr></thead>
+                <tbody id="comp-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="gov-mssp-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>Multi-Tenant MSSP Workspace</h3></div>
+              <table><thead><tr><th>Tenant ID</th><th>Name</th><th>CIDRs</th><th>SLA (m)</th><th>Del</th></tr></thead><tbody id="ten-body"></tbody></table>
+              <div class="grid-2 gap-8 mt-8">
+                <input id="ten-name" type="text" placeholder="Tenant Name (e.g. Bank Client A)" />
+                <input id="ten-cidrs" type="text" placeholder="CIDRs (e.g. 10.200.0.0/16)" />
+              </div>
+              <div style="display:flex; gap:8px; margin-top:8px">
+                <input id="ten-sla" type="number" value="60" style="width:110px" />
+                <button class="btn primary" onclick="saveTenant()">Add / Update Tenant</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Role-Based Access Control (RBAC)</h3>
+                <button class="btn sm good" onclick="go('settings'); setTimeout(()=>{ const b=document.querySelector('#v-settings .subtab[data-tab=set-users-tab]'); if(b) b.click(); }, 80)">+ Create / Manage Login Users</button>
+              </div>
+              <table><thead><tr><th>Username</th><th>Role</th><th>Tenants</th></tr></thead><tbody id="rbac-body"></tbody></table>
+              <div class="grid-2 gap-8 mt-8">
+                <input id="rb-user" type="text" placeholder="Username" />
+                <select id="rb-role">
+                  <option value="tier1_analyst">tier1_analyst</option>
+                  <option value="containment_approver">containment_approver</option>
+                  <option value="executive_readonly">executive_readonly</option>
+                </select>
+              </div>
+              <div style="display:flex; gap:8px; margin-top:8px">
+                <input id="rb-ten" type="text" value="rastro-hq" placeholder="Tenant IDs or *" />
+                <button class="btn primary" onclick="saveRbac()">Save Role</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="gov-fin-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>Token FinOps &amp; Daily Budget</h3></div>
+              <div id="fin-summary" class="mono" style="font-size:12.5px">Loading...</div>
+              <div class="bar-bg"><div id="fin-bar" class="bar-fill" style="width:0%"></div></div>
+              <h4 style="margin:14px 0 6px; color:#fff">Token Breakdown by Agent (7d)</h4>
+              <table><thead><tr><th>Agent</th><th>Calls</th><th>Tokens</th><th>Est. USD</th></tr></thead><tbody id="fin-agents"></tbody></table>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>Shadow Evaluation Scorecard</h3></div>
+              <div id="eval-kpis" class="kpi-grid"></div>
+              <table><thead><tr><th>Time (WIB)</th><th>Title</th><th>AI</th><th>Human</th><th>Match</th></tr></thead><tbody id="eval-body"></tbody></table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Policy Gate &amp; Threat Hunting</h3>
+              <div class="flex flex-wrap gap-8">
+                <button class="btn primary" onclick="runHunt()">Run Threat Hunt (24h)</button>
+                <button class="btn" onclick="verifyAudit()">Verify Audit Hash Chain</button>
+              </div>
+            </div>
+            <div id="gov-out" class="detail-box" style="display:none"></div>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Immutable Audit Ledger (SHA-256 Hash-Chained)</h3>
+              <button class="btn sm" onclick="loadGovernance()">Refresh Ledger</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Seq</th><th>Time (WIB)</th><th>Event</th><th>Actor / Agent</th><th>Action -&gt; Target</th><th>Policy</th><th>Hash</th></tr></thead>
+                <tbody id="aud-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-settings" class="view">
+        <div class="subtabs">
+          <button class="subtab active" data-tab="set-ai-tab" onclick="switchTab('set','set-ai-tab',this)">AI &amp; Model Portfolio</button>
+          <button class="subtab" data-tab="set-pol-tab" onclick="switchTab('set','set-pol-tab',this)">Policy, FinOps &amp; Alerts</button>
+          <button class="subtab" data-tab="set-conn-tab" onclick="switchTab('set','set-conn-tab',this)">Connectors &amp; Automation</button>
+          <button class="subtab" data-tab="set-users-tab" onclick="switchTab('set','set-users-tab',this);loadUsers()">Users &amp; Access (RBAC)</button>
+        </div>
+
+        <div id="set-ai-tab" class="tab-pane">
+          <div class="card" style="max-width:860px">
+            <div class="card-hdr">
+              <div>
+                <h3>AI Endpoint &amp; Verified Model Portfolio</h3>
+                <div class="card-sub">Test an endpoint or click <b>Fetch Models</b> to populate available provider models via <code>/v1/models</code>. Verified endpoints &amp; models become the single source of truth for Agent Studio.</div>
+              </div>
+              <span id="s-def-cat-badge" class="pill">Not Verified</span>
+            </div>
+            <div class="chips" style="margin-bottom:12px; margin-top:0">
+              <span class="chip" onclick="presetAI('https://api.openai.com/v1', 'gpt-4o-mini')">OpenAI</span>
+              <span class="chip" onclick="presetAI('https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash')">Gemini OpenAI-Compat</span>
+              <span class="chip" onclick="presetAI('https://openrouter.ai/api/v1', 'openai/gpt-4o-mini')">OpenRouter</span>
+              <span class="chip" onclick="presetAI('http://127.0.0.1:11434/v1', 'llama3.1')">Ollama Local</span>
+            </div>
+            <div class="field"><label class="chk-inline"><input type="checkbox" id="s-ai-en" /> Enable AI Advisor</label></div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Default AI Base URL</label><input id="s-ai-base" type="text" placeholder="https://openrouter.ai/api/v1" /></div>
+              <div class="field"><label>Default API Key</label><input id="s-ai-key" type="password" /></div>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field">
+                <label>L1 / Triage Model</label>
+                <div class="model-select-row">
+                  <select id="s-ai-model-sel" onchange="onModelDropdownChange('s-ai-model')"></select>
+                </div>
+                <input id="s-ai-model" type="text" class="model-custom-inp" placeholder="e.g. deepseek/deepseek-chat or gpt-4o-mini" />
+              </div>
+              <div class="field">
+                <label>L2 Investigation Model (optional)</label>
+                <div class="model-select-row">
+                  <select id="s-inv-model-sel" onchange="onModelDropdownChange('s-inv-model')"></select>
+                </div>
+                <input id="s-inv-model" type="text" class="model-custom-inp" placeholder="Leave blank for default" />
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-8 mb-12">
+              <button class="btn primary" onclick="saveSettings()">Save Settings</button>
+              <button class="btn" onclick="testAI('default')">Test AI &amp; Fetch Models</button>
+              <button class="btn sm" onclick="discoverAiModels('default')">Fetch /v1/models</button>
+            </div>
+            <div id="s-test-ai" class="detail-box mb-10" style="display:none"></div>
+
+            <div class="p-10 mb-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="flex justify-between items-center mb-6">
+                <div class="txt-xs fw-700 muted">L3 / SOC MANAGER FRONTIER MODEL SLOT (OPTIONAL DEDICATED ENDPOINT)</div>
+                <div class="flex items-center gap-6">
+                  <span id="s-fr-cat-badge" class="pill">Inherits Default</span>
+                  <button type="button" class="btn sm" onclick="discoverAiModels('frontier')">Fetch Models</button>
+                  <button type="button" class="btn sm primary" onclick="testAI('frontier')">Test Frontier</button>
+                </div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Frontier Base URL</label><input id="s-fr-base" type="text" placeholder="Leave blank to reuse Default Base URL" /></div>
+                <div class="field mb-0"><label>Frontier API Key</label><input id="s-fr-key" type="password" placeholder="Leave blank to reuse Default API Key" /></div>
+              </div>
+              <div class="field mt-8 mb-0">
+                <label>Frontier Model</label>
+                <select id="s-fr-model-sel" onchange="onModelDropdownChange('s-fr-model')"></select>
+                <input id="s-fr-model" type="text" class="model-custom-inp" placeholder="e.g. anthropic/claude-sonnet-4, gpt-4o, gemini-2.5-pro" />
+              </div>
+            </div>
+
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Language</label><select id="s-ai-lang"><option value="id">Indonesian (ID)</option><option value="en">English (EN)</option></select></div>
+              <div class="field"><label>Auto-Triage Min Level</label><input id="s-ai-min" type="number" min="1" max="15" /></div>
+            </div>
+            <div class="field"><label class="chk-inline"><input type="checkbox" id="s-ai-auto" /> Auto-Triage live alerts (with dedup cache)</label></div>
+
+            <div class="p-10 mb-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="flex justify-between items-center mb-6">
+                <label class="chk-inline"><input type="checkbox" id="s-loc-en" /> Enable Local Private Fallback (Ollama / Internal vLLM)</label>
+                <div class="flex items-center gap-6">
+                  <span id="s-loc-cat-badge" class="pill">Unverified</span>
+                  <button type="button" class="btn sm" onclick="discoverAiModels('local_private')">Fetch Local Models</button>
+                  <button type="button" class="btn sm primary" onclick="testAI('local_private')">Test Local</button>
+                </div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Local Base URL</label><input id="s-loc-base" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
+                <div class="field mb-0">
+                  <label>Local Model</label>
+                  <select id="s-loc-model-sel" onchange="onModelDropdownChange('s-loc-model')"></select>
+                  <input id="s-loc-model" type="text" class="model-custom-inp" placeholder="e.g. llama3.1" />
+                </div>
+              </div>
+            </div>
+
+            <div class="p-10 mb-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <div class="txt-xs fw-700 muted mb-6">LIVE INTERNET THREAT INTEL SEARCH PROVIDER</div>
+              <div class="grid-2 gap-8">
+                <div class="field mb-0"><label>Search Provider</label><select id="s-web-prov"><option value="builtin">Built-in (NVD + OSV + Bing + GitHub)</option><option value="tavily">Tavily API (+ Built-in CVE)</option><option value="searxng">Self-Hosted SearXNG (+ Built-in CVE)</option></select></div>
+                <div class="field mb-0"><label>Tavily API Key / SearXNG URL</label><input id="s-web-key" type="password" placeholder="Optional API key" /><input id="s-web-url" type="text" class="mt-4" placeholder="Optional SearXNG URL (https://...)" /></div>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary" onclick="saveSettings()">Save All AI Settings</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="set-pol-tab" class="tab-pane">
+          <div class="card" style="max-width:760px">
+            <div class="card-hdr"><h3>FinOps Budget, Policy Gate &amp; Alert Integrations</h3></div>
+            <div class="grid-2">
+              <div class="field"><label>Daily Budget (USD)</label><input id="s-fin-usd" type="number" step="0.5" /></div>
+              <div class="field"><label>Daily Token Cap</label><input id="s-fin-tok" type="number" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Agentic Phase Mode</label><select id="s-pol-phase"><option value="phase1_assist">Phase 1: Analyst Assist (Read-Only)</option><option value="phase2_pilot">Phase 2: Agentic Pilot (HITL Required)</option><option value="phase3_production">Phase 3: Full Agentic SOC</option></select></div>
+              <div class="field"><label>Response Execution</label><select id="s-pol-exec"><option value="live">Live Execution</option><option value="manual_only">Manual Only (Paused)</option></select></div>
+            </div>
+            <div class="field"><label>Protected Assets (comma-separated IPs/CIDRs)</label><input id="s-pol-prot" type="text" /></div>
+            <div class="field"><label>Response Containment Webhook URL</label><input id="s-pol-wh" type="password" /></div>
+            <div class="field"><label>MCP Server Bearer Token</label><div class="flex gap-6"><input id="s-mcp-tok" type="text" readonly /><button class="btn" onclick="rotateMcp()">Rotate</button></div></div>
+            <hr style="border-color:var(--border); margin:12px 0" />
+            <div class="grid-2">
+              <div class="field"><label>VirusTotal API Key</label><input id="s-ti-vt" type="password" /></div>
+              <div class="field"><label>AbuseIPDB API Key</label><input id="s-ti-ab" type="password" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Telegram Bot Token</label><input id="s-n-tg" type="password" /></div>
+              <div class="field"><label>Telegram Chat ID</label><input id="s-n-chat" type="text" /></div>
+            </div>
+            <div class="field"><label><input type="checkbox" id="s-n-en" class="w-auto" style="margin-right:6px" /> Enable Notifications</label></div>
+            <div class="field"><label>Slack / Teams Webhook URL</label><input id="s-n-slack" type="password" /></div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary" onclick="saveSettings()">Save Settings</button>
+              <button class="btn" onclick="testNotify()">Test Notification</button>
+            </div>
+            <div id="s-test-n" class="detail-box" style="display:none"></div>
+          </div>
+        </div>
+
+        <div id="set-conn-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr"><h3>Automation &amp; Interactive Telegram HITL</h3></div>
+            <div class="grid-2">
+              <div class="field"><label class="chk-inline"><input type="checkbox" id="s-aut-ret" /> Enable Scheduled Auto-Retrospection</label></div>
+              <div class="field"><label class="chk-inline"><input type="checkbox" id="s-aut-tghitl" /> Send Telegram Inline Approve/Reject Cards</label></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Retrospection Interval (Minutes)</label><input id="s-aut-retm" type="number" /></div>
+              <div class="field"><label>Sensor Silence Threshold (Minutes)</label><input id="s-aut-silm" type="number" /></div>
+            </div>
+            <button class="btn primary" onclick="saveSettings()">Save Automation Settings</button>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Live Containment Connectors</h3>
+                <div class="card-sub">Invoked automatically after a human analyst approves an action in the HITL Queue.</div>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Connector</th><th>Type</th><th>Base URL / API Key</th><th>Enabled / Mode</th><th>Actions</th></tr></thead>
+                <tbody id="conn-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="set-users-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Create User (RBAC)</h3>
+                  <div class="card-sub">Create login accounts with RBAC roles and tenant scopes in a single step.</div>
+                </div>
+              </div>
+              <div class="field"><label>Username</label><input id="usr-new-name" type="text" placeholder="e.g. analyst01 (3-32 chars)" /></div>
+              <div class="grid-2">
+                <div class="field"><label>Password</label><input id="usr-new-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                <div class="field"><label>Confirm Password</label><input id="usr-new-pass2" type="password" placeholder="Repeat password" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label>RBAC Role</label>
+                  <select id="usr-new-role">
+                    <option value="tier1_analyst">tier1_analyst (Tier-1 SOC Analyst)</option>
+                    <option value="containment_approver">containment_approver (Admin &amp; Approver)</option>
+                    <option value="executive_readonly">executive_readonly (Executive Read-Only)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Tenants (comma or *)</label><input id="usr-new-ten" type="text" value="rastro-hq" placeholder="rastro-hq or *" /></div>
+              </div>
+              <div class="field"><label>Department / Notes</label><input id="usr-new-dept" type="text" value="SOC" placeholder="e.g. SOC Tier-1 / Incident Response" /></div>
+              <div style="font-size:11px; color:var(--muted); margin-bottom:10px">Avoid common patterns like P@ssw0rd or 1234 — use a random 10+ char passphrase.</div>
+              <div class="flex flex-wrap gap-8 items-center">
+                <button class="btn good" id="btn-create-usr" onclick="createRastroUser()">Create Login User</button>
+                <button class="btn" type="button" onclick="genStrongUserPass()">Generate Strong Password</button>
+              </div>
+              <div id="usr-msg" class="mono" style="font-size:11.5px; margin-top:10px; color:var(--muted)"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>User Accounts &amp; Access</h3>
+                  <div class="card-sub">Manage RBAC roles, tenant scopes, password resets, or remove non-system accounts.</div>
+                </div>
+                <button class="btn sm primary" onclick="loadUsers()">Refresh Users</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Username</th><th>Role</th><th>Tenants</th><th>Department</th><th>Actions</th></tr></thead>
+                  <tbody id="users-body"></tbody>
+                </table>
+              </div>
+              <div id="usr-edit-box" style="display:none; margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.6)">
+                <div class="card-hdr mb-8">
+                  <h4 style="margin:0; color:#fff">Edit / Reset Password: <span id="usr-ed-label" class="mono txt-accent"></span></h4>
+                  <button class="btn sm" onclick="cancelEditUser()">Cancel</button>
+                </div>
+                <input id="usr-ed-name" type="hidden" />
+                <div class="grid-2">
+                  <div class="field">
+                    <label>RBAC Role</label>
+                    <select id="usr-ed-role">
+                      <option value="tier1_analyst">tier1_analyst</option>
+                      <option value="containment_approver">containment_approver</option>
+                      <option value="executive_readonly">executive_readonly</option>
+                    </select>
+                  </div>
+                  <div class="field"><label>Tenants (comma or *)</label><input id="usr-ed-ten" type="text" /></div>
+                </div>
+                <div class="grid-2">
+                  <div class="field"><label>Department</label><input id="usr-ed-dept" type="text" /></div>
+                  <div class="field"><label>New Password (optional, leave blank to keep current)</label><input id="usr-ed-pass" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                </div>
+                <div class="field"><label><input id="usr-ed-reset2fa" type="checkbox" class="w-auto" style="margin-right:6px" /> Reset / Disable TOTP 2FA for this user</label></div>
+                <div class="flex gap-8 items-center">
+                  <button class="btn primary" onclick="saveEditUser()">Save Changes</button>
+                  <span id="usr-ed-msg" class="mono txt-sm muted"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2 mt-12">
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>My Account Security &amp; TOTP 2FA</h3>
+                  <div class="card-sub">Enable 2-factor authentication (Google Authenticator / Bitwarden / Authy) for your account.</div>
+                </div>
+                <span class="pill" id="my-2fa-badge">2FA: ...</span>
+              </div>
+              <div class="flex flex-wrap gap-8 mb-10">
+                <button class="btn good" id="btn-2fa-setup" onclick="setupMy2fa()">Setup 2FA (Authenticator)</button>
+                <button class="btn danger" id="btn-2fa-disable" onclick="disableMy2fa()" style="display:none">Disable 2FA</button>
+              </div>
+              <div id="my-2fa-box" style="display:none; padding:12px; border:1px solid var(--border); border-radius:8px; background:rgba(15,23,42,.55)">
+                <div id="my-2fa-qr" style="background:#fff; display:inline-block; padding:8px; border-radius:6px; margin-bottom:8px"></div>
+                <div class="mono" style="font-size:11.5px; margin-bottom:8px">Secret Key: <b id="my-2fa-secret" class="txt-accent"></b></div>
+                <div class="flex gap-8 items-center">
+                  <input id="my-2fa-code" type="text" maxlength="6" placeholder="6-digit code" style="width:180px" />
+                  <button class="btn primary" onclick="enableMy2fa()">Verify &amp; Enable 2FA</button>
+                </div>
+              </div>
+              <div id="my-2fa-msg" class="mono" style="font-size:11.5px; margin-top:8px; color:var(--muted)"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Change My Password</h3>
+                  <div class="card-sub">Change password for the currently signed-in account (including built-in admin).</div>
+                </div>
+              </div>
+              <div class="field"><label>Current Password</label><input id="my-pw-cur" type="password" /></div>
+              <div class="grid-2">
+                <div class="field"><label>New Password</label><input id="my-pw-new" type="password" placeholder="Min 8 chars: A-Z, a-z, 0-9, symbol" /></div>
+                <div class="field"><label>Confirm New Password</label><input id="my-pw-new2" type="password" /></div>
+              </div>
+              <button class="btn primary" onclick="changeMyPassword()">Update My Password</button>
+              <div id="my-pw-msg" class="mono" style="font-size:11.5px; margin-top:8px; color:var(--muted)"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-docs" class="view">
+        <div class="card" style="padding:12px 16px; margin-bottom:12px;">
+          <div class="card-hdr mb-0">
+            <div>
+              <h3>Docs Portal (MkDocs Material)</h3>
+              <div class="card-sub">Operator guides, Quickstart, Search DSL, EDR &amp; Kernel Telemetry, IOAs, Exposure/PQC/CWPP, and 29 MCP Tools.</div>
+            </div>
+            <div class="flex gap-8">
+              <button class="btn" onclick="document.getElementById('docs-frame').src='/rastro-docs/'">Reload Docs</button>
+              <a class="btn primary" href="/rastro-docs/" target="_blank">Open Fullscreen Tab</a>
+            </div>
+          </div>
+        </div>
+        <iframe id="docs-frame" src="/rastro-docs/" class="docs-frame"></iframe>
+      </section>

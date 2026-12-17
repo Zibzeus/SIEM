@@ -1,0 +1,121 @@
+  <aside id="main-sidebar">
+    <div class="brand">
+      <div class="brand-left">
+        <img class="brand-mark" src="/rastro-assets/rastro-mark.png" alt="RastroSOC" />
+        <div class="brand-meta">
+          <div class="brand-title">RastroSOC</div>
+          <div class="brand-tag"><span class="brand-dot"></span> 6-IN-1 AGENTIC SOC</div>
+        </div>
+      </div>
+      <button class="rail-toggle" id="rail-toggle" onclick="toggleSidebar()" title="Collapse / Expand Sidebar" aria-label="Collapse or expand navigation sidebar">‹</button>
+    </div>
+    <nav aria-label="Primary Security Modules">
+      <details open class="nav-group" data-group="agentic-soc">
+        <summary class="nav-sec">Agentic SOC</summary>
+        <div class="nav-item active" data-view="overview" onclick="go('overview', this)" title="Mission Control">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-text">Mission Control</span></span>
+        </div>
+        <div class="nav-item" data-view="triage" onclick="go('triage', this)" title="Triage">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M7 12h10M10 18h4"/></svg><span class="nav-text">Triage</span></span>
+          <span class="pill" id="nav-tri-cnt">0</span>
+        </div>
+        <div class="nav-item" data-view="cases" onclick="go('cases', this)" title="Investigations">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Investigations</span></span>
+          <span class="pill" id="nav-case-cnt">0</span>
+        </div>
+        <div class="nav-item" data-view="approvals" onclick="go('approvals', this)" title="HITL Approvals">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">HITL Approvals</span></span>
+          <span class="pill" id="nav-apr-cnt">0</span>
+        </div>
+        <div class="nav-item" data-view="hunt" onclick="go('hunt', this)" title="Hunt &amp; Deep Hunt">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="nav-text">Hunt &amp; Deep Hunt</span></span>
+        </div>
+        <div class="nav-item" data-view="context-graph" onclick="go('context-graph', this)" title="Context Graph">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 7.4 10.7 15.6M16.8 7.4 13.3 15.6M7.5 6h9"/></svg><span class="nav-text">Context Graph</span></span>
+        </div>
+        <div class="nav-item" data-view="advisor" onclick="go('advisor', this)" title="Playbooks &amp; Agents">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6v3l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M9 19a3 3 0 0 0 6 0"/></svg><span class="nav-text">Playbooks &amp; Agents</span></span>
+        </div>
+        <div class="nav-item" data-view="reports" onclick="go('reports', this)" title="Reports">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg><span class="nav-text">Reports</span></span>
+        </div>
+        <div class="nav-item" data-view="slides" onclick="go('slides', this)" title="Slides (.pptx)">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="nav-text">Slides (.pptx)</span></span>
+        </div>
+        <div class="nav-item" data-view="replay" onclick="go('replay', this)" title="Replay">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="nav-text">Replay</span></span>
+        </div>
+        <div class="nav-item" data-view="tech-stack" onclick="go('tech-stack', this)" title="Tech Stack &amp; Architecture">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span class="nav-text">Tech Stack</span></span>
+        </div>
+      </details>
+
+      <details open class="nav-group" data-group="siem-ti">
+        <summary class="nav-sec">SIEM &amp; Threat Intel</summary>
+        <div class="nav-item" data-view="search" onclick="go('search', this)" title="SIEM Log Explorer">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="nav-text">SIEM Log Explorer</span></span>
+          <span class="pill" id="nav-ms">CH</span>
+        </div>
+        <div class="nav-item" data-view="correlations" onclick="go('correlations', this)" title="Tuning &amp; Rules">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 11 15.3M15.4 7.5 13 15.3M9 6h6"/></svg><span class="nav-text">Tuning &amp; Rules</span></span>
+          <span class="pill" id="nav-corr-cnt">0</span>
+        </div>
+        <div class="nav-item" data-view="ndr" onclick="go('ndr', this)" title="NDR Detections">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg><span class="nav-text">NDR Detections</span></span>
+        </div>
+        <div class="nav-item" data-view="mitre" onclick="go('mitre', this)" title="MITRE ATT&amp;CK">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-text">MITRE ATT&amp;CK</span></span>
+          <span class="pill" id="nav-mitre">14</span>
+        </div>
+        <div class="nav-item" data-view="iocs" onclick="go('iocs', this)" title="IOC Sweep &amp; TI">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg><span class="nav-text">IOC Sweep &amp; TI</span></span>
+        </div>
+      </details>
+
+      <details open class="nav-group" data-group="edr">
+        <summary class="nav-sec">EDR &amp; Active Response</summary>
+        <div class="nav-item" data-view="edr" onclick="go('edr', this)" title="EDR &amp; RTR">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="nav-text">EDR &amp; RTR</span></span>
+          <span class="pill" id="nav-edr-cnt">0</span>
+        </div>
+      </details>
+
+      <details open class="nav-group" data-group="exposure">
+        <summary class="nav-sec">Exposure, CWPP &amp; PQC</summary>
+        <div class="nav-item" data-view="exposure" onclick="go('exposure', this)" title="Exposure &amp; Vuln Mgmt">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg><span class="nav-text">Exposure &amp; Vulns</span></span>
+          <span class="pill" id="nav-exp-cnt">0</span>
+        </div>
+        <div class="nav-item" data-view="cwpp" onclick="go('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span class="nav-text">CWPP (Cloud &amp; K8s)</span></span>
+        </div>
+        <div class="nav-item" data-view="pqc" onclick="go('pqc', this)" title="Posture &amp; PQC (CBOM)">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-text">Posture &amp; PQC (CBOM)</span></span>
+        </div>
+      </details>
+
+      <details open class="nav-group" data-group="platform">
+        <summary class="nav-sec">Platform</summary>
+        <div class="nav-item" data-view="seams" onclick="go('seams', this)" title="Integrations &amp; Seams">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-text">Integrations &amp; Seams</span></span>
+        </div>
+        <div class="nav-item" data-view="automation" onclick="go('automation', this)" title="SOAR &amp; Drift">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">SOAR &amp; Drift</span></span>
+        </div>
+        <div class="nav-item" data-view="governance" onclick="go('governance', this)" title="Governance &amp; FinOps">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3l8 5H4z"/></svg><span class="nav-text">Governance &amp; FinOps</span></span>
+        </div>
+        <div class="nav-item" data-view="settings" onclick="go('settings', this)" title="Settings &amp; Connectors">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.67 0-1.25.4-1.51 1z"/></svg><span class="nav-text">Settings</span></span>
+        </div>
+        <div class="nav-item" data-view="docs" onclick="go('docs', this)" title="Docs">
+          <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span class="nav-text">Docs</span></span>
+        </div>
+      </details>
+    </nav>
+    <div class="side-foot">
+      <div class="mono muted side-foot-full">Operator: <b class="txt-hi">{{ user }}</b></div>
+      <a class="btn sm side-foot-full" href="/rastro-docs/" target="_blank">Docs Portal</a>
+      <button class="btn sm danger w-full" onclick="signOut()" title="Sign Out">Sign Out</button>
+    </div>
+  </aside>

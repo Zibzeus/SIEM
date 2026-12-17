@@ -1,0 +1,309 @@
+      <section id="v-edr" class="view">
+        <div class="subtabs">
+          <button class="subtab active" data-tab="edr-fleet-tab" onclick="switchTab('edr','edr-fleet-tab',this)">Sensor Fleet &amp; Kernel Deep-Dive</button>
+          <button class="subtab" data-tab="edr-rtr-tab" onclick="switchTab('edr','edr-rtr-tab',this);initRtrTab()">Real Time Response (RTR)</button>
+          <button class="subtab" data-tab="edr-proc-tab" onclick="switchTab('edr','edr-proc-tab',this)">Fleet Command Explorer</button>
+          <button class="subtab" data-tab="edr-ioa-tab" onclick="switchTab('edr','edr-ioa-tab',this)">Behavioral IOAs</button>
+          <button class="subtab" data-tab="edr-deploy-tab" onclick="switchTab('edr','edr-deploy-tab',this)">Deploy Sensor (1-Click)</button>
+        </div>
+
+        <div class="kpi-grid" id="edr-kpis"></div>
+
+        <!-- TAB 1: Enrolled Fleet + Per-Sensor Deep-Dive -->
+        <div id="edr-fleet-tab" class="tab-pane active">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Enrolled EDR Sensors</h3>
+                <div class="card-sub">Windows/Linux sensors with EDR agent version, RTR capability, OS build/kernel, and policy sync status.</div>
+              </div>
+              <div class="flex flex-wrap gap-8 items-center">
+                <button class="btn good" id="btn-check-versions" onclick="checkAllSensorVersions()">Check All Sensor Versions</button>
+                <button class="btn primary" onclick="loadEdr()">Refresh Fleet</button>
+              </div>
+            </div>
+            <div id="edr-version-baseline" class="mono" style="font-size:11px; color:var(--muted); margin-bottom:10px; padding:7px 10px; background:rgba(15,23,42,.55); border:1px solid var(--border); border-radius:6px;">Loading baseline version inventory...</div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>ID / Hostname</th><th>IP &amp; OS / Build</th><th>Sensor &amp; RTR Version</th><th>Status &amp; Policy Sync</th><th>Last Keepalive (WIB)</th><th>Actions</th></tr></thead>
+                <tbody id="edr-agents-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" id="sensor-deepdive">
+            <div class="card-hdr">
+              <div>
+                <h3 id="sd-title">Sensor Kernel &amp; Command Telemetry Inspector</h3>
+                <div class="card-sub" id="sd-subtitle">Select a sensor above to inspect executed commands, kernel syscalls (execve, ptrace, setuid, Sysmon EID 1), and the process tree.</div>
+              </div>
+              <div class="flex flex-wrap gap-6 items-center">
+                <input id="sd-q" type="text" placeholder="Filter cmd / syscall (e.g. execve, sudo, curl)" style="width:210px" onkeydown="if(event.key==='Enter') refreshSensorDeepDive()" />
+                <select id="sd-range" onchange="refreshSensorDeepDive()">
+                  <option value="1h">Last 1h</option>
+                  <option value="24h" selected>Last 24h</option>
+                  <option value="7d">Last 7d</option>
+                  <option value="30d">Last 30d</option>
+                </select>
+                <button class="btn primary" onclick="refreshSensorDeepDive()">Refresh Sensor</button>
+                <button class="btn good" onclick="openRtrForSensor(_activeSensorId)">Connect RTR Console</button>
+                <button class="btn danger" id="sd-iso-btn" style="display:none" onclick="isolateCurrentSensor()">Isolate Host (HITL)</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid" id="sd-kpis" style="margin-bottom:14px"></div>
+
+            <div class="falcon-canvas-wrap" style="min-height:330px; margin-bottom:14px">
+              <div class="falcon-toolbar">
+                <span style="font-size:12px; font-weight:600; color:#fff">Sensor Process &amp; Kernel Mindmap</span>
+                <div class="flex items-center gap-4">
+                  <button class="btn sm" onclick="mindmapExpandAll('sensor-tree-canvas')">Expand All</button>
+                  <button class="btn sm" onclick="mindmapCollapseAll('sensor-tree-canvas')">Collapse</button>
+                  <span class="mono" style="font-size:11px; color:var(--rastro-sky)">Click +N to expand · Click node for Kernel Drawer</span>
+                </div>
+              </div>
+              <div class="mm-stage" id="sensor-tree-canvas" style="height:320px">Loading process mindmap...</div>
+            </div>
+
+            <h4 style="margin:0 0 8px; color:#fff">Executed Commands &amp; Kernel Syscall Log (WIB — Click Row for Details)</h4>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Syscall / Event</th><th>PID / PPID</th><th>UID / User</th><th>Binary / CWD</th><th>Full Executed Command Line</th><th>IOA / MITRE</th></tr></thead>
+                <tbody id="sensor-ev-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Real Time Response (RTR) Console -->
+        <div id="edr-rtr-tab" class="tab-pane">
+          <div class="card" style="padding:14px 16px;">
+            <div class="card-hdr" style="margin-bottom:10px;">
+              <div>
+                <h3>Real Time Response (RTR) Console</h3>
+                <div class="card-sub">Direct endpoint shell control (sysinfo, ps, netstat, ifconfig, packages, hotfixes, fim, history, ioa, ls, cat, kill, run, runscript, blockip, isolate) enforced by RBAC, Safe-Stop, and the SHA-256 audit ledger.</div>
+              </div>
+              <div class="flex flex-wrap gap-6 items-center">
+                <select id="rtr-sensor-sel" style="min-width:210px"></select>
+                <button class="btn primary" onclick="connectRtrSession()">Connect Session</button>
+                <button class="btn danger" onclick="disconnectRtrSession()">Disconnect</button>
+                <button class="btn" onclick="probeCurrentRtr()">Probe Live Shell</button>
+                <button class="btn" onclick="pushRtrCoreSync()">Push Core Sync (1514/TCP)</button>
+                <button class="btn" id="rtr-dep-toggle-btn" onclick="toggleRtrDeploy()">Legacy 1-Time Bootstrap</button>
+                <button class="btn" onclick="clearRtrScreen()">Clear</button>
+                <button class="btn" onclick="exportRtrLog()">Export .txt</button>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+              <span class="pill" id="rtr-st-sess">Session: Disconnected</span>
+              <span class="pill" id="rtr-st-ready">RTR Capability: Checking...</span>
+              <span class="pill sky" id="rtr-st-host">Target: -</span>
+              <span class="pill ok" id="rtr-st-cwd">CWD: -</span>
+              <span class="pill" id="rtr-st-trans">Transport: -</span>
+            </div>
+            <div id="rtr-deploy-box" class="detail-box" style="display:none; margin-bottom:10px;">
+              <div class="flex justify-between items-center mb-6">
+                <b class="txt-accent">Enable Full Interactive OS Shell (`run`, `runscript`, `ls`, `cat`, `kill`) on Remote Endpoint</b>
+                <div style="display:flex; gap:6px;">
+                  <select id="rtr-dep-os" onchange="loadRtrDeploySnippet()" style="padding:3px 8px; font-size:11.5px">
+                    <option value="windows">Windows (PowerShell)</option>
+                    <option value="linux">Linux / macOS (Bash)</option>
+                  </select>
+                  <button class="btn sm primary" onclick="copyTextValue(document.getElementById('rtr-dep-cmd').value);alert('RTR snippet copied!')">Copy Snippet</button>
+                </div>
+              </div>
+              <textarea id="rtr-dep-cmd" rows="3" readonly class="mono w-full"></textarea>
+              <div id="rtr-dep-note" style="font-size:11px; color:var(--muted); margin-top:4px;"></div>
+            </div>
+            <div class="chips" style="margin-top:0;">
+              <span class="txt-sm muted">Quick RTR:</span>
+              <span class="chip" onclick="sendRtrCommand('help')">help</span>
+              <span class="chip" onclick="sendRtrCommand('sysinfo')">sysinfo</span>
+              <span class="chip" onclick="sendRtrCommand('ps')">ps</span>
+              <span class="chip" onclick="sendRtrCommand('netstat')">netstat</span>
+              <span class="chip" onclick="sendRtrCommand('ifconfig')">ifconfig</span>
+              <span class="chip" onclick="sendRtrCommand('packages')">packages</span>
+              <span class="chip" onclick="sendRtrCommand('hotfixes')">hotfixes</span>
+              <span class="chip" onclick="sendRtrCommand('fim')">fim</span>
+              <span class="chip" onclick="sendRtrCommand('history')">history</span>
+              <span class="chip" onclick="sendRtrCommand('ioa')">ioa</span>
+              <span class="chip" onclick="sendRtrCommand('whoami')">whoami</span>
+              <span class="chip" onclick="sendRtrCommand('ls')">ls</span>
+              <span class="chip" onclick="sendRtrCommand('self-update')">self-update</span>
+              <select id="rtr-script-sel" style="width:auto; padding:4px 8px; font-size:11.5px; margin-left:auto;"></select>
+              <button class="btn sm good" onclick="runSelectedRtrScript()">Run Script</button>
+            </div>
+          </div>
+
+          <div class="rtr-terminal-wrap">
+            <div id="rtr-screen" class="rtr-screen">
+              <div class="muted">RTR ready. Select a sensor above and click <b>Connect Session</b> or use a quick command chip.</div>
+            </div>
+            <div class="rtr-prompt-bar">
+              <span class="rtr-prompt-lbl" id="rtr-prompt-lbl">rastro-rtr [disconnected] #</span>
+              <input id="rtr-input" type="text" class="rtr-prompt-inp" placeholder="Type RTR command (e.g. help, sysinfo, ps, netstat, ls, run id, runscript triage-linux-quick)..." onkeydown="rtrKeyDown(event)" autocomplete="off" />
+              <button class="btn sm primary" onclick="sendRtrCommand()">Execute</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <h3>RTR Cloud Scripts Library</h3>
+                <button class="btn sm" onclick="loadRtrScripts()">Refresh</button>
+              </div>
+              <div class="tbl-wrap mb-12">
+                <table>
+                  <thead><tr><th>Script / OS</th><th>Description</th><th>Action</th></tr></thead>
+                  <tbody id="rtr-scripts-body"></tbody>
+                </table>
+              </div>
+              <h4 class="mt-8 mb-6 txt-hi">+ Add Custom Cloud Script</h4>
+              <div class="grid-2" style="gap:8px;">
+                <input id="rtr-sc-name" type="text" placeholder="Script name (e.g. check-webshells)" />
+                <select id="rtr-sc-os"><option value="linux">linux</option><option value="windows">windows</option></select>
+              </div>
+              <div class="field" style="margin-top:6px;"><input id="rtr-sc-desc" type="text" placeholder="Short description..." /></div>
+              <div class="field"><textarea id="rtr-sc-body" rows="3" class="mono" placeholder="Bash or PowerShell commands..."></textarea></div>
+              <button class="btn primary sm" onclick="saveRtrScript()">Save Cloud Script</button>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Persisted RTR Audit Trail (WIB)</h3>
+                <button class="btn sm" onclick="loadRtrHistory()">Refresh History</button>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Operator / Sensor</th><th>Command &amp; Output</th><th>Tier / Status</th></tr></thead>
+                  <tbody id="rtr-hist-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Fleet-Wide Command Explorer -->
+        <div id="edr-proc-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Command &amp; Kernel Explorer</h3>
+                <div class="card-sub">Process executions, CLI arguments, PowerShell 4104, Sysmon, sudo, and auditd execve events across all sensors.</div>
+              </div>
+              <div class="flex flex-wrap gap-6 items-center">
+                <input id="proc-q" type="text" placeholder="Filter cmd / proc / syscall" class="w-220" onkeydown="if(event.key==='Enter') loadProcFeed()" />
+                <input id="proc-host" type="text" placeholder="Host / IP" style="width:130px" onkeydown="if(event.key==='Enter') loadProcFeed()" />
+                <select id="proc-range" onchange="loadProcFeed()">
+                  <option value="24h">Last 24h</option>
+                  <option value="7d">Last 7d</option>
+                  <option value="30d" selected>Last 30d</option>
+                </select>
+                <button class="btn primary" onclick="loadProcFeed()">Search Commands</button>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Host / IP</th><th>Syscall / User</th><th>Process / PPID</th><th>Executed Command Line</th><th>IOA / MITRE</th></tr></thead>
+                <tbody id="edr-proc-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Behavioral IOAs -->
+        <div id="edr-ioa-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Behavioral IOA Detections</h3>
+                <div class="flex gap-6">
+                  <select id="ioa-range"><option value="24h">24h</option><option value="7d">7d</option><option value="30d" selected>30d</option></select>
+                  <button class="btn primary" onclick="runIoaScan()">Scan IOAs</button>
+                </div>
+              </div>
+              <div id="ioa-scan-summary" class="mono" style="color:var(--rastro-sky); font-size:11.5px; margin-bottom:8px"></div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>IOA Rule</th><th>Host</th><th>Command / Behavior Evidence</th></tr></thead>
+                  <tbody id="ioa-hits-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>IOA Catalog &amp; Custom IOA Builder</h3></div>
+              <div class="tbl-wrap mb-12">
+                <table>
+                  <thead><tr><th>ID / Tactic</th><th>IOA Name &amp; MITRE</th><th>Sev</th><th>Action</th></tr></thead>
+                  <tbody id="ioa-rules-body"></tbody>
+                </table>
+              </div>
+              <h4 class="mt-8 mb-6 txt-hi">Add Custom Behavioral IOA Rule</h4>
+              <div class="grid-2 gap-8">
+                <input id="ioa-new-name" type="text" placeholder="Rule Name (e.g. Mimikatz Invocation)" />
+                <input id="ioa-new-mitre" type="text" placeholder="MITRE ID (e.g. T1003.001)" value="T1059" />
+              </div>
+              <div class="grid-2 gap-8 mt-8">
+                <select id="ioa-new-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select>
+                <input id="ioa-new-tactic" type="text" placeholder="Tactic" value="Execution" />
+              </div>
+              <div class="field mt-8"><input id="ioa-new-pat" type="text" class="mono" placeholder="Regex pattern e.g. (?i)(certutil.*-urlcache|bitsadmin)" /></div>
+              <button class="btn primary" onclick="saveIoaRule()">Save Behavioral IOA</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: 1-Click Deploy Sensor -->
+        <div id="edr-deploy-tab" class="tab-pane">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>Configure 1-Click Sensor Package</h3></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Target OS</label>
+                  <select id="inst-os" onchange="buildInstallerCmd()">
+                    <option value="windows">Windows Server / Workstation</option>
+                    <option value="linux">Linux (Ubuntu / Debian / RHEL / Rocky)</option>
+                    <option value="macos">macOS (Apple Silicon / Intel)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Sensor Name (optional)</label><input id="inst-name" type="text" placeholder="Auto hostname if blank" oninput="buildInstallerCmd()" /></div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>SIEM Server IP</label><input id="inst-srv" type="text" value="10.100.31.111" oninput="buildInstallerCmd()" /></div>
+                <div class="field"><label>Policy Group</label><input id="inst-grp" type="text" value="default" oninput="buildInstallerCmd()" /></div>
+              </div>
+              <div class="field"><label><input id="inst-cap" type="checkbox" checked onchange="buildInstallerCmd()" class="w-auto" style="margin-right:6px" /> Auto-Install Kernel &amp; Command-Line Telemetry (Sysmon64 + 4688/4104 on Win · auditd execve/ptrace/module on Linux)</label></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>Run Bootstrap Command on Endpoint</h3></div>
+              <div class="field"><label>Copy-Paste Command (Run as Administrator / sudo):</label>
+                <textarea id="inst-cmd" rows="4" class="mono" readonly></textarea>
+              </div>
+              <div class="flex flex-wrap gap-8 items-center">
+                <button class="btn primary" onclick="copyInstallerCmd()">Copy Installer Command</button>
+                <a id="inst-dl" class="btn good" href="/rastro-assets/install-rastro-edr.ps1" download>Download Script</a>
+                <a class="btn" href="/rastro-assets/rastro-sysmon.xml" download>Download Sysmon XML</a>
+              </div>
+              <div id="inst-notes" class="mono" style="margin-top:10px; font-size:11.5px; color:var(--muted)"></div>
+            </div>
+          </div>
+
+          <div class="card mt-12">
+            <div class="card-hdr">
+              <div>
+                <h3>Rust Native RTR Agent (Zero Dependency — Linux &amp; Windows .exe)</h3>
+                <div class="card-sub">Single static Rust binary (<10 MB RAM, zero Python/PowerShell dependencies) for sub-100ms RTR, Exposure, PQC CBOM, and CWPP.</div>
+              </div>
+              <div class="flex flex-wrap gap-8">
+                <a class="btn good sm" href="/rastro-assets/rastro-agent-windows-amd64.exe" download>Download Windows .exe</a>
+                <a class="btn primary sm" href="/rastro-assets/rastro-agent-linux-amd64" download>Download Linux ELF</a>
+              </div>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Rust Target OS</label><select id="rust-inst-os" onchange="loadRustAgentInstaller()"><option value="windows">Windows (.exe + ScheduledTask)</option><option value="linux">Linux (x86_64)</option><option value="kubernetes">Kubernetes (DaemonSet)</option></select></div>
+              <div class="field"><label>Map to Sensor ID (optional, e.g. 001)</label><input id="rust-inst-sid" type="text" placeholder="e.g. 001" oninput="loadRustAgentInstaller()" /></div>
+            </div>
+            <div class="field"><label>1-Line Native Rust Agent Command</label><textarea id="rust-inst-cmd" rows="3" class="mono" readonly></textarea></div>
+          </div>
+        </div>
+      </section>

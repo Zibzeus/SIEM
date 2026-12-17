@@ -1,0 +1,285 @@
+      <section id="v-exposure" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Exposure &amp; Vulnerability Management</h3>
+              <div class="card-sub">OS + App SBOM-Lite (<code>npm</code>/<code>PyPI</code>/<code>Packagist</code>/<code>Go</code>), High-Profile CVE Watchlist, OSV.dev + CISA KEV + EPSS prioritization, CIS hardening &amp; Nuclei/Trivy/SARIF import.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="triggerAgentExposureScan('')">Trigger Rust Agent Scan</button>
+              <button class="btn sm" onclick="syncKevFeed()">Sync CISA KEV</button>
+              <button class="btn sm" onclick="switchTab('exp','exp-probe-tab',null)">Run Network/TLS Probe</button>
+              <button class="btn sm" onclick="loadExposure(true)">Refresh</button>
+            </div>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi warn"><div class="lbl">Avg Exposure Risk</div><div class="val" id="exp-k-risk">-</div><div class="sub">0–100 composite</div></div>
+            <div class="kpi ok"><div class="lbl">Avg CIS Hardening</div><div class="val" id="exp-k-post">-</div><div class="sub" id="exp-k-pfail">0 failed checks</div></div>
+            <div class="kpi crit"><div class="lbl">CISA KEV Exploited</div><div id="exp-k-kev" class="val txt-crit">0</div><div class="sub" id="exp-k-kevfeed">Feed: not synced</div></div>
+            <div class="kpi crit"><div class="lbl">Critical / High</div><div class="val" id="exp-k-ch">0</div><div class="sub" id="exp-k-open">0 open findings</div></div>
+            <div class="kpi sky"><div class="lbl">Monitored Assets</div><div class="val" id="exp-k-assets">0</div><div class="sub" id="exp-k-ports">0 open ports</div></div>
+          </div>
+          <div id="exp-action-banner" class="banner-info"></div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="exp-assets-tab" onclick="switchTab('exp','exp-assets-tab',this)">Assets &amp; Attack Surface</button>
+            <button class="subtab" data-tab="exp-findings-tab" onclick="switchTab('exp','exp-findings-tab',this)">Prioritized CVEs &amp; Findings</button>
+            <button class="subtab" data-tab="exp-posture-tab" onclick="switchTab('exp','exp-posture-tab',this)">CIS Posture &amp; Hardening</button>
+            <button class="subtab" data-tab="exp-probe-tab" onclick="switchTab('exp','exp-probe-tab',this)">Network/TLS Probe &amp; Import</button>
+          </div>
+
+          <div id="exp-assets-tab" class="tab-pane active">
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Asset / IP</th><th>Source</th><th>OS &amp; Platform</th><th>Open Ports</th><th>CIS Hardening</th><th>Risk Score</th><th>KEV / Crit / High</th><th>Scanned (WIB)</th><th>Actions</th></tr></thead>
+                <tbody id="exp-assets-tb"><tr><td colspan="9" class="muted">Loading exposure assets...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-findings-tab" class="tab-pane">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:end">
+              <div class="field min-w-120"><label>Category</label><select id="exp-f-cat" onchange="loadExposureFindings()"><option value="">All Categories</option><option value="cve">CVE</option><option value="pqc">Quantum / PQC</option><option value="cwpp">Container CWPP</option><option value="posture">CIS Posture</option><option value="open_port">Open Port</option><option value="tls">TLS / X.509</option><option value="http_header">HTTP Header</option><option value="imported">Imported</option></select></div>
+              <div class="field min-w-120"><label>Severity</label><select id="exp-f-sev" onchange="loadExposureFindings()"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+              <div class="field min-w-120"><label>Status</label><select id="exp-f-stat" onchange="loadExposureFindings()"><option value="open">Open</option><option value="remediated">Remediated</option><option value="accepted_risk">Accepted Risk</option><option value="all">All</option></select></div>
+              <div class="field" style="min-width:220px; flex:1"><label>Filter CVE / Package / Host</label><input id="exp-f-q" type="text" placeholder="CVE-2024-, openssl, ssh, rastrosoc..." oninput="loadExposureFindings()" /></div>
+              <label style="display:flex; gap:6px; align-items:center; font-size:12px; padding-bottom:6px"><input id="exp-f-kev" type="checkbox" onchange="loadExposureFindings()" /> CISA KEV Only</label>
+              <span id="exp-asset-filter-pill" style="display:none; align-items:center; gap:6px; padding-bottom:4px">
+                <span class="pill info" id="exp-asset-filter-lbl"></span>
+                <button class="btn sm" onclick="_expSelectedAsset='';loadExposureFindings()">Clear Filter</button>
+              </span>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Priority</th><th>Asset</th><th>CVE / Check</th><th>Title &amp; Package</th><th>Threat Intel</th><th>Evidence</th><th>Actions</th></tr></thead>
+                <tbody id="exp-findings-tb"><tr><td colspan="7" class="muted">Loading prioritized findings...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-posture-tab" class="tab-pane">
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Host</th><th>Check ID</th><th>Status</th><th>Severity</th><th>Evidence &amp; Benchmark Detail</th><th>Remediation</th><th>Actions</th></tr></thead>
+                <tbody id="exp-posture-tb"><tr><td colspan="7" class="muted">Loading CIS posture checks...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="exp-probe-tab" class="tab-pane">
+            <div class="grid-2 gap-12">
+              <div class="subcard">
+                <h4>Defensive Agentless Network / TLS / HTTP Probe</h4>
+                <div class="card-sub mb-10">TCP connect port discovery, SSH/service banner check, X.509 certificate inspection &amp; HTTP security header audit. Restricted to RFC1918/loopback scope (max /24, 64 hosts).</div>
+                <div class="field"><label>Target IP or CIDR</label><input id="exp-probe-target" type="text" value="10.100.31.111" placeholder="10.100.31.111 or 10.100.31.0/24" /></div>
+                <div class="field"><label>Custom Ports (optional, comma-separated)</label><input id="exp-probe-ports" type="text" placeholder="Leave blank for 27 curated enterprise ports (22, 80, 443, 445, 3389, 8123...)" /></div>
+                <button class="btn primary sm" onclick="runNetworkProbeScan()">Run Defensive Probe</button>
+                <pre id="exp-probe-out" class="mono" style="display:none; margin-top:10px; max-height:220px; overflow:auto"></pre>
+              </div>
+              <div class="subcard">
+                <h4>Import External Scanner Report (Nuclei / Trivy / SARIF)</h4>
+                <div class="card-sub mb-10">Paste JSON/JSONL or upload Nuclei, Trivy, or SARIF 2.1.0 output; automatically enriched with CISA KEV &amp; EPSS.</div>
+                <div class="grid-2 gap-8">
+                  <div class="field"><label>Format</label><select id="exp-imp-fmt"><option value="auto">Auto Detect</option><option value="nuclei_jsonl">Nuclei JSONL</option><option value="trivy_json">Trivy JSON</option><option value="sarif">SARIF 2.1.0</option></select></div>
+                  <div class="field"><label>Or Upload File</label><input type="file" id="exp-imp-file" accept=".json,.jsonl,.sarif,.txt" onchange="loadExposureImportFile(this)" /></div>
+                </div>
+                <div class="field"><label>Scanner Output Payload</label><textarea id="exp-imp-raw" rows="4" class="mono" placeholder='{"template-id":"CVE-2024-xxxx","host":"https://10.100.31.111","info":{"name":"...","severity":"high"}}'></textarea></div>
+                <button class="btn good sm" onclick="importExposureReport()">Import &amp; Enrich Report</button>
+              </div>
+            </div>
+            <div class="mt-12">
+              <h4>Recent Exposure Scans</h4>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Type</th><th>Target</th><th>Actor</th><th>Assets</th><th>Findings</th><th>Crit/High</th><th>Duration</th></tr></thead>
+                  <tbody id="exp-scans-tb"><tr><td colspan="8" class="muted">Loading scans...</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-cwpp" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>CWPP — Kubernetes, Container Runtimes, Serverless &amp; Cloud Identity</h3>
+              <div class="card-sub">Hybrid eBPF/Containerd DaemonSet v1.4.0 runtime visibility, Kubernetes API Audit webhook, AWS Lambda / Cloud Run telemetry extension, and Entra ID / Google Workspace CSPM pollers.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="loadCwppCloud()">Refresh CWPP Workloads</button>
+              <button class="btn good sm" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+            </div>
+          </div>
+          <div id="cwpp-action-banner" class="banner-info"></div>
+          <div class="kpi-grid" id="cwpp-kpis">
+            <div class="kpi sky"><div class="lbl">Container Workloads</div><div class="val" id="cwpp-k-tot">0</div><div class="sub" id="cwpp-k-hosts">Across 0 host(s)</div></div>
+            <div class="kpi crit"><div class="lbl">Privileged Pods</div><div class="val txt-crit" id="cwpp-k-priv">0</div><div class="sub">CAP_SYS_ADMIN / privileged</div></div>
+            <div class="kpi warn"><div class="lbl">Host Escape Risks</div><div class="val txt-warn" id="cwpp-k-esc">0</div><div class="sub">hostPID / docker.sock</div></div>
+            <div class="kpi"><div class="lbl">Run As Root</div><div class="val" id="cwpp-k-root">0</div><div class="sub">UID 0 workload containers</div></div>
+          </div>
+          <div class="grid-2 gap-12 mb-12">
+            <div class="subcard">
+              <div class="flex justify-between items-center gap-8 mb-6">
+                <h4 class="m-0">Kubernetes CWPP (DaemonSet v1.4.0 + API Audit)</h4>
+                <span class="pill ok">Hybrid Agent + Webhook</span>
+              </div>
+              <div class="card-sub mb-8">DaemonSet node sensor inspects container runtimes (containerd/docker, privileged, hostPID, root), FIM, &amp; PQC CBOM; Webhook audits kube-apiserver RBAC &amp; exec.</div>
+              <div class="flex flex-wrap gap-8 mb-10">
+                <button class="btn primary sm" onclick="copyK8sDaemonSetYaml()">Copy DaemonSet YAML</button>
+                <button class="btn sm" onclick="downloadK8sDaemonSetYaml()">Download YAML</button>
+              </div>
+              <div class="mono code-strip">
+                <div>Deploy: <code>kubectl apply -f rastro-agent-daemonset.yaml</code></div>
+                <div>Audit Webhook: <code>POST https://10.100.31.111/rastro-api/ingest/k8s-audit</code></div>
+              </div>
+              <div class="field mb-0"><label>Cloud / K8s Ingest Token</label><input id="cld-tok" type="text" class="mono" readonly /></div>
+            </div>
+            <div class="subcard">
+              <div class="flex justify-between items-center gap-8 mb-6">
+                <h4 class="m-0">Serverless CWPP Extension &amp; Webhook</h4>
+                <span class="pill info" id="sls-ext-badge">rastro-serverless-ext v1.4.0</span>
+              </div>
+              <div class="card-sub mb-8">Lightweight Rust binary (AWS Lambda Telemetry API Extension &amp; Cloud Run Sidecar) with zero code changes — monitors /tmp/ executables, IMDS, and egress.</div>
+              <div class="flex flex-wrap gap-8 mb-10">
+                <a class="btn primary sm" href="/rastro-assets/rastro-serverless-ext-linux-amd64" download="rastro-serverless-ext-linux-amd64">Download Serverless Ext</a>
+                <button class="btn sm" onclick="copyServerlessSnippet()">Copy Layer / Sidecar Env</button>
+              </div>
+              <div id="sls-ext-meta" class="mono code-strip">
+                <div>Endpoint: <code>POST https://10.100.31.111/rastro-api/ingest/serverless?provider=aws_lambda</code></div>
+                <div>Build Lambda Layer ZIP: <code>deploy/serverless/build-lambda-layer.sh</code></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subcard mb-12">
+            <div class="flex justify-between items-center flex-wrap gap-8 mb-8">
+              <div>
+                <h4 class="m-0">Discovered Container &amp; Pod Workloads (CWPP Runtime)</h4>
+                <div class="card-sub" id="cwpp-summary-line">Inspecting Kubernetes/Docker workloads across unified Rust sensors...</div>
+              </div>
+              <button class="btn sm" onclick="loadCwppCloud()">Refresh Workloads</button>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Host / Node</th><th>Pod / Container</th><th>Namespace &amp; Runtime</th><th>Image</th><th>Security Posture Flags</th><th>Risk</th><th>Scanned (WIB)</th></tr></thead>
+                <tbody id="cwpp-workloads-tb"><tr><td colspan="7" class="muted">No running container workloads reported yet by rastro-agent sensors. Deploy DaemonSet or Docker host sensor v1.4.0+.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <div class="flex justify-between items-center gap-8 mb-8">
+              <h4 class="m-0">Read-Only Cloud Identity &amp; CSPM Pollers (Agentless)</h4>
+              <button class="btn sm good" onclick="pollCloudNow()">Poll Cloud Identity Now</button>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Entra ID Tenant ID</label><input id="cld-ms-tid" type="text" placeholder="Optional GUID" /></div>
+              <div class="field"><label>Entra Client ID</label><input id="cld-ms-cid" type="text" /></div>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Entra Client Secret</label><input id="cld-ms-sec" type="password" placeholder="Optional" /></div>
+              <label class="flex gap-6 items-center pt-8"><input id="cld-ms-en" type="checkbox" /> Enable Entra ID Poll</label>
+            </div>
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Google Workspace Bearer Token</label><input id="cld-gws-tok" type="password" placeholder="Optional OAuth2 token" /></div>
+              <label class="flex gap-6 items-center pt-8"><input id="cld-gws-en" type="checkbox" /> Enable Google Workspace Poll</label>
+            </div>
+            <div class="flex flex-wrap gap-8 items-center">
+              <button class="btn primary sm" onclick="saveCloudCfg()">Save Cloud Poller Config</button>
+              <span class="mono muted txt-sm">CloudTrail Push: <code>POST https://10.100.31.111/rastro-api/ingest/cloud-identity?provider=aws_cloudtrail</code></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-pqc" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Posture &amp; Post-Quantum Cryptography (CBOM)</h3>
+              <div class="card-sub">On-demand inspection of TLS/SSH PQC readiness, X.509 certificates, cyber hygiene, and ClickHouse/agent coverage.</div>
+            </div>
+            <div class="flex flex-wrap gap-8">
+              <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
+              <button class="btn good sm" onclick="exportCycloneDxCbom()">Export CycloneDX 1.6 CBOM</button>
+              <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
+            </div>
+          </div>
+
+          <div class="subtabs">
+            <button class="subtab active" data-tab="pqc-cbom-tab" onclick="switchTab('pqc','pqc-cbom-tab',this)">Post-Quantum / CBOM</button>
+            <button class="subtab" data-tab="pqc-certs-tab" onclick="switchTab('pqc','pqc-certs-tab',this); loadPostureSubtab('certificates')">Certificates</button>
+            <button class="subtab" data-tab="pqc-hygiene-tab" onclick="switchTab('pqc','pqc-hygiene-tab',this); loadPostureSubtab('cyber_hygiene')">Cyber Hygiene</button>
+            <button class="subtab" data-tab="pqc-coverage-tab" onclick="switchTab('pqc','pqc-coverage-tab',this); loadPostureSubtab('coverage')">Coverage</button>
+          </div>
+
+          <details class="disclosure-box">
+            <summary><span>What this checks &amp; What it cannot see (Epistemic Boundary)</span><span class="mono txt-xs muted">Expand details</span></summary>
+            <div class="disclosure-grid">
+              <div><b class="txt-ok">What it checks:</b><div class="muted mt-4">Live TLS 1.3 ML-KEM / X25519MLKEM768 handshakes, SSH KEXINIT algorithms, host OpenSSL/crypto inventory reported by Rust sensors, X.509 certificate chains stored in CBOM telemetry, CIS posture checks, and ClickHouse table coverage.</div></div>
+              <div><b class="txt-warn">What it cannot see:</b><div class="muted mt-4">Unscanned dark subnets outside RFC1918 targets, TLS inspection terminated behind external load balancers without a mirror/sensor, or air-gapped hosts without an active Rust agent or scheduled probe. Nothing runs blindly in the background without an explicit Run trigger.</div></div>
+            </div>
+          </details>
+
+          <div id="pqc-cbom-tab" class="tab-pane active">
+            <div id="pqc-action-banner" class="banner-info"></div>
+            <div class="pqc-progress-wrap">
+              <div class="flex justify-between items-center flex-wrap gap-8">
+                <div>
+                  <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
+                  <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
+                </div>
+                <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
+              </div>
+              <div class="pqc-progress-bar" id="pqc-progress-bar">
+                <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
+                <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
+                <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
+                <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
+              </div>
+              <div class="pqc-stats-row">
+                <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
+                <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
+                <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
+                <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
+              </div>
+            </div>
+            <div class="flex gap-8 flex-wrap items-end mb-12">
+              <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
+              <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
+              <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
+                <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="pqc-certs-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">On-demand inspection of X.509 &amp; TLS certificate observations from CBOM and network probes.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('certificates', true)">Run Certificate Check</button>
+            </div>
+            <div id="posture-certs-out" class="muted txt-sm">Click "Run Certificate Check" to evaluate live TLS certificate telemetry.</div>
+          </div>
+
+          <div id="pqc-hygiene-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">On-demand CIS posture failures, exposed management ports, and open security findings.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('cyber_hygiene', true)">Run Cyber Hygiene Check</button>
+            </div>
+            <div id="posture-hygiene-out" class="muted txt-sm">Click "Run Cyber Hygiene Check" to query live CIS posture and open port findings.</div>
+          </div>
+
+          <div id="pqc-coverage-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">Visibility check across active syslog streams, Rust EDR fleet, and NDR detection pipelines.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('coverage', true)">Run Coverage Check</button>
+            </div>
+            <div id="posture-coverage-out" class="muted txt-sm">Click "Run Coverage Check" to measure real telemetry coverage across the estate.</div>
+          </div>
+        </div>
+      </section>

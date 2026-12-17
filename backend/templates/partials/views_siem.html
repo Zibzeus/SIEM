@@ -1,0 +1,327 @@
+      <section id="v-search" class="view">
+        <div class="card">
+          <div class="search-row">
+            <button class="btn sm" id="s-facet-btn" onclick="toggleSearchFacets()" title="Toggle Left Facet Rail">Facets</button>
+            <input id="q" type="text" class="search-input" placeholder='Query DSL: telegram | source:10.100.31.101 | ip:10.100.22.35 | mitre:T1071 | kernel_syscall:execve' onkeydown="if(event.key==='Enter') runSearch()" />
+            <select id="range">
+              <option value="15m">Last 15m</option>
+              <option value="1h">Last 1h</option>
+              <option value="6h">Last 6h</option>
+              <option value="24h" selected>Last 24h</option>
+              <option value="7d">Last 7d</option>
+              <option value="30d">Last 30d</option>
+              <option value="all">All Time</option>
+            </select>
+            <button class="btn primary" onclick="runSearch()">Search</button>
+            <button class="btn" onclick="document.getElementById('q').value=''; runSearch()">Reset</button>
+          </div>
+          <div class="chips" id="s-chips">
+            <span class="chip" onclick="setSearch('source:ndr')">source:ndr</span>
+            <span class="chip" onclick="setSearch('source:endpoint')">source:endpoint</span>
+            <span class="chip" onclick="setSearch('sev:critical')">sev:critical</span>
+            <span class="chip" onclick="setSearch('sev:high')">sev:high</span>
+            <span class="chip" onclick="setSearch('risk:>=70')">risk:&gt;=70</span>
+            <span class="chip" onclick="setSearch('mitre:T1071')">mitre:T1071</span>
+            <span class="chip" onclick="setSearch('telegram')">telegram</span>
+            <span class="pill ok" id="s-ms">0 ms</span>
+          </div>
+          <div class="chips" id="s-ip-chips"></div>
+        </div>
+
+        <div id="s-explorer-shell" class="explorer-shell">
+          <aside class="facet-rail" id="s-facet-rail">
+            <div class="flex justify-between items-center mb-8">
+              <span class="txt-xs fw-700 muted">FACET FILTERS</span>
+              <button class="btn sm" onclick="document.getElementById('q').value='';runSearch()">Clear</button>
+            </div>
+            <div id="s-facets-body" class="muted txt-sm">Run search to populate facets.</div>
+          </aside>
+          <div class="flex-1">
+            <div class="tl-wrap mt-0 mb-12">
+              <div class="tl-hdr">
+                <span><b>Event Volume</b> · <span class="mono txt-sec">WIB (UTC+7)</span></span>
+                <div class="tl-legend">
+                  <span><span class="tl-dot" style="background:#EF4444"></span>Critical</span>
+                  <span><span class="tl-dot" style="background:#F59E0B"></span>High</span>
+                  <span><span class="tl-dot" style="background:#38BDF8"></span>Medium</span>
+                  <span><span class="tl-dot" style="background:#52525B"></span>Low</span>
+                </div>
+              </div>
+              <svg id="s-tl-svg" class="tl-svg" viewBox="0 0 920 96" preserveAspectRatio="none"></svg>
+              <div id="s-tl-tip" class="tl-tip"></div>
+            </div>
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Telemetry Events</h3>
+                <span class="txt-sm muted">Click any row to inspect in slide-over drawer</span>
+              </div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Time (WIB)</th><th>Lvl</th><th>Source IP / Type</th><th>Title / Category</th><th>Src -&gt; Dst / MAC</th><th>Risk / MITRE</th><th>Actions</th></tr></thead>
+                  <tbody id="s-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-correlations" class="view">
+        <div class="subtabs">
+          <button class="subtab active" data-tab="corr-graph-tab" onclick="switchTab('corr','corr-graph-tab',this)">Attack Mindmap</button>
+          <button class="subtab" data-tab="corr-stories-tab" onclick="switchTab('corr','corr-stories-tab',this)">Incident Stories (WIB)</button>
+          <button class="subtab" data-tab="corr-rules-tab" onclick="switchTab('corr','corr-rules-tab',this)">Sigma &amp; Correlation Rules</button>
+          <button class="subtab" data-tab="corr-rt-tab" onclick="switchTab('corr','corr-rt-tab',this)">Real-Time Triggers</button>
+        </div>
+
+        <div class="kpi-grid" id="corr-kpis"></div>
+
+        <!-- TAB 1: Interactive Collapsible Attack Mindmap -->
+        <div id="corr-graph-tab" class="tab-pane active">
+          <div class="card" style="padding:12px 14px; margin-bottom:12px">
+            <div class="search-row">
+              <input id="graph-ip" type="text" placeholder="Filter Entity IP (blank = all)" class="w-180" onkeydown="if(event.key==='Enter') loadGraph()" />
+              <input id="graph-host" type="text" placeholder="Filter Sensor / Host (optional)" class="w-180" onkeydown="if(event.key==='Enter') loadGraph()" />
+              <select id="graph-range" onchange="loadGraph()">
+                <option value="24h">Last 24h</option>
+                <option value="7d">Last 7d</option>
+                <option value="30d" selected>Last 30d</option>
+                <option value="all">All Time</option>
+              </select>
+              <button class="btn primary" onclick="loadGraph()">Render Mindmap</button>
+              <button class="btn" onclick="document.getElementById('graph-ip').value='';document.getElementById('graph-host').value='';loadGraph()">Reset</button>
+              <div style="margin-left:auto; display:flex; gap:5px; align-items:center; flex-wrap:wrap">
+                <button class="btn sm" onclick="mindmapExpandAll('corr-graph-svg')" title="Expand All Branches">Expand All</button>
+                <button class="btn sm" onclick="mindmapCollapseAll('corr-graph-svg')" title="Collapse to Roots">Collapse</button>
+                <button class="btn sm" onclick="zoomFalcon(-0.2)" title="Zoom Out">-</button>
+                <button class="btn sm" onclick="zoomFalcon(0, true)" id="mm-zoom-pct-corr-graph-svg">100%</button>
+                <button class="btn sm" onclick="zoomFalcon(0.2)" title="Zoom In">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="falcon-shell">
+            <div class="falcon-rail">
+              <div>
+                <div class="flex justify-between items-center mb-8">
+                  <b style="font-size:12px; color:#fff">RBA Entity Leaderboard</b>
+                  <button class="btn sm" onclick="loadEntityRisk()">Refresh</button>
+                </div>
+                <div class="tbl-wrap">
+                  <table>
+                    <thead><tr><th>Entity IP</th><th>RBA</th><th>Tier</th></tr></thead>
+                    <tbody id="corr-rba-body"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div style="border-top:1px solid var(--border); padding-top:10px;">
+                <b style="font-size:12px; color:#fff; display:block; margin-bottom:7px;">Chronological Execution Sequence (WIB)</b>
+                <div id="falcon-steps-list" style="color:var(--muted); font-size:11.5px;">Select or render mindmap to trace chronological steps.</div>
+              </div>
+            </div>
+
+            <div class="falcon-canvas-wrap">
+              <div class="falcon-toolbar">
+                <div class="falcon-legend">
+                  <span><span class="f-dot" style="background:var(--rastro-navy)"></span>Sensor</span>
+                  <span><span class="f-dot" style="background:#475569"></span>Parent / Origin</span>
+                  <span><span class="f-dot" style="background:var(--rastro-ice)"></span>Process / Kernel</span>
+                  <span><span class="f-dot" style="background:var(--rastro-red)"></span>Behavioral IOA / Crit</span>
+                  <span><span class="f-dot" style="background:#8B5CF6"></span>MITRE ATT&amp;CK</span>
+                </div>
+                <span class="mono" style="color:var(--rastro-sky); font-size:11px" id="falcon-graph-meta">Click +N to expand branches · Click node to inspect · Scroll to zoom</span>
+              </div>
+              <div class="mm-stage" id="corr-graph-svg">Loading Attack Mindmap...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Correlated Incident Stories -->
+        <div id="corr-stories-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Correlated Incident Stories (Chronological WIB Chain)</h3>
+                <div class="card-sub" id="corr-scan-note">Correlating cross-source alerts (NDR + Endpoint + Kernel) into chronological WIB attack stories.</div>
+              </div>
+              <div class="flex flex-wrap gap-8 items-center">
+                <select id="corr-range">
+                  <option value="24h">Last 24h</option>
+                  <option value="7d">Last 7d</option>
+                  <option value="30d" selected>Last 30d</option>
+                  <option value="all">All Time</option>
+                </select>
+                <button class="btn primary" onclick="runRetrospect()">Run Retrospection Scan</button>
+                <button class="btn" onclick="loadCorrelations()">Refresh Stories</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-8 items-center mb-10 p-10" style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px">
+              <span class="txt-xs fw-700 muted">INVESTIGATION COLLECTOR:</span>
+              <button class="btn sm good" onclick="collectSelectedStories('new')">Collect Checked into New Investigation</button>
+              <select id="corr-target-inv" class="w-auto" style="min-width:210px"><option value="">Attach checked to existing investigation...</option></select>
+              <button class="btn sm primary" onclick="collectSelectedStories('attach')">+ Attach Checked</button>
+            </div>
+            <div id="corr-incidents-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Sigma & Correlation Rules -->
+        <div id="corr-rules-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <h3>Detection-as-Code: Sigma YAML Importer &amp; 30d Historical Backtest</h3>
+              <div class="flex flex-wrap gap-6">
+                <button class="btn sm" onclick="loadSampleSigma()">Load Sample Sigma</button>
+                <button class="btn sm" onclick="parseSigma()">Parse YAML</button>
+                <button class="btn sm primary" onclick="backtestSigma()">Backtest vs 30d History</button>
+                <button class="btn sm good" onclick="saveSigmaRule()">Activate Rule</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <textarea id="sigma-yaml" rows="8" class="mono" placeholder="Paste Sigma YAML rule here (title, logsource, detection, tags, level)..."></textarea>
+              <div id="sigma-out" class="detail-box" style="margin-top:0; min-height:170px">Paste Sigma YAML and click "Backtest vs 30d History" to preview matches against ClickHouse history before activating.</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-hdr"><h3>Active Correlation &amp; Retrospection Rules</h3></div>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Rule Name &amp; Match</th><th>Type / Window</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody id="corr-rules-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-hdr"><h3>Add Custom Retrospection Rule</h3></div>
+              <div class="field"><label>Rule Name</label><input id="cr-name" type="text" placeholder="e.g. C2 After Failed Login Burst" /></div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Rule Type</label>
+                  <select id="cr-type">
+                    <option value="threshold">Threshold (Frequency Burst)</option>
+                    <option value="sequence">Sequence (Stage A -> Stage B)</option>
+                    <option value="cross_source">Cross-Source (NDR + Endpoint)</option>
+                    <option value="mitre_chain">MITRE Kill-Chain (Multi-Tactic)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Severity</label>
+                  <select id="cr-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select>
+                </div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Window (Minutes)</label><input id="cr-win" type="number" value="60" /></div>
+                <div class="field"><label>Min Events</label><input id="cr-min-ev" type="number" value="2" /></div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Min Distinct Tactics</label><input id="cr-min-tac" type="number" value="1" /></div>
+                <div class="field"><label>Min Distinct Sources</label><input id="cr-min-src" type="number" value="1" /></div>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Match Sources (comma-sep)</label><input id="cr-sources" type="text" placeholder="ndr,endpoint" /></div>
+                <div class="field"><label>Match MITRE Tactics (comma-sep)</label><input id="cr-tactics" type="text" placeholder="TA0043,TA0011" /></div>
+              </div>
+              <div class="field"><label>Keyword / Description Match (optional)</label><input id="cr-query" type="text" placeholder="e.g. telegram or ssh or lsass" /></div>
+              <div class="field"><label>Description</label><input id="cr-desc" type="text" placeholder="What this rule links together..." /></div>
+              <button class="btn primary" onclick="saveCorrelationRule()">Save Correlation Rule</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: Real-Time Triggers -->
+        <div id="corr-rt-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr"><h3>Real-Time Streaming Correlation Triggers (Rules 101060–101068)</h3></div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Time (WIB)</th><th>Rule</th><th>Lvl</th><th>Source</th><th>Src IP</th><th>Description</th></tr></thead>
+                <tbody id="corr-rt-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-ndr" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>NDR Detections</h3>
+              <div class="card-sub">Live CEF syslog detections with Sensor IP, Src/Dst IP &amp; MAC separation, MITRE ATT&amp;CK mapping (Click row to inspect)</div>
+            </div>
+            <div class="flex gap-8">
+              <button class="btn primary" onclick="loadNDR()">Refresh</button>
+              <button class="btn" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Attack Graph</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Time (WIB)</th><th>Lvl</th><th>Sensor IP</th><th>Detection Title</th><th>Risk</th><th>Src IP / MAC</th><th>Dst IP / MAC</th><th>MITRE</th><th>Triage</th></tr></thead>
+              <tbody id="ndr-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="v-mitre" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>MITRE ATT&amp;CK Coverage Matrix (14 Tactics)</h3>
+              <div class="card-sub">Click any highlighted technique cell to pivot directly into Fast Search telemetry.</div>
+            </div>
+            <div class="flex gap-8 items-center">
+              <select id="mitre-range" onchange="loadMitre()">
+                <option value="24h">Last 24h</option>
+                <option value="7d">Last 7d</option>
+                <option value="30d" selected>Last 30d</option>
+                <option value="all">All Time</option>
+              </select>
+              <button class="btn primary" onclick="loadMitre()">Refresh Matrix</button>
+            </div>
+          </div>
+          <div class="kpi-grid" id="mitre-kpis"></div>
+          <div class="mitre-scroll" id="mitre-matrix"></div>
+        </div>
+      </section>
+
+      <section id="v-iocs" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>IOC Sweep &amp; Watchlist</h3>
+              <div class="card-sub">Import IPs, domains, or hashes and sweep backward across historical ClickHouse telemetry (30d / 90d).</div>
+            </div>
+            <div class="flex gap-8 items-center">
+              <select id="ioc-sweep-range"><option value="24h">Last 24h</option><option value="7d">Last 7d</option><option value="30d" selected>Last 30d</option><option value="90d">Last 90d</option></select>
+              <button class="btn primary" onclick="runIocSweepNow()">Run Retroactive Sweep</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <h4 class="mt-0 mb-8">Import IOCs (Plain / CSV / STIX / MISP JSON)</h4>
+              <div class="grid-2 gap-8">
+                <div class="field"><label>Feed Source</label><input id="ioc-feed" type="text" value="manual-feed" /></div>
+                <div class="field"><label>Severity</label><select id="ioc-sev"><option value="critical">Critical</option><option value="high" selected>High</option><option value="medium">Medium</option></select></div>
+              </div>
+              <div class="field"><label>IOC Payload</label>
+                <textarea id="ioc-payload" rows="4" class="mono" placeholder="185.220.101.4&#10;evil-c2.example.com&#10;44d88612fea8a8f36de82e1278abb02f"></textarea>
+              </div>
+              <button class="btn primary" onclick="importIocs()">Import to Watchlist</button>
+            </div>
+            <div>
+              <h4 class="mt-0 mb-8">Retroactive Sweep Results</h4>
+              <div id="ioc-sweep-out" class="detail-box" style="margin-top:0; min-height:175px">Click "Run Retroactive Sweep" to search historical telemetry for watchlist indicators.</div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hdr"><h3>Active IOC Watchlist</h3></div>
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>Added (WIB)</th><th>Type</th><th>Indicator</th><th>Feed</th><th>Severity</th><th>Hits</th><th>Last Swept (WIB)</th><th>Action</th></tr></thead>
+              <tbody id="ioc-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
