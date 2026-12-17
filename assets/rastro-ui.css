@@ -136,6 +136,33 @@ aside.collapsed .side-foot { padding: 8px 6px; align-items: center; }
 .rail-toggle:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); }
 
 nav { padding: 6px 8px 12px; flex: 1; overflow-y: auto; }
+.nav-group { margin-bottom: 2px; }
+summary.nav-sec {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.85px;
+  color: var(--muted);
+  padding: 10px 8px 4px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+summary.nav-sec::-webkit-details-marker { display: none; }
+summary.nav-sec::after {
+  content: "▸";
+  font-size: 9px;
+  color: var(--muted);
+  transition: transform 0.12s ease;
+}
+details.nav-group[open] > summary.nav-sec::after { content: "▾"; }
+summary.nav-sec:hover { color: var(--text-sec); }
+.nav-group[data-group="agentic-soc"] > summary.nav-sec {
+  color: var(--accent-hi);
+}
 .nav-sec {
   font-size: 9.5px;
   text-transform: uppercase;
