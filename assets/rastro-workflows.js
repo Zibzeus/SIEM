@@ -17,6 +17,7 @@
     postureCache: {},
     contextGraph: null,
     contextViewMode: 'graph',
+    cgCam: { x: 0, y: 0, w: 1200, h: 720, baseW: 1200, baseH: 720, zoom: 1, dragging: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0, moved: false, pathNodes: new Set(), pathEdges: new Set() },
     reportSnapshots: [],
     slideDecks: [],
   };
@@ -79,14 +80,19 @@
 
       const verdicts = d.recent_verdicts || [];
       _setHtml('mc-verdicts-list', verdicts.length ? verdicts.map(v => {
-        const cls = String(v.verdict || '').toLowerCase().includes('malic') ? 'crit'
-          : (String(v.verdict || '').toLowerCase().includes('benign') ? 'ok' : 'warn');
-        return `<div class="mc-verdict-row" onclick="if('${_esc(v.case_id)}'){go('cases');setTimeout(()=>selectInvestigation('${_esc(v.case_id)}'),120);}">
+        const vLabel = v.verdict_label || v.verdict || v.raw_verdict || 'Pending';
+        const vl = String(vLabel).toLowerCase();
+        const cls = (vl.includes('malic') || vl.includes('true positive')) ? 'crit'
+          : (vl.includes('benign') || vl.includes('false positive') ? 'ok' : 'warn');
+        const clickAct = v.case_id
+          ? `go('cases');setTimeout(()=>selectInvestigation('${_esc(v.case_id)}'),120)`
+          : (v.entity_ip && v.entity_ip !== '-' ? `jumpSearch('ip:${_esc(v.entity_ip)}')` : `go('approvals')`);
+        return `<div class="mc-verdict-row" onclick="${clickAct}">
           <div class="flex-1">
             <div class="fw-600 txt-hi">${_esc(v.title || v.target || '-')}</div>
-            <div class="mono txt-xs muted">${_esc(v.case_id || v.kind || '')} · ${_esc(v.ts_wib || '-')}</div>
+            <div class="mono txt-xs muted">${_esc(v.case_id || v.entity_ip || v.alert_id || '')} · ${_esc(v.ts_wib || '-')}</div>
           </div>
-          <span class="pill ${cls}">${_esc(v.verdict || 'Pending')}</span>
+          <span class="pill ${cls}">${_esc(vLabel)}</span>
         </div>`;
       }).join('') : '<div class="muted txt-sm">No investigation or AI verdicts recorded yet.</div>');
 
@@ -593,11 +599,14 @@
             <span class="pill">${(b.transcript || []).length} msgs</span>
           </div>
           <div class="scroll-360 mb-8" id="ws-transcript-stream">
-            ${(b.transcript || []).map(m => `
-              <div class="msg ${m.role === 'user' ? 'user' : 'ai'}">
-                <div class="mono txt-xs muted mb-4">${_esc(m.actor || m.role)} · ${_esc(m.ts_wib || '')}${m.model ? ' · ' + _esc(m.model) : ''}</div>
+            ${(b.transcript || []).map(m => {
+              const isUsr = m.role === 'user' || m.role === 'analyst';
+              const modelTag = m.model || (m.usage && m.usage.total_tokens ? `${m.usage.total_tokens} tok` : '');
+              return `<div class="msg ${isUsr ? 'user' : 'ai'}">
+                <div class="mono txt-xs muted mb-4">${_esc(m.author || m.actor || m.role)} · ${_esc(m.ts_wib || '')}${modelTag ? ' · ' + _esc(modelTag) : ''}</div>
                 <div>${_esc(m.text)}</div>
-              </div>`).join('') || '<div class="muted txt-xs">Ask a follow-up question below to consult the Case Agent.</div>'}
+              </div>`;
+            }).join('') || '<div class="muted txt-xs">Ask a follow-up question below to consult the Case Agent.</div>'}
           </div>
           <div class="flex gap-6">
             <input id="ws-ask-side-in" type="text" class="flex-1" placeholder="Follow-up question..." onkeydown="if(event.key==='Enter') askCaseAgent('${_esc(c.case_id)}','ws-ask-side-in')" />
@@ -654,6 +663,8 @@
       if (res.workspace) {
         _wf.activeCaseWs = res.workspace;
         renderCaseWorkspace3Col(res.workspace);
+      } else {
+        await loadCaseWorkspace(cid);
       }
       _toast('Agent response recorded in case transcript', 'ok');
     } catch (e) {
@@ -798,7 +809,7 @@
   function renderDeepHuntDetail() {
     const h = _wf.deepHuntCache;
     if (!h) return;
-    const p = h.payload || {};
+    const p = h.payload || h;
     const tabs = [
       ['indicators', `Indicators (${(p.indicators || []).length})`],
       ['waiting', `Waiting (${(p.waiting_to_check || []).length})`],
@@ -937,10 +948,13 @@
     const scope = document.getElementById('cg-scope')?.value || 'all';
     const etype = document.getElementById('cg-etype')?.value || 'all';
     const q = document.getElementById('cg-q')?.value.trim() || '';
+    _wf.cgCam.pathNodes = new Set();
+    _wf.cgCam.pathEdges = new Set();
+    _setText('cg-path-out', 'Select source and target nodes to trace shortest hop path.');
     try {
       const g = await apiJson(`/rastro-api/context-graph?time_range=${encodeURIComponent(tr)}&scope=${encodeURIComponent(scope)}&entity_type=${encodeURIComponent(etype)}&q=${encodeURIComponent(q)}`);
       _wf.contextGraph = g;
-      renderContextGraphSvg(g);
+      renderContextGraphSvg(g, true);
       renderContextGraphTable(g);
       populateContextPathSelectors(g);
       const m = g.metrics || {};
@@ -949,7 +963,7 @@
         <div class="rail-kv-row"><span class="muted">Observed Edges</span><b class="mono">${m.total_edges ?? 0}</b></div>
         <div class="rail-kv-row"><span class="muted">Critical Entities</span><b class="mono txt-crit">${m.critical_nodes ?? 0}</b></div>
         <div class="rail-kv-row"><span class="muted">New Since Baseline</span><b class="mono txt-warn">${m.new_since_sweep ?? 0}</b></div>
-        <div class="txt-xs muted mt-8">Click any node in the graph or table to pivot into SIEM, EDR, or Triage.</div>
+        <div class="txt-xs muted mt-8">Scroll wheel to zoom, drag background to pan, click any node to inspect telemetry.</div>
       `);
     } catch (e) {
       _setHtml('cg-svg', `<div class="txt-crit txt-sm p-10">${_esc(e.message)}</div>`);
@@ -964,38 +978,167 @@
     document.getElementById('cg-mode-table')?.classList.toggle('primary', _wf.contextViewMode === 'table');
   }
 
-  function renderContextGraphSvg(g) {
+  function _applyCgViewBox() {
+    const svg = document.getElementById('cg-svg-el');
+    const c = _wf.cgCam;
+    if (svg) svg.setAttribute('viewBox', `${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${c.h.toFixed(1)}`);
+    _setText('cg-zoom-pct', `${Math.round(c.zoom * 100)}%`);
+  }
+
+  function cgZoom(factor, anchorRatioX = 0.5, anchorRatioY = 0.5) {
+    const c = _wf.cgCam;
+    const nextZoom = Math.max(0.35, Math.min(4.0, c.zoom * factor));
+    const nextW = c.baseW / nextZoom;
+    const nextH = c.baseH / nextZoom;
+    c.x += (c.w - nextW) * anchorRatioX;
+    c.y += (c.h - nextH) * anchorRatioY;
+    c.w = nextW;
+    c.h = nextH;
+    c.zoom = nextZoom;
+    _applyCgViewBox();
+  }
+
+  function cgFit() {
+    const c = _wf.cgCam;
+    c.x = 0; c.y = 0; c.w = c.baseW; c.h = c.baseH; c.zoom = 1;
+    _applyCgViewBox();
+  }
+
+  function cgReset() {
+    _wf.cgCam.pathNodes = new Set();
+    _wf.cgCam.pathEdges = new Set();
+    _setText('cg-path-out', 'Select source and target nodes to trace shortest hop path.');
+    if (_wf.contextGraph) renderContextGraphSvg(_wf.contextGraph, true);
+    else cgFit();
+  }
+
+  function _bindCgPanZoom(stageEl) {
+    if (!stageEl || stageEl.dataset.cgBound) return;
+    stageEl.dataset.cgBound = '1';
+    stageEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = stageEl.getBoundingClientRect();
+      const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      cgZoom(e.deltaY < 0 ? 1.15 : 0.87, rx, ry);
+    }, { passive: false });
+    stageEl.addEventListener('pointerdown', (e) => {
+      const c = _wf.cgCam;
+      c.moved = false;
+      if (e.target.closest('.cg-node')) return;
+      c.dragging = true;
+      c.startX = e.clientX;
+      c.startY = e.clientY;
+      c.startCamX = c.x;
+      c.startCamY = c.y;
+      stageEl.classList.add('dragging');
+      if (stageEl.setPointerCapture) stageEl.setPointerCapture(e.pointerId);
+    });
+    stageEl.addEventListener('pointermove', (e) => {
+      const c = _wf.cgCam;
+      if (!c.dragging) return;
+      const rect = stageEl.getBoundingClientRect();
+      const dx = e.clientX - c.startX;
+      const dy = e.clientY - c.startY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) c.moved = true;
+      c.x = c.startCamX - dx * (c.w / Math.max(1, rect.width));
+      c.y = c.startCamY - dy * (c.h / Math.max(1, rect.height));
+      _applyCgViewBox();
+    });
+    const endDrag = (e) => {
+      _wf.cgCam.dragging = false;
+      stageEl.classList.remove('dragging');
+      if (stageEl.releasePointerCapture && e.pointerId !== undefined) {
+        try { stageEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+    };
+    stageEl.addEventListener('pointerup', endDrag);
+    stageEl.addEventListener('pointercancel', endDrag);
+  }
+
+  function renderContextGraphSvg(g, resetCamera = false) {
     const box = document.getElementById('cg-svg');
     if (!box) return;
-    const nodes = (g.nodes || []).slice(0, 48);
+    _bindCgPanZoom(box);
+    const nodes = (g.nodes || []).slice(0, 80);
     const edges = g.edges || [];
     if (!nodes.length) {
       box.innerHTML = '<div class="muted txt-sm p-10">No entity nodes found in selected Context Graph filter.</div>';
       return;
     }
-    const W = 860, H = 420, cx = W / 2, cy = H / 2;
+
+    // Multi-ring type-grouped radial layout with dynamic ring radius so labels stay readable
+    const inner = nodes.filter(n => n.type === 'device' || n.type === 'workload');
+    const mid = nodes.filter(n => n.type === 'user' || n.type === 'domain');
+    const outer = nodes.filter(n => n.type !== 'device' && n.type !== 'workload' && n.type !== 'user' && n.type !== 'domain');
+
+    const rInner = Math.max(85, inner.length * 16);
+    const rMid = mid.length ? Math.max(rInner + 115, mid.length * 22) : rInner;
+    const rOuter = Math.max((mid.length ? rMid : rInner) + 145, outer.length * 19);
+    const baseR = Math.max(300, rOuter + 130);
+    const W = Math.round(baseR * 2.2), H = Math.round(baseR * 1.85), cx = W / 2, cy = H / 2;
+
+    if (resetCamera || !_wf.cgCam.baseW) {
+      _wf.cgCam.baseW = W;
+      _wf.cgCam.baseH = H;
+      _wf.cgCam.w = W;
+      _wf.cgCam.h = H;
+      _wf.cgCam.x = 0;
+      _wf.cgCam.y = 0;
+      _wf.cgCam.zoom = 1;
+    }
+
     const pos = {};
-    nodes.forEach((n, i) => {
-      const ring = (n.type === 'device' || n.type === 'ip') ? 140 : 185;
-      const ang = (2 * Math.PI * i) / nodes.length;
-      pos[n.id] = { x: cx + Math.cos(ang) * (ring + (i % 2) * 35), y: cy + Math.sin(ang) * (ring * 0.72 + (i % 3) * 18) };
-    });
-    const parts = [`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:420px">`];
+    const placeRing = (arr, radiusX, radiusY, offsetAng = 0) => {
+      if (!arr.length) return;
+      if (arr.length === 1 && radiusX < 140) {
+        pos[arr[0].id] = { x: cx, y: cy };
+        return;
+      }
+      arr.forEach((n, i) => {
+        const ang = offsetAng + (2 * Math.PI * i) / arr.length;
+        pos[n.id] = { x: cx + Math.cos(ang) * radiusX, y: cy + Math.sin(ang) * radiusY };
+      });
+    };
+    placeRing(inner, rInner * 1.15, rInner * 0.92, -Math.PI / 2);
+    placeRing(mid, rMid * 1.15, rMid * 0.92, -Math.PI / 4);
+    placeRing(outer, rOuter * 1.15, rOuter * 0.92, 0);
+
+    const pNodes = _wf.cgCam.pathNodes || new Set();
+    const pEdges = _wf.cgCam.pathEdges || new Set();
+    const c = _wf.cgCam;
+    const parts = [`<svg id="cg-svg-el" viewBox="${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${c.h.toFixed(1)}" style="width:100%;height:100%;display:block">`];
+
     edges.forEach(e => {
       const a = pos[e.from], b = pos[e.to];
       if (!a || !b) return;
-      parts.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="#34343B" stroke-width="1"/>`);
+      const inPath = pEdges.has(`${e.from}|${e.to}`) || pEdges.has(`${e.to}|${e.from}`);
+      parts.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${inPath ? '#F59E0B' : '#2C2C34'}" stroke-width="${inPath ? '2.6' : '1'}" stroke-opacity="${inPath ? '0.95' : '0.7'}"/>`);
     });
-    nodes.forEach((n, idx) => {
+
+    const idxById = new Map((g.nodes || []).map((n, i) => [n.id, i]));
+    nodes.forEach(n => {
       const p = pos[n.id];
-      const fill = n.critical ? '#EF4444' : (n.new_since_sweep ? '#F59E0B' : '#0D9488');
-      parts.push(`<g class="clickable" onclick="selectContextNode(${idx})">
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="11" fill="#18181B" stroke="${fill}" stroke-width="2"/>
-        <text x="${p.x.toFixed(1)}" y="${(p.y + 22).toFixed(1)}" text-anchor="middle" fill="#E4E4E7" font-size="10" font-family="JetBrains Mono,monospace">${_esc(String(n.label).slice(0, 18))}</text>
+      if (!p) return;
+      const idx = idxById.get(n.id) ?? 0;
+      const inPath = pNodes.has(n.id);
+      const baseCol = n.critical ? '#EF4444' : (n.type === 'ip' ? '#38BDF8' : ((n.type === 'user' || n.type === 'domain') ? '#A78BFA' : '#0D9488'));
+      const stroke = inPath ? '#F59E0B' : baseCol;
+      const lbl = String(n.label || n.id).slice(0, 22);
+      const boxW = Math.max(46, lbl.length * 6.4 + 12);
+      parts.push(`<g class="cg-node" onclick="if(!window._cgWasMoved()) selectContextNode(${idx})">
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${inPath ? 14 : 11}" fill="#18181B" stroke="${stroke}" stroke-width="${inPath ? 3 : 2}"/>
+        <rect x="${(p.x - boxW / 2).toFixed(1)}" y="${(p.y + 15).toFixed(1)}" width="${boxW.toFixed(1)}" height="17" rx="3" fill="#111114" fill-opacity="0.92" stroke="${inPath ? '#F59E0B' : '#242429'}" stroke-width="1"/>
+        <text x="${p.x.toFixed(1)}" y="${(p.y + 27).toFixed(1)}" text-anchor="middle" fill="#E4E4E7" font-size="10" font-family="JetBrains Mono,monospace">${_esc(lbl)}</text>
       </g>`);
     });
     parts.push('</svg>');
     box.innerHTML = parts.join('');
+    _setText('cg-zoom-pct', `${Math.round(c.zoom * 100)}%`);
+  }
+
+  function _cgWasMoved() {
+    return !!_wf.cgCam.moved;
   }
 
   function renderContextGraphTable(g) {
@@ -1052,6 +1195,16 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ src_id, dst_id, time_range: document.getElementById('cg-tr')?.value || '7d' }),
       });
+      if (res.found && Array.isArray(res.path)) {
+        _wf.cgCam.pathNodes = new Set(res.path);
+        const pe = new Set();
+        for (let i = 0; i < res.path.length - 1; i++) pe.add(`${res.path[i]}|${res.path[i + 1]}`);
+        _wf.cgCam.pathEdges = pe;
+        if (_wf.contextGraph) renderContextGraphSvg(_wf.contextGraph, false);
+      } else {
+        _wf.cgCam.pathNodes = new Set();
+        _wf.cgCam.pathEdges = new Set();
+      }
       _setText('cg-path-out', res.found ? `Path (${res.hops} hop): ${(res.path || []).join('  →  ')}` : (res.reason || 'No path observed.'));
     } catch (e) {
       _setText('cg-path-out', 'Path error: ' + e.message);
@@ -1314,6 +1467,10 @@
     loadPostureSubtab,
     loadContextGraph,
     toggleContextView,
+    cgZoom,
+    cgFit,
+    cgReset,
+    _cgWasMoved,
     selectContextNode,
     runContextPathAnalysis,
     loadReportSnapshots,

@@ -1,17 +1,17 @@
-# RastroSOC — Agentic SOC & SIEM
+# RastroSOC — Unified 6-in-1 Security & Agentic SOC Platform
 
 <div class="rastro-hero" markdown>
-<h2>Platform Operasi Keamanan Generasi Baru Berbasis ClickHouse ZSTD, Rust Sensor v1.4.0, PQC CBOM, CWPP &amp; SOAR</h2>
-<p>Menggabungkan analitik OLAP ClickHouse (~24x ZSTD compression, 21 tabel), Rust Ingestor berlatensi rendah, Unified Rust Sensor <b>rastro-agent v1.4.0</b> (RTR, OS/App SBOM CVE, PQC CBOM, K8s Container CWPP, CIS Posture, Native FIM &amp; SHA-256 Self-Update), <b>rastro-serverless-ext</b>, serta <b>26 MCP AI Tools</b> dalam zona waktu seragam <b>WIB (Asia/Jakarta, UTC+7)</b>.</p>
-<a href="quickstart/" class="md-button md-button--primary">Quickstart 5 Menit</a>
-<a href="quantum-pqc-cbom/" class="md-button">Quantum / PQC Audit</a>
-<a href="cloud-k8s-serverless/" class="md-button">Hybrid CNAPP/CWPP</a>
-<a href="api-mcp-reference/" class="md-button">API &amp; 26 MCP Tools</a>
+<h2>SIEM · EDR &amp; RTR · Exposure Management · CWPP · PQC (CBOM) · Agentic SOC</h2>
+<p>Powered by ClickHouse OLAP (~24x ZSTD compression, 25 tables), low-footprint Rust Ingestor (<code>:5514</code>/<code>:9108</code>), Unified Rust Sensor <b>rastro-agent v1.4.0</b>, <b>rastro-serverless-ext</b>, <b>11 Compliance Frameworks (63 Live Controls)</b>, and <b>29 MCP AI Tools</b> — standardized on <b>WIB (Asia/Jakarta, UTC+7)</b>.</p>
+<a href="quickstart/" class="md-button md-button--primary">5-Minute Quickstart</a>
+<a href="agentic-soc-workflows/" class="md-button">Agentic SOC Workflows</a>
+<a href="quantum-pqc-cbom/" class="md-button">PQC Audit (CBOM)</a>
+<a href="api-mcp-reference/" class="md-button">API &amp; 29 MCP Tools</a>
 </div>
 
 ---
 
-## Arsitektur End-to-End Platform
+## End-to-End Platform Architecture
 
 ```mermaid
 flowchart TB
@@ -19,7 +19,7 @@ flowchart TB
     NDR["ExtraHop Reveal(x) NDR\nCEF / Syslog :5514"]
     RA["Unified Rust Sensor v1.4.0 (Linux & Windows)\nRTR · OS/App SBOM · CIS · PQC CBOM · K8s CWPP"]
     K8S["Kubernetes Audit + DaemonSet\nServerless CWPP Ext (Lambda / Cloud Run)"]
-    CLD["Cloud Identity & PQC Probe\nEntra ID · GWS · TLS 1.3 ML-KEM · SSH KEX"]
+    CLD["Cloud Identity & Probe\nEntra ID · GWS · CloudTrail · TLS 1.3 ML-KEM · SSH KEX"]
   end
 
   subgraph DET["2. Rust Ingestion & Enrichment Pipelines"]
@@ -27,97 +27,53 @@ flowchart TB
     EXP["exposure_engine.py + pqc_engine.py + cloud_connectors\nOSV.dev · KEV · EPSS · FIPS 203/204 · CWPP"]
   end
 
-  subgraph CORE["3. ClickHouse OLAP (21 ZSTD Tables) & Pull Seams"]
-    CH[("ClickHouse (ZSTD(3)/ZSTD(6)/DoubleDelta/T64)\nalerts · exposure_pqc_audit · cwpp_workloads · audit_ledger")]
-    SEAMS["Agentic Seam Registry (Pull)\nNDR · EDR · Identity · CDR · TI"]
+  subgraph CORE["3. ClickHouse OLAP (25 ZSTD Tables) & Pull Seams"]
+    CH[("ClickHouse (ZSTD / DoubleDelta / T64)\nalerts · cases · triage_state · deep_hunts · report_snapshots · slide_decks")]
+    SEAMS["Agentic Seam Registry (REST / MCP / OAuth 2.0 / Rotating Auth)"]
   end
 
-  subgraph UI["4. RastroSOC Command Center (Ctrl/Cmd+K)"]
-    CMD["Fast Search · Exposure & Drift\nFalcon Attack Graph · EDR Kernel"]
-    RTR["Real Time Response (RTR)\nShell · SHA-256 Self-Update"]
-    SOAR["SOAR Playbooks & Ticketing\nJira · ServiceNow · TheHive"]
-    AI["AI Advisor & Custom Agents\n26 MCP Tools · SKILL.md · FinOps"]
+  subgraph UI["4. RastroSOC Console (Cmd/Ctrl+K) — 5 Navigation Groups"]
+    AG["Agentic SOC\nMission Control · Triage · 3-Col Cases · Deep Hunt · Context Graph · Slides (.pptx) · Replay"]
+    SIEM["SIEM, EDR & Exposure\nLog Explorer · Falcon Graph · RTR · Exposure/KEV · CWPP · PQC CBOM"]
+    AI["Playbooks, Custom Agents & AI\n29 MCP Tools · /v1/models Discovery · RAG · Web Intel · FinOps"]
   end
 
-  subgraph RESP["5. Policy Gate & Live Containment"]
+  subgraph RESP["5. Policy Gate & Human-in-the-Loop Containment"]
     HITL{"HITL Approval Gate\nSafe-Stop · RBAC · 2FA · Telegram"}
-    AUD["SHA-256 Hash-Chained Audit Ledger"]
+    AUD["SHA-256 Hash-Chained Audit Ledger & Provenance Snapshots"]
   end
 
   NDR --> ING --> CH
   RA & K8S & CLD --> EXP --> CH
-  CH --> CMD & RTR & SOAR & AI
+  CH --> AG & SIEM & AI
   SEAMS --> AI
-  SOAR --> HITL
-  AI --> HITL
-  RTR --> HITL
+  AG & AI --> HITL
   HITL --> AUD
 ```
 
 ---
 
-## Kapabilitas Utama Platform
+## What RastroSOC Can Do (Feature & Workflow Guide)
 
-<div class="grid cards" markdown>
-
--   :material-flash:{ .lg .middle } **ClickHouse ZSTD & Rust Ingestor**
-
-    ---
-
-    Kompresi log hingga ~24x dengan codec `DoubleDelta + ZSTD` & `T64`, didukung `rastro-ingestor` Rust (~10 MB RSS) dan Simple Search DSL **WIB (UTC+7)**.
-
-    [:octicons-arrow-right-24: Fast Search & Timeline](search-timeline.md)
-
--   :material-shield-bug-outline:{ .lg .middle } **Exposure Mgmt, PQC (CBOM) & Drift**
-
-    ---
-
-    1 sensor Rust mengumpulkan OS/App SBOM CVE, Open Ports, CIS Hardening & Host Crypto BOM (OpenSSL/OpenSSH/Certs), dipadukan probe TLS 1.3 ML-KEM & ekspor CycloneDX 1.6.
-
-    [:octicons-arrow-right-24: Exposure & CVE](exposure-management.md) &nbsp;|&nbsp; [:octicons-arrow-right-24: Quantum / PQC Audit](quantum-pqc-cbom.md)
-
--   :material-console-line:{ .lg .middle } **RTR Console, FIM & Self-Update**
-
-    ---
-
-    Terminal RTR real-time, Native FIM & Persistence Watcher, serta distribusi update binary Linux/Windows terverifikasi SHA-256 manifest.
-
-    [:octicons-arrow-right-24: RTR Console](rtr-console.md) &nbsp;|&nbsp; [:octicons-arrow-right-24: SOAR & FIM](soar-playbooks.md)
-
--   :material-kubernetes:{ .lg .middle } **Kubernetes, Serverless & Cloud Identity**
-
-    ---
-
-    Audit webhook `kube-apiserver` (`K8S-001`–`007`), `rastro-agent` DaemonSet, AWS Lambda / Cloudflare Workers (`SLS-001`–`005`), dan Entra ID / Google Workspace.
-
-    [:octicons-arrow-right-24: Cloud, K8s & Serverless](cloud-k8s-serverless.md)
-
--   :material-graph-outline:{ .lg .middle } **Falcon Attack Graph & Behavioral IOA**
-
-    ---
-
-    Grafik proses 5-tahap, *Slide-Over Forensic Drawer*, korelasi cross-source, entity RBA leaderboard, dan Sigma YAML 30d Dry-Run.
-
-    [:octicons-arrow-right-24: Falcon Graph & Correlations](correlations-graph.md)
-
--   :material-robot-outline:{ .lg .middle } **AI Studio, 26 MCP Tools & Native Auth**
-
-    ---
-
-    26 read-only MCP tools, custom `SKILL.md`, SQLite Native Auth + TOTP 2FA, kebijakan MSSP per-tenant, FinOps budget guard, dan SHA-256 Audit Ledger.
-
-    [:octicons-arrow-right-24: REST API & 26 MCP Tools](api-mcp-reference.md)
-
-</div>
+| Navigation Group | Module | What It Can Do & How Operators Use It | Guide |
+| :--- | :--- | :--- | :--- |
+| **Agentic SOC** | **Mission Control, Triage & 3-Col Cases** | Workload queues, Device Kill-Chain triage (`Recommended` / `Watch` / `Snooze 30d`), 3-col Epistemic Case Briefs with *Would Settle It* gaps & hideable Transcript. | [Agentic SOC Workflows](agentic-soc-workflows.md) |
+| **Agentic SOC** | **Hunt, Deep Hunt & Context Graph** | On-demand Indicators/Shadow-AI/Rare-Connections hunts, bounded multi-round Deep Hunt (`Max Rounds` & `$ Budget`), plus zoomable multi-ring Context Graph with shortest-path tracing. | [Agentic SOC Workflows](agentic-soc-workflows.md) |
+| **Agentic SOC** | **Provenance Reports, Slides (`.pptx`) & Replay** | Dual SHA-256 checksummed snapshots with drift detection, 4-slide executive `.pptx` generator with Speaker Notes, and chronological WIB Replay. | [Cases & Reports](cases-reports.md) |
+| **Agentic SOC** | **Playbooks, Custom Agents & Tech Stack** | L1–L3 AI orchestration, dynamic `/v1/models` binding, `SKILL.md` SOPs, RAG documents, live Web Intel fallback, and in-app Architecture page. | [AI Agents & Skills](ai-agents-skills.md) |
+| **SIEM & Threat Intel** | **Log Explorer, Correlations & NDR** | Sub-second ClickHouse Simple Search DSL (`source:ndr sev:high risk:>=70`), WIB SVG histogram + left facet filters, Falcon 5-stage Attack Graph, Sigma 30d Dry-Run, ExtraHop NDR, MITRE 14 tactics, STIX/MISP IOC Sweep. | [Fast Search](search-timeline.md) |
+| **EDR & Active Response** | **EDR Fleet & RTR** | Rust sensor v1.4.0 (`ps`, `netstat`, `history`, `ioa`, `fim`, `runscript`, `blockip`, `isolate`), kernel syscall inspection, and SHA-256 OTA Self-Update. | [RTR Console](rtr-console.md) |
+| **Exposure, CWPP & PQC** | **Exposure, CWPP & Posture/PQC (CBOM)** | OS/App SBOM CVE + CISA KEV + EPSS prioritization, CIS hardening, K8s DaemonSet & Lambda Extension CWPP, TLS 1.3 ML-KEM / SSH PQC audit, CycloneDX 1.6 CBOM, and on-demand Certificates/Hygiene/Coverage checks. | [PQC Audit](quantum-pqc-cbom.md) |
+| **Platform** | **Seams, SOAR, Governance & Settings** | Split REST/MCP connectors with OAuth 2.0 / Static / Rotating Session auth, YAML SOAR + Jira/ServiceNow/TheHive, 11-framework Compliance Matrix (63 live controls), RBAC + TOTP 2FA, and Docs Portal. | [Governance & MSSP](governance-mssp.md) |
 
 ---
 
-## Akses Portal & Port Jaringan
+## Portal Endpoints & Ports
 
-| Komponen | Alamat / Port | Fungsi |
+| Component | URL / Port | Purpose |
 | :--- | :--- | :--- |
-| **RastroSOC Console** | `https://10.100.31.111/rastro/` | Command Center, Search, Exposure Mgmt, SOAR, EDR Kernel, RTR & AI (`⌘K`) |
-| **Docs Portal** | `https://10.100.31.111/rastro-docs/` | Dokumentasi visual interaktif (MkDocs Material + Mermaid) |
-| **MCP Server (JSON-RPC 2.0)** | `https://10.100.31.111/rastro-mcp` | Endpoint read-only (`24` tools) untuk Claude Desktop / Gemini CLI / Codex |
-| **Rust Syslog & Agent Channel** | `5514/TCP+UDP` & `443/HTTPS` | Stream NDR ExtraHop CEF + long-poll / exposure / FIM sensor Rust |
-| **Scheduler & Prometheus** | `:9108/metrics` | Metrik `rastro-ingestor` + daemon heartbeat, KEV sync, drift & cloud poll |
+| **RastroSOC Console** | `https://10.100.31.111/rastro/` | Full 6-in-1 Agentic SOC & SIEM Console (`Ctrl/Cmd+K`) |
+| **Docs Portal** | `https://10.100.31.111/rastro-docs/` | Built-in MkDocs Material + Mermaid Operator Docs |
+| **MCP Server (JSON-RPC 2.0)** | `https://10.100.31.111/rastro-mcp` | Read-only MCP endpoint exposing **29 MCP Tools** |
+| **Rust Syslog & Agent Channel** | `5514/TCP+UDP` & `443/HTTPS` | High-speed CEF/syslog ingestion + RTR / Exposure / FIM / CWPP |
+| **Prometheus Metrics** | `:9108/metrics` | Real-time `rastro-ingestor` throughput, queue & memory telemetry |

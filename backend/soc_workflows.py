@@ -1249,12 +1249,16 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
     nodes_map = {}
     edges_map = {}
 
-    def add_node(nid, label, ntype, critical=False, new_sweep=False, meta=""):
+    def add_node(nid, label, ntype, critical=False, new_sweep=False, meta="", events=0, risk=0):
+        ev_cnt = int(events or 0)
+        rk_val = int(risk or 0)
         if nid in nodes_map:
             if critical:
                 nodes_map[nid]["critical"] = True
             if new_sweep:
                 nodes_map[nid]["new_since_sweep"] = True
+            nodes_map[nid]["events"] += ev_cnt
+            nodes_map[nid]["risk"] = max(nodes_map[nid]["risk"], rk_val)
             return
         nodes_map[nid] = {
             "id": nid,
@@ -1263,6 +1267,8 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
             "critical": critical,
             "new_since_sweep": new_sweep,
             "meta": meta,
+            "events": ev_cnt,
+            "risk": rk_val,
         }
 
     def add_edge(src, dst, rel="observed", count=1):
@@ -1272,16 +1278,18 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
         edges_map[k] = edges_map.get(k, 0) + count
 
     # 1. Devices & IPs from Exposure + Alerts
-    if scope in ("all", "alerts", "network"):
+    if scope in ("all", "alerts", "network", "critical"):
+        crit_sql = "AND rule_level >= 10" if scope == "critical" else ""
         al_rows = _safe_rows(
             ch_query,
-            f"SELECT agent_name, src_ip, dst_ip, proc_user, count() AS cnt, max(rule_level) AS max_lvl "
-            f"FROM rastrosoc.alerts WHERE ts >= now('UTC') - INTERVAL {interval} "
+            f"SELECT agent_name, src_ip, dst_ip, proc_user, count() AS cnt, max(rule_level) AS max_lvl, max(det_risk_score) AS max_risk "
+            f"FROM rastrosoc.alerts WHERE ts >= now('UTC') - INTERVAL {interval} {crit_sql} "
             f"GROUP BY agent_name, src_ip, dst_ip, proc_user ORDER BY cnt DESC LIMIT 90",
         )
         for r in al_rows:
             max_lvl = int(r.get("max_lvl") or 0)
-            is_crit = max_lvl >= 12
+            rk = max(int(r.get("max_risk") or 0), min(100, max_lvl * 7))
+            is_crit = max_lvl >= 12 or rk >= 80
             cnt = int(r.get("cnt") or 1)
             ag = str(r.get("agent_name") or "").strip()
             sip = str(r.get("src_ip") or "").strip()
@@ -1294,13 +1302,13 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
             usr_id = f"user:{usr}" if usr and usr != "-" else ""
 
             if ag_id:
-                add_node(ag_id, ag, "device", critical=is_crit, meta=f"Max L{max_lvl}")
+                add_node(ag_id, ag, "device", critical=is_crit, meta=f"Max L{max_lvl}", events=cnt, risk=rk)
             if sip_id:
-                add_node(sip_id, sip, "ip", critical=is_crit, meta=f"{cnt} events")
+                add_node(sip_id, sip, "ip", critical=is_crit, meta=f"{cnt} events", events=cnt, risk=rk)
             if dip_id:
-                add_node(dip_id, dip, "ip", critical=is_crit, meta="Destination")
+                add_node(dip_id, dip, "ip", critical=is_crit, meta="Destination", events=cnt, risk=rk)
             if usr_id:
-                add_node(usr_id, usr, "user", critical=False, meta="Process user")
+                add_node(usr_id, usr, "user", critical=False, meta="Process user", events=cnt, risk=min(70, rk))
 
             if ag_id and sip_id:
                 add_edge(ag_id, sip_id, "binds_ip", cnt)
@@ -1316,13 +1324,14 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
     for a in assets:
         ip = str(a.get("ip") or "").strip()
         host = str(a.get("hostname") or ip or a["asset_id"])
-        is_crit = int(a.get("kev_count") or 0) > 0 or int(a.get("exposure_score") or 0) >= 70
+        exp_sc = int(a.get("exposure_score") or 0)
+        is_crit = int(a.get("kev_count") or 0) > 0 or exp_sc >= 70
         is_new = ip in drift_ips
         did = f"device:{host}"
-        add_node(did, host, "device", critical=is_crit, new_sweep=is_new, meta=f"Exp {a.get('exposure_score', 0)}/100")
+        add_node(did, host, "device", critical=is_crit, new_sweep=is_new, meta=f"Exp {exp_sc}/100", events=0, risk=exp_sc)
         if ip and ip != "-":
             iid = f"ip:{ip}"
-            add_node(iid, ip, "ip", critical=is_crit, new_sweep=is_new, meta="Scanned asset")
+            add_node(iid, ip, "ip", critical=is_crit, new_sweep=is_new, meta="Scanned asset", events=0, risk=exp_sc)
             add_edge(did, iid, "asset_ip", 1)
 
     # 3. Workloads (CWPP)
@@ -1331,7 +1340,8 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
         for w in wl_rows:
             wid = f"workload:{w['container_name']}"
             did = f"device:{w['hostname']}"
-            add_node(wid, w["container_name"], "workload", critical=int(w.get("risk_score") or 0) >= 60, meta=w.get("namespace") or "default")
+            w_rk = int(w.get("risk_score") or 0)
+            add_node(wid, w["container_name"], "workload", critical=w_rk >= 60, meta=w.get("namespace") or "default", events=1, risk=w_rk)
             if w.get("hostname"):
                 add_node(did, w["hostname"], "device")
                 add_edge(did, wid, "hosts_workload", 1)
@@ -1343,6 +1353,8 @@ def build_context_graph(ch_query, time_range="7d", scope="all", entity_type="all
             add_node(f"domain:{i['ioc_value']}", i["ioc_value"], "domain", critical=i.get("severity") == "critical", meta="Watchlist")
 
     nodes = list(nodes_map.values())
+    if scope == "critical":
+        nodes = [n for n in nodes if n["critical"]]
     if entity_type and entity_type != "all":
         nodes = [n for n in nodes if (n["critical"] if entity_type == "critical" else (n["new_since_sweep"] if entity_type == "new_since_sweep" else n["type"] == entity_type))]
     if q:

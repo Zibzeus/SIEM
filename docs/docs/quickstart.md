@@ -1,35 +1,54 @@
-# Quickstart 5 Menit untuk Analis SOC
+# 5-Minute Operator Quickstart
 
-Panduan ringkas alur kerja investigasi harian di **RastroSOC Console** dari login pertama hingga laporan insiden resmi.
+A step-by-step operational walkthrough of the daily **Agentic SOC & SIEM** workflow in **RastroSOC Console** from login to executive briefing.
 
 ---
 
-## Alur Kerja SOC End-to-End
+## End-to-End Investigation Flow
 
 ```mermaid
 flowchart LR
-  S1["1. Login & Pilih Tenant\n/rastro/ (RBAC Scope)"] --> S2["2. Cek Sensor & Deteksi\nOverview & NDR Live"]
-  S2 --> S3["3. Fast Search & WIB Chart\nClickHouse < 20ms"]
-  S3 --> S4["4. Falcon Graph & Kernel\nKlik Node -> Forensic Drawer"]
-  S4 --> S5{"Perlu Cek Host?"}
-  S5 -->|"Ya"| S6["5A. Connect RTR Console\nps · netstat · history · runscript"]
-  S5 -->|"Cukup Konteks"| S7["5B. Triage & Pull Seams\nNDR + EDR + TI + AI Advisor"]
-  S6 --> S8["6. HITL Gate & Case SLA\nApprove -> HTML/PDF Report"]
+  S1["1. Login & Select Tenant\n/rastro/ (RBAC + TOTP 2FA)"] --> S2["2. Mission Control\nWaiting · Running · Recommended"]
+  S2 --> S3["3. Human-First Triage\nKill Chain & Ranked Queue"]
+  S3 --> S4["4. 3-Col Case Workspace\nBrief · Would Settle It · Transcript"]
+  S4 --> S5{"Live Host / Network Check?"}
+  S5 -->|"Host"| S6["5A. EDR & RTR Console\nps · netstat · history · ioa · runscript"]
+  S5 -->|"Lateral / SIEM"| S7["5B. Log Explorer & Context Graph\nClickHouse Search + Shortest Path"]
+  S6 --> S8["6. HITL Gate & Export\nApprove · SHA-256 Report · Slides (.pptx)"]
   S7 --> S8
 ```
 
 ---
 
-## Langkah-Langkah Operasional
+## Step-by-Step Operator Checklist
 
-- [x] **1. Masuk Console & Verifikasi Status Bar** — Akses `https://10.100.31.111/rastro/`, pastikan indikator kanan atas menunjukkan ClickHouse aktif, Model AI aktif, dan pilih **Tenant MSSP** bila mengelola lebih dari satu perusahaan.
-- [x] **2. Tinjau Sensor Strip di Overview** — Pada panel **Sensor Fleet & Telemetry Sources**, klik kartu sensor manapun (mis. `#000 rastrosoc-core` atau `#001 juju-wsvr22`) untuk melihat **Executed Commands**, **Kernel Syscalls**, atau langsung klik **RTR Console**.
-- [x] **3. Hunting Cepat di Fast Search** — Gunakan sintaks sederhana seperti `source:ndr sev:high`, `ip:10.100.22.35`, atau `mitre:T1071`. Klik baris alert mana saja untuk membuka **Slide-Over Forensic Drawer** di sisi kanan.
-- [x] **4. Telusuri Rantai Serangan di Attack Graph & Stories** — Buka **Attack Graph & Stories** → **Falcon Threat Graph**, klik entitas RBA berisiko tinggi di panel kiri untuk memfilter graph, atau jalankan **Run Retrospection Scan** pada tab *Incident Stories (WIB)*.
-- [x] **5. Ambil Bukti & Kendalikan Endpoint via RTR** — Pada **EDR Fleet & Kernel → Real Time Response (RTR)**, hubungkan sesi ke sensor target dan jalankan `sysinfo`, `ps`, `netstat`, `history`, atau `ioa`.
-- [x] **6. Keputusan Manusia (HITL) & Laporan Resmi** — Setiap usulan isolasi host atau blokir IP masuk ke **HITL Approvals**. Setelah penanganan selesai, eskalasi ke **Incident Cases** dan unduh **HTML / Print PDF Report**.
+1. **Sign In & Verify Telemetry Bar**
+   - Open `https://10.100.31.111/rastro/` and select the active **Tenant** in the top bar (or open **Cmd+K** / **Quick Jump** to jump to any view).
+   - Confirm ClickHouse (`CH`), `Rust Ingestor`, and your configured AI model slot show healthy status in the top telemetry strip.
 
-=== "Contoh Query Harian"
+2. **Check Mission Control (`Agentic SOC → Mission Control`)**
+   - Inspect **Waiting for You** (pending HITL items), **Running Cases**, and **Recommended by Triage**.
+   - Remember: *Triage recommends; nothing executes until you approve.*
+
+3. **Triage Flagged Devices (`Agentic SOC → Triage`)**
+   - Review the **Recommended** tab for entities with **What is new** alerts or multi-stage **Kill Chain** hits (`Recon → Exploit → Credential → Lateral → C2 → Exfil → Impact`).
+   - Click **Investigate (Open Case)** to escalate into a structured case, **Watch** to monitor, **Not a concern (30d)** to snooze benign noise, or **Show detections** to inspect raw ClickHouse events.
+
+4. **Investigate in the 3-Column Case Workspace (`Agentic SOC → Investigations`)**
+   - Inspect the case **Brief** (`Verdict`, `Agent Confidence %`, supporting vs. contradicting count, **Hypotheses**, **Claim-by-Claim Verification**, **Method Steps**).
+   - Check the middle column's **Agents on This Case** (`Ran` vs `Didn't run`) and **Would Settle It** gaps before trusting a verdict.
+   - Ask follow-up questions in the right **Transcript** panel (grounded exclusively in ClickHouse case telemetry).
+
+5. **Pivot Across Context Graph, SIEM Search & RTR**
+   - Use **Agentic SOC → Context Graph** to zoom, pan, inspect node risk/events, and trace **Shortest Hop Paths** between devices, IPs, users, and workloads.
+   - Use **SIEM & Threat Intel → Log Explorer** (`source:ndr sev:critical`, `ip:10.100.22.35`, `mitre:T1059`, `risk:>=70`) and click any row to open the **Slide-Over Forensic Drawer**.
+   - Use **EDR & Active Response → EDR & RTR** to run live diagnostic commands (`sysinfo`, `ps`, `netstat`, `history`, `ioa`) on enrolled Rust sensors.
+
+6. **Execute HITL Containment & Generate Provenance Artifacts**
+   - Propose firewall blocks or host isolation via **Send to HITL** inside a case, then approve or reject in **HITL Approvals** (or via Telegram inline HITL cards).
+   - Freeze an immutable SHA-256 checksummed report in **Reports → + Write Snapshot**, or build a board-ready PowerPoint deck in **Slides (.pptx)**.
+
+=== "Daily SIEM Search Queries"
     ```text
     source:ndr sev:critical
     ip:10.100.22.35
@@ -38,7 +57,7 @@ flowchart LR
     risk:>=70
     ```
 
-=== "Perintah RTR Paling Sering Dipakai"
+=== "Most Used RTR Commands"
     ```text
     sysinfo
     ps powershell
@@ -47,6 +66,3 @@ flowchart LR
     ioa
     runscript triage-linux-quick
     ```
-
-!!! tip "Semua Tombol & Baris Bersifat Interaktif"
-    Di Rastro Console, hampir semua **baris tabel**, **kartu sensor**, **entitas RBA**, dan **node Falcon Threat Graph** dapat diklik untuk membuka panel forensik atau melakukan pivot pencarian otomatis.

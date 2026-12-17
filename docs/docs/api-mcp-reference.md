@@ -1,6 +1,6 @@
-# Referensi REST API, 26 MCP Tools & Arsitektur Docs
+# Referensi REST API, 29 MCP Tools & Arsitektur Docs
 
-RastroSOC menyediakan **REST API terautentikasi** untuk otomasi internal, Cloud/K8s ingestion, Exposure Management, dan SOAR, serta **MCP Server JSON-RPC 2.0 Read-Only (`/rastro-mcp`)** agar klien AI desktop (*Claude Desktop, Gemini CLI, Codex*) dapat menginspeksi seluruh telemetri secara aman.
+RastroSOC provides **authenticated REST APIs** across all 6 security domains plus a **Read-Only JSON-RPC 2.0 MCP Server (`/rastro-mcp`)** exposing **29 MCP Tools** (plus scoped domain endpoints `/rastro-mcp/<domain>`) for Claude Desktop, Gemini CLI, Codex, and custom agents.
 
 ---
 
@@ -11,12 +11,12 @@ sequenceDiagram
   autonumber
   participant CLI as Desktop AI Client (Claude / Gemini / Codex)
   participant MCP as /rastro-mcp (Bearer Auth Guard)
-  participant CH as ClickHouse OLAP (21 ZSTD Tables)
+  participant CH as ClickHouse OLAP (25 ZSTD Tables)
   participant EXP as Exposure, PQC & SOAR Engine
   participant AUD as SHA-256 Audit Ledger
 
   CLI->>MCP: POST initialize / tools/list
-  MCP-->>CLI: Daftar 26 Read-Only Tools & SKILL.md Resources
+  MCP-->>CLI: Daftar 29 Read-Only Tools & SKILL.md Resources
   CLI->>MCP: POST tools/call (search_alerts / get_exposure_summary / list_soar_playbooks)
   MCP->>CH: Query terparameter FINAL (WIB formatted)
   MCP->>EXP: Tarik summary CVEs, Drifts & Playbooks
@@ -45,7 +45,16 @@ sequenceDiagram
 | `/rastro-api/playbooks` & `/<id>/run` & `/runs` | `GET/POST` | Manajemen YAML SOAR playbooks, dry-run/eksekusi & riwayat |
 | `/rastro-api/ticketing/config` & `/cloud/config` | `GET/POST` | Konfigurasi Jira/ServiceNow/TheHive & Cloud Identity pollers |
 | `/rastro-api/rtr/sessions` & `/rtr/exec` | `GET/POST` | Sesi interaktif & eksekusi perintah Real Time Response |
-| `/rastro-api/cases` & `/approvals` & `/audit/verify` | `GET/POST` | Manajemen Case SLA, HITL Approvals & verifikasi SHA-256 Audit Ledger |
+| `/rastro-api/cases` & `/approvals` & `/audit/verify` | `GET/POST` | Case SLA management, HITL Approvals & SHA-256 Audit Ledger verification |
+| `/rastro-api/mission-control` | `GET` | Aggregated Waiting, Running Cases, Triage Recommended, Verdicts, Errors & FinOps Rail |
+| `/rastro-api/triage/devices`, `/queue` & `/action` | `GET/POST` | Entity-grouped Kill-Chain triage, ranked detection queue & `investigate`/`watch`/`not_a_concern` actions |
+| `/rastro-api/cases/<cid>/workspace`, `/brief`, `/ask`, `/propose-hitl` | `GET/POST` | 3-Col Forensic Workspace (`Would Settle It`), Verdict calibration, Transcript Q&A & HITL escalation |
+| `/rastro-api/hunt/run`, `/deep`, `/deep/<hid>` & `/compare` | `GET/POST` | On-demand Standard Hunts (5 modes), bounded Deep Hunts & period-over-period comparisons |
+| `/rastro-api/posture/check` | `POST` | On-demand `certificates`, `cyber_hygiene`, `coverage` & `pqc_readiness` checks |
+| `/rastro-api/context-graph` & `/context-graph/path` | `GET/POST` | Multi-entity Context Graph (`nodes`/`edges`/`metrics`) & shortest undirected hop path |
+| `/rastro-api/reports/snapshots`, `/<rid>`, `/<rid>.html` | `GET/POST` | Provenance-verified HTML report snapshots with SHA-256 checksum & drift verification |
+| `/rastro-api/slides`, `/<did>`, `/<did>.pptx` | `GET/POST` | Multi-case Executive Slide Decks + ECMA-376 `.pptx` binary export with Speaker Notes |
+| `/rastro-api/replay` | `GET` | Chronological WIB timeline of audit ledger & RTR shell steps filterable by Case ID |
 
 ---
 

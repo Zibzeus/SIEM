@@ -1,5 +1,5 @@
 site_name: RastroSOC — Docs
-site_description: Dokumentasi visual berbasis diagram untuk RastroSOC (ClickHouse SIEM ZSTD, Rust Ingestor & Sensor v1.4.0, PQC CBOM, Hybrid K8s/Serverless CWPP, SOAR & 26 MCP Tools).
+site_description: Operational & architectural documentation for RastroSOC (Agentic SOC Workflows, ClickHouse SIEM ZSTD, Rust Sensor v1.4.0, PQC CBOM, Hybrid K8s/Serverless CWPP, SOAR & 29 MCP Tools).
 site_url: https://10.100.31.111/rastro-docs/
 
 theme:
@@ -71,6 +71,7 @@ markdown_extensions:
 nav:
   - Command Center: index.md
   - Quickstart 5 Menit: quickstart.md
+  - Agentic SOC Workflows: agentic-soc-workflows.md
   - Detection & Endpoints:
       - Fast Search & Timeline WIB: search-timeline.md
       - EDR Fleet, Kernel & IOA: edr-ioa.md
@@ -86,4 +87,4 @@ nav:
       - AI Advisor, Skills & Custom Agents: ai-agents-skills.md
   - Governance & API:
       - Governance, MSSP & Watchdog: governance-mssp.md
-      - REST API, 26 MCP Tools & Docs: api-mcp-reference.md
+      - REST API, 29 MCP Tools & Docs: api-mcp-reference.md

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=7" />
+  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=8" />
 </head>
 <body>
   <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" onclick="closeMobileNav()"></div>
@@ -2556,7 +2556,25 @@
 
           <div class="cg-layout">
             <div>
-              <div id="cg-svg-wrap" class="falcon-canvas"><div id="cg-svg" class="p-10 muted txt-sm">Loading Context Graph...</div></div>
+              <div id="cg-svg-wrap" class="cg-canvas-wrap">
+                <div class="cg-toolbar">
+                  <div class="falcon-legend">
+                    <span><i class="f-dot" style="background:#0D9488"></i>Device / Workload</span>
+                    <span><i class="f-dot" style="background:#38BDF8"></i>IP Address</span>
+                    <span><i class="f-dot" style="background:#A78BFA"></i>User / Domain</span>
+                    <span><i class="f-dot" style="background:#EF4444"></i>Critical</span>
+                    <span><i class="f-dot" style="background:#F59E0B"></i>Shortest Path / Drift</span>
+                  </div>
+                  <div class="flex items-center gap-4">
+                    <button class="btn sm" type="button" onclick="cgZoom(0.8)" title="Zoom Out">-</button>
+                    <span class="mono txt-xs muted" id="cg-zoom-pct">100%</span>
+                    <button class="btn sm" type="button" onclick="cgZoom(1.25)" title="Zoom In">+</button>
+                    <button class="btn sm" type="button" onclick="cgFit()" title="Fit Graph">Fit</button>
+                    <button class="btn sm" type="button" onclick="cgReset()" title="Reset Camera &amp; Clear Path">Reset</button>
+                  </div>
+                </div>
+                <div id="cg-svg" class="cg-stage" title="Scroll to zoom, drag to pan, click node to inspect"><div class="p-10 muted txt-sm">Loading Context Graph...</div></div>
+              </div>
               <div id="cg-table-wrap" class="tbl-wrap hidden">
                 <table><thead><tr><th>Node ID</th><th>Type</th><th>Label</th><th>Risk</th><th>Events</th><th>Status</th></tr></thead><tbody id="cg-table-tb"></tbody></table>
               </div>
@@ -6580,7 +6598,7 @@
     if (h && document.querySelector(`[data-view="${h}"]`)) go(h, document.querySelector(`[data-view="${h}"]`));
     else { loadOverview(); if (typeof loadMissionControl === 'function') loadMissionControl(); }
   </script>
-  <script src="/rastro-assets/rastro-workflows.js?v=1"></script>
+  <script src="/rastro-assets/rastro-workflows.js?v=2"></script>
   <div id="toast-stack" aria-live="polite"></div>
   <div id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette" onclick="if(event.target===this)closeCmdK()">
     <div class="cmdk-box">

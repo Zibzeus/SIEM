@@ -1,45 +1,50 @@
-# AI Advisor, Custom Agents & SKILL.md Studio
+# AI Studio, Dynamic Model Discovery, L1–L3 Agents, RAG & Integrations
 
-Rastro menggabungkan **AI Copilot**, **Custom Agent Studio**, dan **SKILL.md SOP Playbooks** yang dioptimalkan biaya (*FinOps*) agar organisasi tetap aman menuju SOC otonom tanpa pembengkakan token API.
+RastroSOC combines **L1–L3 Multi-Agent Orchestration**, **Custom Agent Studio**, **`SKILL.md` SOP Playbooks**, **RAG Knowledge Base**, **Live Web Intelligence Fallback**, **Bounded Deep Hunt**, and **FinOps Token Guard** — with automatic `/v1/models` discovery and modular REST/MCP authentication.
 
 ---
 
-## Arsitektur 3 Fase Adopsi Agentic SOC
+## L1–L3 Orchestration, Policy Gate & Knowledge Flow
 
 ```mermaid
 flowchart LR
-  P1["Phase 1: Analyst Assist\nRead-Only MCP (29 Tools)\nDesktop Claude / Gemini / Codex"] -->|"Validasi Akurasi"| P2["Phase 2: Agentic Pilot\nAuto-Triage + Dedup Cache\nWajib Persetujuan Manusia (HITL)"]
-  P2 -->|"Evaluasi Shadow Scorecard"| P3["Phase 3: Production SOC\nAuto Tier-1 + Dual-Approve Tier-2\nLive Containment Connectors"]
+  IN["Alert / Case Question / Hunt"] --> RAG["1. Internal RAG Knowledge Base\nUpload Runbooks / Advisories (Chroma/ClickHouse)"]
+  RAG -->|"Gap in Internal Docs"| WEB["2. Optional Web Intel Fallback\nNVD API v2 · OSV.dev · GitHub Advisories"]
+  IN --> L1["L1 Triage Slot (Fast/Low-Cost)\nVerdict + Confidence + Dedup 900s"]
+  L1 -->|"Escalate / High Risk"| L2["L2 Specialist Agents\nEDR · NDR · Exposure · Scoped MCP Tools"]
+  L2 --> L3["L3 Lead Investigation / Manager\nHypothesis · Would Settle It · HITL Proposal"]
+  L3 --> FIN{"FinOps Budget Guard\nUSD & Token Cap"}
+  FIN -->|"Safe"| GATE["Policy Gate & HITL Approval\nProtected Assets · Safe-Stop"]
 ```
 
 ---
 
-## Optimasi Token, 2-Stage Pipeline & FinOps Circuit Breaker
+## Dynamic Model Discovery & Split Integration Forms
 
-```mermaid
-flowchart TD
-  AL["Alert Masuk / Hook"] --> DEDUP{"Dedup Cache\nTTL 900s?"}
-  DEDUP -->|"Cache Hit"| SKIP["Lewati Panggilan LLM ($0)"]
-  DEDUP -->|"Baru"| BUD{"FinOps Budget\n< Daily USD & Token Cap?"}
-  BUD -->|"Melebihi Cap"| LOC{"Ollama Lokal\nAktif?"}
-  LOC -->|"Ya"| OLL["Fallback Air-Gapped Ollama"]
-  LOC -->|"Tidak"| PAUSE["Circuit Breaker Pause"]
-  BUD -->|"Aman"| ST1["Stage 1: Triage Slot (Model Hemat)\nKlasifikasi Verdict + Confidence"]
-  ST1 -->|"Level >= 10 atau Investigasi"| ST2["Stage 2: Investigation Slot\nPull Seams + SKILL.md + Usul HITL"]
-  ST1 -->|"Low Risk"| DONE["Simpan Advisory ke ClickHouse"]
-  ST2 --> DONE
-```
+### 1. Automatic Endpoint Model Discovery (`Settings → AI & Model Portfolio`)
+**What it can do:** Automatically queries `/v1/models` (OpenAI-compatible providers such as OpenRouter, vLLM, Groq, OpenAI, Gemini OpenAI-compat) or `/api/tags` (local Ollama) so operators select verified models from dropdowns without typing model slugs manually. Custom AI Agents reference connected endpoints as a single source of truth.
+
+**How to configure:**
+1. Open **Platform → Settings → AI & Model Portfolio**.
+2. Fill in **Default AI Base URL** and **API Key** (or **Frontier** / **Local Private Ollama** slots).
+3. Click **Discover Models** or **Test AI Connection** — the model dropdowns across Settings and **Playbooks & Agents** immediately populate with all discovered models.
+
+### 2. Split Connector Forms & Dynamic Auth (`Platform → Settings` & `Integrations & Seams`)
+**What it can do:** Separates **REST API**, **MCP Server**, **SIEM / NDR**, and **Containment / Webhook** configurations into purpose-built forms with modular authentication:
+- **OAuth 2.0 Client Credentials**: automatic token acquisition, caching, and expiry refresh.
+- **Static Token / API Key / Basic Auth**: Bearer tokens or custom headers (`X-API-Key`).
+- **Session / Rotating Tokens**: short-TTL login endpoints with automatic token refresh and single transparent retry on `HTTP 401 Unauthorized`.
+
+**How to use it:**
+1. Open **Platform → Integrations & Seams** (or **Settings → Connectors & Automation**).
+2. Choose connector type (`REST API (Pull)` or `MCP (JSON-RPC)`), configure the **Authentication Mode** (`none`, `static_token`, `oauth2`, `rotating_session`), and click **Test Auth** to verify token acquisition before saving.
 
 ---
 
-## Custom AI Agents & SKILL.md Playbooks
+## Custom Agents, `SKILL.md` SOPs, RAG & FinOps Guard
 
-Di **AI Advisor & Studio**, buka sub-tab:
-1. **SKILL.md Playbooks:** Pilih template (*Alert Triage SOP*, *EDR & IOA Hunt SOP*, *Ransomware Containment*, *Compliance Audit SOP*) atau unggah file `.md` SOP perusahaan Anda.
-2. **Custom AI Agents:** Buat agent baru dengan memilih:
-   - **Model Slot:** `triage`, `investigation`, atau `local_private` (Ollama air-gapped).
-   - **Tenant Scope:** `*` untuk semua perusahaan atau spesifik satu tenant MSSP.
-   - **Bound Skills & Read-Only Tools:** Pilih playbook `SKILL.md` dan daftar tool read-only (`search_alerts`, `pull_seam_context`, `scan_behavioral_ioas`, `search_process_commands`, `get_compliance_posture`).
-
-!!! info "Keamanan Data AI (Data Residency)"
-    Tenant dengan kebijakan ketat (misalnya Perbankan atau Pemerintahan) dapat mengaktifkan **Local Private Only (Air-Gapped)** di *Governance & MSSP* sehingga seluruh prompt investigasi hanya diarahkan ke endpoint **Ollama lokal** tanpa pernah keluar ke cloud LLM eksternal.
+Under **Agentic SOC → Playbooks & Agents**:
+1. **L1–L3 Custom AI Agents:** Assign a dedicated **Model Slot** (`triage`, `investigation`, `frontier`, `local_private`), **Tenant Scope**, bound **`SKILL.md` SOPs**, and scoped **Read-Only Tool Allowlists** (e.g., an NDR network engineer agent sees ExtraHop/NDR tools only, while an EDR specialist sees command/syscall/IOA tools).
+2. **SKILL.md Playbooks:** Load built-in templates (*Alert Triage SOP*, *EDR & IOA Hunt SOP*, *Ransomware Containment*, *Compliance Audit SOP*) or upload custom company Markdown SOPs.
+3. **RAG Knowledge Base:** Ingest internal runbooks, network architecture notes, and whitelist rules into `rastrosoc.rag_chunks` for cited grounding; when knowledge is missing and permitted by policy, Web Intel queries external CVE/advisory feeds.
+4. **FinOps Circuit Breaker:** Enforces daily USD and token budgets across auto-triage, `Ask Case Agent`, and bounded **Deep Hunt** sessions, with optional air-gapped **Local Private Ollama** fallback (`local_only` data residency).

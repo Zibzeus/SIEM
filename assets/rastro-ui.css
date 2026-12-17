@@ -1389,3 +1389,98 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ts-pillar-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 @media (max-width: 900px) { .ts-pillar-grid { grid-template-columns: 1fr; } }
 
+/* =========================================================================
+   CARD & GRID OVERFLOW CONTAINMENT + CONTEXT GRAPH ZOOM/PAN VIEWPORT
+   ========================================================================= */
+.card, .subcard, .ws3-section, .epistemic-box, .would-settle-box,
+.slide-card, .triage-card, .triage-whatnew, .case-list-row,
+.inv-item, .sensor-card, .mc-stat-card, .kpi {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.grid-2 > *, .mc-layout > *, .mc-strip-3 > *, .triage-card > *,
+.triage-split > *, .master-detail > *, .ws3-grid > *, .dh-grid > *,
+.rep3-grid > *, .cg-layout > *, .ts-pillar-grid > *, .inv-workbench > *,
+.disclosure-grid > *, .kv-grid > *, .card-hdr > *, .flex-1 {
+  min-width: 0;
+}
+
+.kv-grid > div {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 7px 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.kv-grid > div > span {
+  display: block;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+}
+.kv-grid > div > b {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rail-kv-row, .mc-verdict-row, .agent-role-row, .replay-step {
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rail-kv-row > :first-child,
+.mc-verdict-row > :first-child,
+.agent-role-row > :first-child,
+.replay-step > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.msg { overflow-wrap: anywhere; word-break: break-word; }
+.code-strip { white-space: pre-wrap; overflow-x: auto; overflow-wrap: anywhere; }
+.pill { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Context Graph Interactive Viewport (Zoom & Pan) */
+.cg-canvas-wrap {
+  background: #09090B;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+.cg-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.cg-stage {
+  position: relative;
+  width: 100%;
+  height: 520px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: radial-gradient(circle at center, rgba(20, 184, 166, 0.04), transparent 70%);
+}
+.cg-stage.dragging { cursor: grabbing; }
+.cg-node { cursor: pointer; }
+.cg-node:hover circle { stroke-width: 3px; }
+
+
