@@ -1,10 +1,10 @@
-# Falcon Threat Graph, Correlations & Sigma Engine
+# Attack Mindmap, Correlations & Sigma Engine
 
-Halaman **Attack Graph & Stories** memvisualisasikan rantai serangan lintas-sumber dalam kanvas interaktif bergaya **CrowdStrike Falcon Threat Graph**, disertai **Incident Stories (WIB)**, **Entity RBA Leaderboard**, dan **Sigma Detection-as-Code**.
+Halaman **Tuning & Rules** memvisualisasikan rantai serangan lintas-sumber dalam kanvas interaktif **Collapsible Attack Mindmap** (mulai ringkas dari *root node* dengan tombol `+N` ekspansi per cabang, drag-pan, serta scroll-zoom seperti mindmap NotebookLM), disertai **Incident Stories (WIB)**, **Entity RBA Leaderboard**, dan **Sigma Detection-as-Code**.
 
 ---
 
-## Arsitektur 5-Tahap Falcon Threat Graph
+## Arsitektur 5-Tahap Attack Mindmap Interaktif
 
 ```mermaid
 flowchart LR
@@ -59,5 +59,5 @@ flowchart LR
       - attack.t1071
     ```
 
-!!! tip "Navigasi Cepat dari RBA & Timeline"
-    Di panel kiri **Falcon Threat Graph**, klik IP mana pun pada **RBA Entity Leaderboard** untuk langsung memusatkan graph ke entitas tersebut, atau klik langkah pada **Chronological Execution Sequence (WIB)** untuk menyorot node dan membuka **Forensic Drawer**.
+!!! tip "Navigasi Cepat dari Mindmap, RBA & Timeline"
+    Di kanvas **Attack Mindmap**, klik pill `+N ›` pada node manapun untuk membuka cabangnya secara bertahap (atau klik **Expand All** / **Collapse** di toolbar), scroll mouse untuk zoom, drag kanvas untuk menggeser, atau klik badan node untuk membuka **Slide-Over Forensic Drawer**. Di panel kiri, klik IP pada **RBA Entity Leaderboard** untuk memfilter mindmap ke entitas tersebut.

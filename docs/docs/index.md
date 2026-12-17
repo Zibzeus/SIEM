@@ -34,7 +34,7 @@ flowchart TB
 
   subgraph UI["4. RastroSOC Console (Cmd/Ctrl+K) — 5 Navigation Groups"]
     AG["Agentic SOC\nMission Control · Triage · 3-Col Cases · Deep Hunt · Context Graph · Slides (.pptx) · Replay"]
-    SIEM["SIEM, EDR & Exposure\nLog Explorer · Falcon Graph · RTR · Exposure/KEV · CWPP · PQC CBOM"]
+    SIEM["SIEM, EDR & Exposure\nLog Explorer · Attack Mindmap · RTR · Exposure/KEV · CWPP · PQC CBOM"]
     AI["Playbooks, Custom Agents & AI\n29 MCP Tools · /v1/models Discovery · RAG · Web Intel · FinOps"]
   end
 
@@ -61,7 +61,7 @@ flowchart TB
 | **Agentic SOC** | **Hunt, Deep Hunt & Context Graph** | On-demand Indicators/Shadow-AI/Rare-Connections hunts, bounded multi-round Deep Hunt (`Max Rounds` & `$ Budget`), plus zoomable multi-ring Context Graph with shortest-path tracing. | [Agentic SOC Workflows](agentic-soc-workflows.md) |
 | **Agentic SOC** | **Provenance Reports, Slides (`.pptx`) & Replay** | Dual SHA-256 checksummed snapshots with drift detection, 4-slide executive `.pptx` generator with Speaker Notes, and chronological WIB Replay. | [Cases & Reports](cases-reports.md) |
 | **Agentic SOC** | **Playbooks, Custom Agents & Tech Stack** | L1–L3 AI orchestration, dynamic `/v1/models` binding, `SKILL.md` SOPs, RAG documents, live Web Intel fallback, and in-app Architecture page. | [AI Agents & Skills](ai-agents-skills.md) |
-| **SIEM & Threat Intel** | **Log Explorer, Correlations & NDR** | Sub-second ClickHouse Simple Search DSL (`source:ndr sev:high risk:>=70`), WIB SVG histogram + left facet filters, Falcon 5-stage Attack Graph, Sigma 30d Dry-Run, ExtraHop NDR, MITRE 14 tactics, STIX/MISP IOC Sweep. | [Fast Search](search-timeline.md) |
+| **SIEM & Threat Intel** | **Log Explorer, Correlations & NDR** | Sub-second ClickHouse Simple Search DSL (`source:ndr sev:high risk:>=70`), WIB SVG histogram + left facet filters, interactive collapsible 5-stage Attack Mindmap, Sigma 30d Dry-Run, ExtraHop NDR, MITRE 14 tactics, STIX/MISP IOC Sweep. | [Fast Search](search-timeline.md) |
 | **EDR & Active Response** | **EDR Fleet & RTR** | Rust sensor v1.4.0 (`ps`, `netstat`, `history`, `ioa`, `fim`, `runscript`, `blockip`, `isolate`), kernel syscall inspection, and SHA-256 OTA Self-Update. | [RTR Console](rtr-console.md) |
 | **Exposure, CWPP & PQC** | **Exposure, CWPP & Posture/PQC (CBOM)** | OS/App SBOM CVE + CISA KEV + EPSS prioritization, CIS hardening, K8s DaemonSet & Lambda Extension CWPP, TLS 1.3 ML-KEM / SSH PQC audit, CycloneDX 1.6 CBOM, and on-demand Certificates/Hygiene/Coverage checks. | [PQC Audit](quantum-pqc-cbom.md) |
 | **Platform** | **Seams, SOAR, Governance & Settings** | Split REST/MCP connectors with OAuth 2.0 / Static / Rotating Session auth, YAML SOAR + Jira/ServiceNow/TheHive, 11-framework Compliance Matrix (63 live controls), RBAC + TOTP 2FA, and Docs Portal. | [Governance & MSSP](governance-mssp.md) |

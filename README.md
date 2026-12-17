@@ -44,7 +44,7 @@ flowchart TB
 
 ### 2. SIEM & Threat Intel
 - **Log Explorer:** Sub-second ClickHouse Simple Search DSL (`source:ndr`, `sev:critical`, `ip:10.100.31.111`, `mitre:T1071`, `risk:>=70`), collapsible left **Facet Filter Sidebar**, 96px WIB SVG histogram, and **Slide-Over Forensic Drawer**.
-- **Tuning & Rules (`Tuning & Rules`):** 5-stage **Falcon Threat Graph**, WIB Incident Stories, cross-source Correlation & Retrospection rules, RBA Entity Leaderboard, and **Sigma YAML 30d Dry-Run**.
+- **Tuning & Rules (`Tuning & Rules`):** Interactive 5-stage collapsible **Attack Mindmap** (starts collapsed at root sensors with `+N` branch expansion, mouse-wheel zoom & pan), WIB Incident Stories, cross-source Correlation & Retrospection rules, RBA Entity Leaderboard, and **Sigma YAML 30d Dry-Run**.
 - **NDR, MITRE ATT&CK & IOCs:** ExtraHop Reveal(x) CEF telemetry, 14-tactic MITRE ATT&CK heatmap, and STIX/MISP IOC watchlist sweeps.
 
 ### 3. EDR & Active Response (`EDR & RTR`)

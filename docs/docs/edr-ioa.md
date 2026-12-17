@@ -1,10 +1,10 @@
 # EDR Fleet, Telemetri Kernel & Behavioral IOA
 
-Modul **EDR Fleet & Kernel** menangkap perintah eksekusi sistem hingga level **syscall kernel** di Linux & Windows, menyajikannya dalam **Per-Sensor Kernel Deep-Dive**, **Falcon Process Execution Tree**, serta mesin **Behavioral IOA (`IOA-001` – `IOA-013`)**.
+Modul **EDR Fleet & Kernel** menangkap perintah eksekusi sistem hingga level **syscall kernel** di Linux & Windows, menyajikannya dalam **Per-Sensor Kernel Deep-Dive**, **Process & Kernel Mindmap**, serta mesin **Behavioral IOA (`IOA-001` – `IOA-013`)**.
 
 ---
 
-## Alur Telemetri Kernel ke Falcon Process Drawer
+## Alur Telemetri Kernel ke Forensic Process Drawer
 
 ```mermaid
 flowchart LR
@@ -84,4 +84,4 @@ Berbeda dari IOC berbasis hash statis, **Behavioral IOA** mendeteksi perilaku ta
 | **IOA-013** | Kernel Syscall Injection / Module Load / Priv Syscall (`ptrace`, `init_module`, `setuid`) | `T1055` | <span class="v-pill crit">CRITICAL</span> |
 
 !!! tip "Inspeksi Per-Sensor & Custom IOA"
-    Klik baris sensor di **Sensor Fleet** untuk menampilkan **Falcon Process Execution Tree** khusus host tersebut beserta filter command/syscall. Analis juga dapat menambahkan signature regex IOA baru dari tab **Behavioral IOAs**.
+    Klik baris sensor di **Sensor Fleet** untuk menampilkan **Process & Kernel Mindmap** khusus host tersebut (dapat diekspansi per cabang, di-zoom, dan di-pan) beserta filter command/syscall. Analis juga dapat menambahkan signature regex IOA baru dari tab **Behavioral IOAs**.

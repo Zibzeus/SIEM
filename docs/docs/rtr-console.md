@@ -1,6 +1,6 @@
 # Real Time Response (RTR) — Remote Endpoint Control
 
-**Rastro Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser (mirip CrowdStrike Falcon RTR), lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **RBAC Tier Guardrails**, **Safe-Stop**, dan audit permanen di ClickHouse.
+**Rastro Real Time Response (RTR)** memungkinkan operator SOC mengontrol sensor endpoint secara interaktif langsung melalui command line di console browser, lengkap dengan pelacakan `CWD` per sesi, **Cloud Scripts**, **RBAC Tier Guardrails**, **Safe-Stop**, dan audit permanen di ClickHouse.
 
 ---
 

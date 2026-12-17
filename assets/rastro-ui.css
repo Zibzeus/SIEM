@@ -589,8 +589,33 @@ tbody tr.selected-row td { background: rgba(13, 148, 136, 0.14); border-bottom-c
 /* Sensor Cards Strip */
 .sensor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 8px;
+}
+.sensor-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sensor-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: #FFFFFF;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sensor-id-pill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
 }
 .sensor-card {
   background: var(--surface-2);
@@ -610,11 +635,11 @@ tbody tr.selected-row td { background: rgba(13, 148, 136, 0.14); border-bottom-c
 /* Threat Graph */
 .falcon-shell {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 286px minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
 }
-@media (max-width: 1180px) { .falcon-shell { grid-template-columns: 1fr; } }
+@media (max-width: 1240px) { .falcon-shell { grid-template-columns: 1fr; } }
 .falcon-rail {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -951,9 +976,14 @@ tbody tr.selected-row td { background: rgba(13, 148, 136, 0.14); border-bottom-c
 /* Investigations 2-Pane Workbench */
 .inv-workbench {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 270px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+}
+#inv-detail-pane {
+  container-type: inline-size;
+  container-name: case-ws;
+  min-width: 0;
 }
 .inv-list {
   display: flex;
@@ -985,9 +1015,9 @@ tbody tr.selected-row td { background: rgba(13, 148, 136, 0.14); border-bottom-c
   max-height: 320px;
   overflow-y: auto;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1360px) {
   .inv-workbench { grid-template-columns: 1fr; }
-  .inv-list { max-height: 320px; }
+  .inv-list { max-height: 220px; }
 }
 
 .banner-info {
@@ -1093,7 +1123,7 @@ tbody tr.selected-row td { background: rgba(13, 148, 136, 0.14); border-bottom-c
 .model-custom-inp { margin-top: 5px; }
 
 /* Comprehensive Responsive Breakpoints */
-@media (max-width: 1280px) {
+@media (max-width: 1440px) {
   .t-secondary { display: none !important; }
   .topbar { padding: 8px 14px; }
 }
@@ -1302,12 +1332,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .ws3-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.95fr) 310px;
+  grid-template-columns: minmax(360px, 1.65fr) minmax(240px, 0.95fr) 290px;
   gap: 12px;
   align-items: start;
 }
-.ws3-grid.hide-transcript { grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.95fr); }
+.ws3-grid.hide-transcript { grid-template-columns: minmax(360px, 1.65fr) minmax(240px, 0.95fr); }
 .ws3-grid.hide-transcript .ws3-transcript { display: none; }
+@container case-ws (max-width: 1059px) {
+  .ws3-grid { grid-template-columns: minmax(300px, 1.45fr) minmax(230px, 1fr); }
+  .ws3-grid.hide-transcript { grid-template-columns: minmax(300px, 1.45fr) minmax(230px, 1fr); }
+  .ws3-grid .ws3-transcript { grid-column: 1 / -1; }
+}
+@container case-ws (max-width: 680px) {
+  .ws3-grid, .ws3-grid.hide-transcript { grid-template-columns: 1fr; }
+}
 @media (max-width: 1260px) { .ws3-grid, .ws3-grid.hide-transcript { grid-template-columns: 1fr; } }
 
 .ws3-section {
@@ -1398,9 +1436,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   min-width: 0;
   max-width: 100%;
   overflow-x: clip;
+}
+.kv-grid > div > b, .code-strip, .detail-box, .msg, .triage-whatnew,
+.would-settle-box, .replay-step > *, .rail-kv-row > :first-child {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+th { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+td { word-break: normal; overflow-wrap: break-word; }
 
 .grid-2 > *, .mc-layout > *, .mc-strip-3 > *, .triage-card > *,
 .triage-split > *, .master-detail > *, .ws3-grid > *, .dh-grid > *,
@@ -1482,5 +1525,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .cg-stage.dragging { cursor: grabbing; }
 .cg-node { cursor: pointer; }
 .cg-node:hover circle { stroke-width: 3px; }
+
+/* Attack Mindmap Interactive Stage */
+.mm-stage {
+  position: relative;
+  width: 100%;
+  height: 500px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  background: #09090B;
+}
+.mm-stage.dragging { cursor: grabbing; }
+.mm-toggle { cursor: pointer; }
+.mm-toggle:hover rect { stroke: var(--accent-hi); }
 
 

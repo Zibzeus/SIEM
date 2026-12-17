@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=8" />
+  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=9" />
 </head>
 <body>
   <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" onclick="closeMobileNav()"></div>
@@ -241,7 +241,7 @@
               <div class="card">
                 <div class="card-hdr">
                   <h3>Top Risky Entities (RBA Score)</h3>
-                  <button class="btn sm primary" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Falcon Threat Graph</button>
+                  <button class="btn sm primary" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Attack Mindmap</button>
                 </div>
                 <div class="tbl-wrap">
                   <table><thead><tr><th>Entity IP</th><th>RBA</th><th>Alerts</th><th>Last Seen (WIB)</th></tr></thead><tbody id="ov-rba-body"></tbody></table>
@@ -359,10 +359,10 @@
         </div>
       </section>
 
-      <!-- ==================== FALCON ATTACK GRAPH & CORRELATIONS ==================== -->
+      <!-- ==================== ATTACK MINDMAP & CORRELATIONS ==================== -->
       <section id="v-correlations" class="view">
         <div class="subtabs">
-          <button class="subtab active" data-tab="corr-graph-tab" onclick="switchTab('corr','corr-graph-tab',this)">Falcon Threat Graph</button>
+          <button class="subtab active" data-tab="corr-graph-tab" onclick="switchTab('corr','corr-graph-tab',this)">Attack Mindmap</button>
           <button class="subtab" data-tab="corr-stories-tab" onclick="switchTab('corr','corr-stories-tab',this)">Incident Stories (WIB)</button>
           <button class="subtab" data-tab="corr-rules-tab" onclick="switchTab('corr','corr-rules-tab',this)">Sigma &amp; Correlation Rules</button>
           <button class="subtab" data-tab="corr-rt-tab" onclick="switchTab('corr','corr-rt-tab',this)">Real-Time Triggers</button>
@@ -370,7 +370,7 @@
 
         <div class="kpi-grid" id="corr-kpis"></div>
 
-        <!-- TAB 1: CrowdStrike Falcon 3-Pane Threat Graph -->
+        <!-- TAB 1: Interactive Collapsible Attack Mindmap -->
         <div id="corr-graph-tab" class="tab-pane active">
           <div class="card" style="padding:12px 14px; margin-bottom:12px">
             <div class="search-row">
@@ -382,12 +382,14 @@
                 <option value="30d" selected>Last 30d</option>
                 <option value="all">All Time</option>
               </select>
-              <button class="btn primary" onclick="loadGraph()">Render Falcon Graph</button>
+              <button class="btn primary" onclick="loadGraph()">Render Mindmap</button>
               <button class="btn" onclick="document.getElementById('graph-ip').value='';document.getElementById('graph-host').value='';loadGraph()">Reset</button>
-              <div style="margin-left:auto; display:flex; gap:5px">
-                <button class="btn sm" onclick="zoomFalcon(-0.15)">-</button>
-                <button class="btn sm" onclick="zoomFalcon(0, true)">100%</button>
-                <button class="btn sm" onclick="zoomFalcon(0.15)">+</button>
+              <div style="margin-left:auto; display:flex; gap:5px; align-items:center; flex-wrap:wrap">
+                <button class="btn sm" onclick="mindmapExpandAll('corr-graph-svg')" title="Expand All Branches">Expand All</button>
+                <button class="btn sm" onclick="mindmapCollapseAll('corr-graph-svg')" title="Collapse to Roots">Collapse</button>
+                <button class="btn sm" onclick="zoomFalcon(-0.2)" title="Zoom Out">-</button>
+                <button class="btn sm" onclick="zoomFalcon(0, true)" id="mm-zoom-pct-corr-graph-svg">100%</button>
+                <button class="btn sm" onclick="zoomFalcon(0.2)" title="Zoom In">+</button>
               </div>
             </div>
           </div>
@@ -408,7 +410,7 @@
               </div>
               <div style="border-top:1px solid var(--border); padding-top:10px;">
                 <b style="font-size:12px; color:#fff; display:block; margin-bottom:7px;">Chronological Execution Sequence (WIB)</b>
-                <div id="falcon-steps-list" style="color:var(--muted); font-size:11.5px;">Select or render graph to trace chronological steps.</div>
+                <div id="falcon-steps-list" style="color:var(--muted); font-size:11.5px;">Select or render mindmap to trace chronological steps.</div>
               </div>
             </div>
 
@@ -421,9 +423,9 @@
                   <span><span class="f-dot" style="background:var(--rastro-red)"></span>Behavioral IOA / Crit</span>
                   <span><span class="f-dot" style="background:#8B5CF6"></span>MITRE ATT&amp;CK</span>
                 </div>
-                <span class="mono" style="color:var(--rastro-sky); font-size:11px" id="falcon-graph-meta">Click any node for Kernel &amp; Forensic Inspector</span>
+                <span class="mono" style="color:var(--rastro-sky); font-size:11px" id="falcon-graph-meta">Click +N to expand branches · Click node to inspect · Scroll to zoom</span>
               </div>
-              <div class="falcon-canvas-scroll" id="corr-graph-svg">Loading CrowdStrike Falcon Threat Graph...</div>
+              <div class="mm-stage" id="corr-graph-svg">Loading Attack Mindmap...</div>
             </div>
           </div>
         </div>
@@ -592,10 +594,14 @@
 
             <div class="falcon-canvas-wrap" style="min-height:330px; margin-bottom:14px">
               <div class="falcon-toolbar">
-                <span style="font-size:12px; font-weight:600; color:#fff">Sensor Falcon Process &amp; Kernel Execution Tree</span>
-                <span class="mono" style="font-size:11px; color:var(--rastro-sky)">Click any node to open Kernel Forensic Drawer</span>
+                <span style="font-size:12px; font-weight:600; color:#fff">Sensor Process &amp; Kernel Mindmap</span>
+                <div class="flex items-center gap-4">
+                  <button class="btn sm" onclick="mindmapExpandAll('sensor-tree-canvas')">Expand All</button>
+                  <button class="btn sm" onclick="mindmapCollapseAll('sensor-tree-canvas')">Collapse</button>
+                  <span class="mono" style="font-size:11px; color:var(--rastro-sky)">Click +N to expand · Click node for Kernel Drawer</span>
+                </div>
               </div>
-              <div class="falcon-canvas-scroll" id="sensor-tree-canvas" style="min-height:285px">Loading process tree...</div>
+              <div class="mm-stage" id="sensor-tree-canvas" style="height:320px">Loading process mindmap...</div>
             </div>
 
             <h4 style="margin:0 0 8px; color:#fff">Executed Commands &amp; Kernel Syscall Log (WIB — Click Row for Details)</h4>
@@ -608,7 +614,7 @@
           </div>
         </div>
 
-        <!-- TAB 2: CrowdStrike-Style Real Time Response (RTR) Console -->
+        <!-- TAB 2: Real Time Response (RTR) Console -->
         <div id="edr-rtr-tab" class="tab-pane">
           <div class="card" style="padding:14px 16px;">
             <div class="card-hdr" style="margin-bottom:10px;">
@@ -1201,8 +1207,16 @@
             <button class="btn primary" onclick="loadApprovals()">Refresh Queue</button>
           </div>
           <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Created (WIB) / Status</th><th>Detection &amp; Evidence</th><th>Proposed Action &amp; Tier</th><th>AI Verdict &amp; Summary</th><th>Human Decision</th></tr></thead>
+            <table style="min-width:960px">
+              <thead>
+                <tr>
+                  <th style="min-width:145px">Created (WIB) / Status</th>
+                  <th style="min-width:220px">Detection &amp; Evidence</th>
+                  <th style="min-width:160px">Proposed Action &amp; Tier</th>
+                  <th style="min-width:250px">AI Verdict &amp; Summary</th>
+                  <th style="min-width:195px">Human Decision</th>
+                </tr>
+              </thead>
               <tbody id="apr-body"></tbody>
             </table>
           </div>
@@ -1528,7 +1542,7 @@
               <div class="field"><label>Category</label><select id="sm-cat"><option>NDR</option><option>EDR</option><option>Identity</option><option>CDR</option><option>NGFW</option><option>Threat Intel</option></select></div>
             </div>
             <div class="grid-2 gap-8">
-              <div class="field"><label>Display Name</label><input id="sm-name" type="text" placeholder="CrowdStrike Falcon EDR" /></div>
+              <div class="field"><label>Display Name</label><input id="sm-name" type="text" placeholder="Enterprise EDR / NDR" /></div>
               <div class="field" id="sm-ip-wrap"><label>Source IP / Host</label><input id="sm-ip" type="text" placeholder="10.100.31.120" /></div>
             </div>
 
@@ -2671,7 +2685,7 @@
     </main>
   </div>
 
-  <!-- ==================== CROWDSTRIKE FALCON SLIDE-OVER FORENSIC DRAWER ==================== -->
+  <!-- ==================== SLIDE-OVER FORENSIC DRAWER ==================== -->
   <div id="drawer-backdrop" class="drawer-backdrop" onclick="closeFalconDrawer()"></div>
   <aside id="falcon-drawer" class="falcon-drawer" role="dialog" aria-modal="true" aria-label="Forensic Telemetry Inspector" aria-hidden="true">
     <div class="drawer-hdr">
@@ -2873,37 +2887,233 @@
       return html;
     }
 
-    /* Interactive CrowdStrike Falcon SVG Tree Renderer */
+    /* Interactive NotebookLM-Style Collapsible Attack Mindmap Renderer */
+    const _mindmapState = {};
+
+    function _getMmState(containerId) {
+      if (!_mindmapState[containerId]) {
+        _mindmapState[containerId] = {
+          graph: null,
+          expanded: new Set(),
+          cam: { x: 0, y: 0, w: 960, h: 480, baseW: 960, baseH: 480, zoom: 1, dragging: false, moved: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0 },
+        };
+      }
+      return _mindmapState[containerId];
+    }
+
+    function _applyMmViewBox(containerId) {
+      const st = _getMmState(containerId);
+      const svg = document.getElementById(`mm-svg-${containerId}`);
+      if (svg) svg.setAttribute('viewBox', `${st.cam.x.toFixed(1)} ${st.cam.y.toFixed(1)} ${st.cam.w.toFixed(1)} ${st.cam.h.toFixed(1)}`);
+      const pctEl = document.getElementById(`mm-zoom-pct-${containerId}`);
+      if (pctEl) pctEl.textContent = `${Math.round(st.cam.zoom * 100)}%`;
+    }
+
+    function _bindMmPanZoom(containerId, box) {
+      if (!box || box.dataset.mmBound) return;
+      box.dataset.mmBound = '1';
+      box.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const st = _getMmState(containerId);
+        const c = st.cam;
+        const rect = box.getBoundingClientRect();
+        const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const factor = e.deltaY < 0 ? 1.15 : 0.87;
+        const nextZoom = Math.max(0.35, Math.min(3.5, c.zoom * factor));
+        const nextW = c.baseW / nextZoom;
+        const nextH = c.baseH / nextZoom;
+        c.x += (c.w - nextW) * rx;
+        c.y += (c.h - nextH) * ry;
+        c.w = nextW;
+        c.h = nextH;
+        c.zoom = nextZoom;
+        _applyMmViewBox(containerId);
+      }, { passive: false });
+      box.addEventListener('pointerdown', (e) => {
+        const st = _getMmState(containerId);
+        st.cam.moved = false;
+        if (e.target.closest('.f-node') || e.target.closest('.mm-toggle')) return;
+        st.cam.dragging = true;
+        st.cam.startX = e.clientX;
+        st.cam.startY = e.clientY;
+        st.cam.startCamX = st.cam.x;
+        st.cam.startCamY = st.cam.y;
+        box.classList.add('dragging');
+        if (box.setPointerCapture) box.setPointerCapture(e.pointerId);
+      });
+      box.addEventListener('pointermove', (e) => {
+        const st = _getMmState(containerId);
+        const c = st.cam;
+        if (!c.dragging) return;
+        const rect = box.getBoundingClientRect();
+        const dx = e.clientX - c.startX;
+        const dy = e.clientY - c.startY;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) c.moved = true;
+        c.x = c.startCamX - dx * (c.w / Math.max(1, rect.width));
+        c.y = c.startCamY - dy * (c.h / Math.max(1, rect.height));
+        _applyMmViewBox(containerId);
+      });
+      const endMmDrag = (e) => {
+        const st = _getMmState(containerId);
+        st.cam.dragging = false;
+        box.classList.remove('dragging');
+        if (box.releasePointerCapture && e.pointerId !== undefined) {
+          try { box.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+      };
+      box.addEventListener('pointerup', endMmDrag);
+      box.addEventListener('pointercancel', endMmDrag);
+    }
+
+    function toggleMindmapNode(containerId, nodeId) {
+      const st = _getMmState(containerId);
+      if (!st.graph) return;
+      if (st.expanded.has(nodeId)) st.expanded.delete(nodeId);
+      else st.expanded.add(nodeId);
+      _drawMindmap(containerId);
+    }
+
+    function mindmapExpandAll(containerId) {
+      const st = _getMmState(containerId);
+      if (!st.graph) return;
+      (st.graph.nodes || []).forEach(n => st.expanded.add(n.id));
+      _drawMindmap(containerId, true);
+    }
+
+    function mindmapCollapseAll(containerId) {
+      const st = _getMmState(containerId);
+      if (!st.graph) return;
+      st.expanded.clear();
+      _drawMindmap(containerId, true);
+    }
+
     function renderFalconSvgTree(containerId, graph, zoomScale=1.0) {
+      const st = _getMmState(containerId);
+      const isNewGraph = st.graph !== graph;
+      st.graph = graph;
+      if (isNewGraph) st.expanded = new Set(); // NotebookLM-style: start collapsed on root nodes
+      _drawMindmap(containerId, isNewGraph, zoomScale);
+    }
+
+    function _drawMindmap(containerId, resetCam=false, zoomOverride=null) {
       const box = document.getElementById(containerId);
       if (!box) return;
+      _bindMmPanZoom(containerId, box);
+      const st = _getMmState(containerId);
+      const graph = st.graph;
       const nodes = (graph && graph.nodes) || [];
       const edges = (graph && graph.edges) || [];
       if (!nodes.length) {
-        box.innerHTML = '<div style="padding:36px; text-align:center; color:var(--muted)">No graph telemetry found for current filter/time range.</div>';
+        box.innerHTML = '<div style="padding:36px; text-align:center; color:var(--muted)">No attack telemetry found for current filter/time range.</div>';
         return;
       }
 
-      const cols = [[], [], [], [], []];
-      nodes.forEach(n => {
-        const c = Math.max(0, Math.min(4, Number(n.col || 0)));
-        cols[c].push(n);
-      });
-      const maxRows = Math.max(1, ...cols.map(c => c.length));
-      const colW = 248, nodeW = 204, nodeH = 62, padX = 28, padY = 26, rowGap = 20;
-      const W = Math.max(1140, cols.length * colW + padX * 2);
-      const H = Math.max(300, maxRows * (nodeH + rowGap) + padY * 2);
+      const nodeById = new Map(nodes.map(n => [n.id, n]));
+      const childrenOf = new Map(nodes.map(n => [n.id, []]));
+      const inDeg = new Map(nodes.map(n => [n.id, 0]));
+      const edgeMeta = new Map();
 
-      const pos = {};
-      cols.forEach((arr, cIdx) => {
-        const totalH = arr.length * nodeH + Math.max(0, arr.length - 1) * rowGap;
-        const startY = Math.max(padY, (H - totalH) / 2);
-        arr.forEach((n, rIdx) => {
-          const x = padX + cIdx * colW;
-          const y = startY + rIdx * (nodeH + rowGap);
-          pos[n.id] = { x, y, cx: x + nodeW / 2, cy: y + nodeH / 2 };
-        });
+      edges.forEach(e => {
+        if (!nodeById.has(e.from) || !nodeById.has(e.to) || e.from === e.to) return;
+        const arr = childrenOf.get(e.from);
+        if (!arr.includes(e.to)) {
+          arr.push(e.to);
+          inDeg.set(e.to, (inDeg.get(e.to) || 0) + 1);
+          edgeMeta.set(`${e.from}|${e.to}`, e);
+        }
       });
+
+      // Root nodes: col===0 or zero incoming edges
+      let roots = nodes.filter(n => Number(n.col || 0) === 0 || (inDeg.get(n.id) || 0) === 0);
+      if (!roots.length) roots = [nodes[0]];
+
+      // Build clean spanning DAG tree from roots without infinite cycles
+      const treeChildren = new Map(nodes.map(n => [n.id, []]));
+      const seenTree = new Set(roots.map(r => r.id));
+      const bfs = [...roots.map(r => r.id)];
+      while (bfs.length) {
+        const cur = bfs.shift();
+        for (const ch of (childrenOf.get(cur) || [])) {
+          if (!seenTree.has(ch)) {
+            seenTree.add(ch);
+            treeChildren.get(cur).push(ch);
+            bfs.push(ch);
+          }
+        }
+      }
+
+      // Attach any disconnected components under closest column fallback or top root
+      nodes.forEach(n => {
+        if (!seenTree.has(n.id)) {
+          seenTree.add(n.id);
+          treeChildren.get(roots[0].id).push(n.id);
+        }
+      });
+
+      const descCache = new Map();
+      const countDescendants = (nid) => {
+        if (descCache.has(nid)) return descCache.get(nid);
+        let cnt = 0;
+        for (const ch of (treeChildren.get(nid) || [])) cnt += 1 + countDescendants(ch);
+        descCache.set(nid, cnt);
+        return cnt;
+      };
+      nodes.forEach(n => countDescendants(n.id));
+
+      const nodeW = 216, nodeH = 60, gapX = 76, gapY = 18, padX = 32, padY = 28;
+      const subtreeH = (nid) => {
+        const kids = st.expanded.has(nid) ? (treeChildren.get(nid) || []) : [];
+        if (!kids.length) return nodeH;
+        const sum = kids.reduce((acc, k) => acc + subtreeH(k), 0) + gapY * (kids.length - 1);
+        return Math.max(nodeH, sum);
+      };
+
+      const visibleNodes = [];
+      const visibleEdges = [];
+      const layoutNode = (nid, depth, topY) => {
+        const h = subtreeH(nid);
+        const y = topY + (h - nodeH) / 2;
+        const x = padX + depth * (nodeW + gapX);
+        const n = nodeById.get(nid);
+        visibleNodes.push({ n, x, y, cx: x + nodeW / 2, cy: y + nodeH / 2, depth });
+        if (st.expanded.has(nid)) {
+          let curY = topY;
+          for (const kidId of (treeChildren.get(nid) || [])) {
+            const kh = subtreeH(kidId);
+            const ky = curY + (kh - nodeH) / 2;
+            const kx = padX + (depth + 1) * (nodeW + gapX);
+            const em = edgeMeta.get(`${nid}|${kidId}`) || { severity: 'low', label: '' };
+            visibleEdges.push({ x1: x + nodeW, y1: y + nodeH / 2, x2: kx, y2: ky + nodeH / 2, severity: em.severity, label: em.label });
+            layoutNode(kidId, depth + 1, curY);
+            curY += kh + gapY;
+          }
+        }
+      };
+
+      let curRootY = padY;
+      roots.forEach(r => {
+        const rh = subtreeH(r.id);
+        layoutNode(r.id, 0, curRootY);
+        curRootY += rh + gapY * 1.4;
+      });
+
+      const maxX = Math.max(...visibleNodes.map(v => v.x + nodeW + 52), 780);
+      const maxY = Math.max(curRootY + padY, 380);
+
+      if (resetCam || !st.cam.baseW) {
+        st.cam.baseW = maxX;
+        st.cam.baseH = maxY;
+        const z = zoomOverride || 1.0;
+        st.cam.zoom = z;
+        st.cam.w = maxX / z;
+        st.cam.h = maxY / z;
+        st.cam.x = 0;
+        st.cam.y = 0;
+      } else {
+        st.cam.baseW = Math.max(st.cam.baseW, maxX);
+        st.cam.baseH = Math.max(st.cam.baseH, maxY);
+      }
 
       const accentColor = n => {
         if (n.kind === 'ioa' || n.severity === 'critical') return '#EF4444';
@@ -2915,58 +3125,66 @@
         return '#38BDF8';
       };
 
-      let svgParts = [
-        `<svg width="${Math.round(W * zoomScale)}" height="${Math.round(H * zoomScale)}" viewBox="0 0 ${W} ${H}" style="display:block">`,
+      const c = st.cam;
+      const svgParts = [
+        `<svg id="mm-svg-${esc(containerId)}" viewBox="${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${c.h.toFixed(1)}" style="width:100%;height:100%;display:block">`,
         `<defs>
-          <marker id="arr-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34343B"/>
-          </marker>
-          <marker id="arr-crit-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#EF4444"/>
-          </marker>
+          <marker id="arr-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#4B5563"/></marker>
+          <marker id="arr-crit-${containerId}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#EF4444"/></marker>
         </defs>`
       ];
 
-      const colTitles = ['SENSOR HOST', 'PARENT / SOURCE', 'PROCESS / KERNEL / NDR', 'IOA / TARGET', 'MITRE ATT&CK'];
-      colTitles.forEach((t, i) => {
-        if (cols[i].length) {
-          svgParts.push(`<text x="${padX + i * colW}" y="16" fill="#71717A" font-size="9.5" font-weight="700" letter-spacing="0.8">${t}</text>`);
-        }
-      });
-
-      edges.forEach(e => {
-        const a = pos[e.from], b = pos[e.to];
-        if (!a || !b) return;
-        const x1 = a.x + nodeW, y1 = a.cy;
-        const x2 = b.x - 2, y2 = b.cy;
-        const mx = (x1 + x2) / 2;
+      visibleEdges.forEach(e => {
+        const mx = (e.x1 + e.x2) / 2;
         const isCrit = e.severity === 'critical';
         const stroke = isCrit ? '#EF4444' : (e.severity === 'high' ? '#F59E0B' : '#34343B');
         const marker = isCrit ? `url(#arr-crit-${containerId})` : `url(#arr-${containerId})`;
-        svgParts.push(`<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 1.8 : 1.3}" stroke-opacity="0.9" marker-end="${marker}"/>`);
+        svgParts.push(`<path d="M ${e.x1} ${e.y1} C ${mx} ${e.y1}, ${mx} ${e.y2}, ${e.x2 - 3} ${e.y2}" fill="none" stroke="${stroke}" stroke-width="${isCrit ? 1.8 : 1.3}" stroke-opacity="0.9" marker-end="${marker}"/>`);
         if (e.label) {
-          svgParts.push(`<text x="${mx}" y="${((y1 + y2) / 2) - 4}" text-anchor="middle" fill="#A1A1AA" font-size="9.5" font-family="JetBrains Mono,monospace">${esc(e.label)}</text>`);
+          svgParts.push(`<text x="${mx}" y="${((e.y1 + e.y2) / 2) - 4}" text-anchor="middle" fill="#A1A1AA" font-size="9" font-family="JetBrains Mono,monospace">${esc(e.label)}</text>`);
         }
       });
 
-      nodes.forEach(n => {
-        const p = pos[n.id];
-        if (!p) return;
+      visibleNodes.forEach(({ n, x, y }) => {
         const col = accentColor(n);
         const key = registerDrawerItem(n);
         const isCrit = n.severity === 'critical' || n.kind === 'ioa';
         const strokeCol = isCrit ? '#EF4444' : '#242429';
-        svgParts.push(`<g class="f-node" data-nid="${esc(n.id)}" onclick="selectFalconNode(this,'${key}')">`);
-        svgParts.push(`<rect class="f-box" x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="4" fill="#18181B" stroke="${strokeCol}" stroke-width="1"/>`);
-        svgParts.push(`<rect x="${p.x}" y="${p.y}" width="3" height="${nodeH}" rx="1" fill="${col}"/>`);
-        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 18}" fill="#A1A1AA" font-size="9.5" font-weight="600" font-family="JetBrains Mono,monospace">${esc((n.badge || n.kind).toUpperCase())}${n.count > 1 ? ` · ×${n.count}` : ''}</text>`);
-        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 36}" fill="#E4E4E7" font-size="12" font-weight="600">${esc(n.label.slice(0, 26))}</text>`);
-        svgParts.push(`<text x="${p.x + 11}" y="${p.y + 52}" fill="#71717A" font-size="10" font-family="JetBrains Mono,monospace">${esc((n.sublabel || '').slice(0, 31))}</text>`);
+        const kidsCount = (treeChildren.get(n.id) || []).length;
+        const descCnt = descCache.get(n.id) || 0;
+        const isExp = st.expanded.has(n.id);
+
+        svgParts.push(`<g class="f-node" data-nid="${esc(n.id)}" onclick="if(!window._mmWasMoved('${esc(containerId)}')) selectFalconNode(this,'${key}')">`);
+        svgParts.push(`<rect class="f-box" x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="5" fill="#18181B" stroke="${strokeCol}" stroke-width="1.2"/>`);
+        svgParts.push(`<rect x="${x}" y="${y}" width="3.5" height="${nodeH}" rx="1.5" fill="${col}"/>`);
+        svgParts.push(`<text x="${x + 11}" y="${y + 17}" fill="#A1A1AA" font-size="9.5" font-weight="600" font-family="JetBrains Mono,monospace">${esc((n.badge || n.kind).toUpperCase())}${n.count > 1 ? ` · ×${n.count}` : ''}</text>`);
+        svgParts.push(`<text x="${x + 11}" y="${y + 35}" fill="#E4E4E7" font-size="12" font-weight="600">${esc(String(n.label || '').slice(0, 23))}</text>`);
+        svgParts.push(`<text x="${x + 11}" y="${y + 50}" fill="#71717A" font-size="10" font-family="JetBrains Mono,monospace">${esc(String(n.sublabel || '').slice(0, 27))}</text>`);
         svgParts.push(`</g>`);
+
+        if (kidsCount > 0) {
+          const pillW = isExp ? 22 : (descCnt >= 10 ? 34 : 28);
+          const px = x + nodeW - pillW / 2 + 4;
+          const py = y + nodeH / 2 - 10;
+          const pillTxt = isExp ? '‹' : `+${descCnt}›`;
+          svgParts.push(`<g class="mm-toggle" onclick="event.stopPropagation();toggleMindmapNode('${esc(containerId)}','${esc(n.id)}')" title="${isExp ? 'Collapse branch' : `Expand ${descCnt} child nodes`}">`);
+          svgParts.push(`<rect x="${px}" y="${py}" width="${pillW}" height="20" rx="10" fill="${isExp ? '#0D9488' : '#111114'}" stroke="${isExp ? '#14B8A6' : '#34343B'}" stroke-width="1.2"/>`);
+          svgParts.push(`<text x="${px + pillW / 2}" y="${py + 13.5}" text-anchor="middle" fill="${isExp ? '#FFFFFF' : '#E4E4E7'}" font-size="10" font-weight="700" font-family="JetBrains Mono,monospace">${pillTxt}</text>`);
+          svgParts.push(`</g>`);
+        }
       });
 
       svgParts.push(`</svg>`);
       box.innerHTML = svgParts.join('');
+      const metaEl = document.getElementById('falcon-graph-meta');
+      if (metaEl && containerId === 'corr-graph-svg') {
+        metaEl.textContent = `${visibleNodes.length}/${nodes.length} Visible · ${edges.length} Total Edges · Click +N to expand branches`;
+      }
+      _applyMmViewBox(containerId);
+    }
+
+    function _mmWasMoved(containerId) {
+      return !!_getMmState(containerId).cam.moved;
     }
 
     function selectFalconNode(gEl, key) {
@@ -2976,8 +3194,27 @@
     }
 
     function zoomFalcon(delta, reset=false) {
-      _falconZoom = reset ? 1.0 : Math.max(0.6, Math.min(1.8, _falconZoom + delta));
-      if (_lastFalconGraph) renderFalconSvgTree('corr-graph-svg', _lastFalconGraph, _falconZoom);
+      const containerId = 'corr-graph-svg';
+      const st = _getMmState(containerId);
+      const c = st.cam;
+      if (reset) {
+        c.zoom = 1.0;
+        c.w = c.baseW;
+        c.h = c.baseH;
+        c.x = 0;
+        c.y = 0;
+        _applyMmViewBox(containerId);
+        return;
+      }
+      const nextZoom = Math.max(0.35, Math.min(3.5, c.zoom + delta));
+      const nextW = c.baseW / nextZoom;
+      const nextH = c.baseH / nextZoom;
+      c.x += (c.w - nextW) * 0.5;
+      c.y += (c.h - nextH) * 0.5;
+      c.w = nextW;
+      c.h = nextH;
+      c.zoom = nextZoom;
+      _applyMmViewBox(containerId);
     }
 
     let _lastTimeline = [];
@@ -3220,13 +3457,11 @@
       const edrSensors = fleet.sensors || [];
       document.getElementById('ov-sensor-strip').innerHTML = edrSensors.map(sn => `
         <div class="sensor-card" onclick="openSensorFromAnywhere('${esc(sn.id)}')">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <span style="display:flex; align-items:center; gap:7px; font-weight:700; color:#fff;"><span class="dot ${sn.status==='active'?'on':'off'}"></span>${esc(sn.name)}</span>
-            <span style="display:flex; gap:4px; align-items:center;">
-              <span class="pill ${sn.rtr_ready?'ok':'warn'}">${sn.rtr_ready ? `RTR v${esc(sn.rtr_version||'2.0')}` : 'Telemetry+AR'}</span>
-              <span class="pill sky">#${esc(sn.id)}</span>
-            </span>
+          <div class="sensor-card-top">
+            <span class="sensor-name"><span class="dot ${sn.status==='active'?'on':'off'}"></span>${esc(sn.name)}</span>
+            <span class="pill ${sn.rtr_ready?'ok':'warn'}">${sn.rtr_ready ? `RTR v${esc(sn.rtr_version||'2.0')}` : 'Telemetry+AR'}</span>
           </div>
+          <div class="mt-4"><span class="pill sky sensor-id-pill">#${esc(sn.id)}</span></div>
           <div class="mono" style="color:var(--rastro-sky); font-size:11px; margin-top:6px;">${esc(sn.ip)} · ${esc(sn.os)}</div>
           <div class="mono" style="color:var(--muted); font-size:10.5px; margin-top:4px; display:flex; justify-content:space-between; gap:6px;">
             <span>${esc(sn.version||'Rastro EDR')} · <b style="color:${sn.policy_sync_status==='synced'?'#6EE7B7':'#FCD34D'}">${sn.policy_sync_status==='synced'?'Policy Synced':'Policy Stale'}</b></span>
@@ -3472,11 +3707,12 @@
 
     async function loadEntityRisk() {
       const d = await fetch('/rastro-api/entities/risk?range=30d').then(r=>r.json());
+      const tierShort = t => t === 'CRITICAL' ? 'CRIT' : (t === 'HIGH' ? 'HIGH' : (t === 'MEDIUM' ? 'MED' : (t || 'LOW')));
       document.getElementById('corr-rba-body').innerHTML = (d.entities||[]).slice(0, 10).map(e => `
         <tr class="clickable" onclick="document.getElementById('graph-ip').value='${esc(e.entity_ip)}';loadGraph('${esc(e.entity_ip)}')">
           <td class="mono txt-accent"><b>${esc(e.entity_ip)}</b></td>
-          <td><b>${e.rba_score}</b></td>
-          <td><span class="lvl ${e.risk_tier==='CRITICAL'?'crit':(e.risk_tier==='HIGH'?'high':'med')}">${esc(e.risk_tier)}</span></td>
+          <td class="mono"><b>${e.rba_score}</b></td>
+          <td><span class="lvl ${e.risk_tier==='CRITICAL'?'crit':(e.risk_tier==='HIGH'?'high':'med')}">${esc(tierShort(e.risk_tier))}</span></td>
         </tr>`).join('') || '<tr><td colspan="3" class="muted">No entities</td></tr>';
     }
 
@@ -3498,7 +3734,7 @@
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${(inc.sources||[]).map(s => `<span class="pill ok">${esc(s.toUpperCase())}</span>`).join('')}
               <span class="pill">${inc.event_count} events · ${inc.span_seconds}s span</span>
-              <button class="btn sm" onclick="switchTab('corr','corr-graph-tab',null);loadGraph('','${esc(inc.incident_id)}')">View Falcon Graph</button>
+              <button class="btn sm" onclick="switchTab('corr','corr-graph-tab',null);loadGraph('','${esc(inc.incident_id)}')">View Mindmap</button>
               <button class="btn sm good" onclick="escalateIncident('${esc(inc.incident_id)}')">New Investigation</button>
               <button class="btn sm primary" onclick="analyzeStory('${esc(inc.incident_id)}', ${idx})">AI Root-Cause</button>
             </div>
@@ -3797,7 +4033,7 @@
       if (_activeSensorId) await isolateSensor(_activeSensorId);
     }
 
-    /* ---------- CROWDSTRIKE-STYLE REAL TIME RESPONSE (RTR) CONSOLE ---------- */
+    /* ---------- REAL TIME RESPONSE (RTR) CONSOLE ---------- */
     let _rtrSession = null;
     let _rtrCmdHist = [];
     let _rtrHistIdx = -1;
@@ -5393,7 +5629,7 @@
       { label: 'Agentic SOC — Forensic Replay', hint: 'Step-by-step audit & tool timeline', run: () => go('replay') },
       { label: 'Agentic SOC — How RastroSOC is Built (Tech Stack)', hint: 'Architecture, AI layer & guardrails', run: () => go('tech-stack') },
       { label: 'SIEM & Threat Intel — Log Explorer', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
-      { label: 'SIEM & Threat Intel — Tuning & Rules', hint: 'Falcon tree, Sigma, correlation & RBA', run: () => go('correlations') },
+      { label: 'SIEM & Threat Intel — Tuning & Rules', hint: 'Attack Mindmap, Sigma, correlation & RBA', run: () => go('correlations') },
       { label: 'SIEM & Threat Intel — NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
       { label: 'SIEM & Threat Intel — MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
       { label: 'SIEM & Threat Intel — IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
@@ -6598,7 +6834,7 @@
     if (h && document.querySelector(`[data-view="${h}"]`)) go(h, document.querySelector(`[data-view="${h}"]`));
     else { loadOverview(); if (typeof loadMissionControl === 'function') loadMissionControl(); }
   </script>
-  <script src="/rastro-assets/rastro-workflows.js?v=2"></script>
+  <script src="/rastro-assets/rastro-workflows.js?v=3"></script>
   <div id="toast-stack" aria-live="polite"></div>
   <div id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette" onclick="if(event.target===this)closeCmdK()">
     <div class="cmdk-box">

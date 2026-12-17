@@ -11,7 +11,7 @@
     triageQueueCache: [],
     activeCaseWs: null,
     activeWsTab: 'brief',
-    transcriptHidden: false,
+    transcriptHidden: typeof window !== 'undefined' ? window.innerWidth < 1520 : false,
     deepHuntCache: null,
     deepHuntTab: 'indicators',
     postureCache: {},
@@ -403,8 +403,8 @@
             <div class="ws3-section">
               <h4>Next Steps (Routed via HITL Approval Gate)</h4>
               ${(b.next_steps || []).length ? (b.next_steps || []).map((ns, i) => `
-                <div class="flex justify-between items-center gap-8 mb-6 p-10" style="background:var(--surface);border:1px solid var(--border);border-radius:4px">
-                  <div>
+                <div class="flex flex-wrap justify-between items-center gap-8 mb-6 p-10" style="background:var(--surface);border:1px solid var(--border);border-radius:4px">
+                  <div class="flex-1">
                     <span class="pill ${ns.tag === 'CONTAIN' ? 'crit' : 'warn'}">${_esc(ns.tag || 'ACTION')}</span>
                     <b class="txt-hi ml-4">${_esc(ns.title)}</b>
                     <div class="mono txt-xs muted mt-4">Owner: ${_esc(ns.owner)} · Target: ${_esc(ns.target)}</div>

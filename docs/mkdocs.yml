@@ -78,7 +78,7 @@ nav:
       - Exposure & Vuln Management: exposure-management.md
       - Quantum / PQC Audit (CBOM): quantum-pqc-cbom.md
       - Real Time Response (RTR): rtr-console.md
-      - Falcon Graph, Correlations & Sigma: correlations-graph.md
+      - Attack Mindmap, Correlations & Sigma: correlations-graph.md
       - IOC Sweep, MITRE & Pull Seams: ioc-mitre-seams.md
   - Operations & Cloud:
       - SOAR Playbooks, Ticketing & FIM: soar-playbooks.md
