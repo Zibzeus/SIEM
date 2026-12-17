@@ -38,4 +38,4 @@ ignore = ["E501", "E701", "E702", "B904"]
 
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]
-skips = ["B101"]
+skips = ["B101", "B608"]

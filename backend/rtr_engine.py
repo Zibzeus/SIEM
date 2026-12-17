@@ -651,18 +651,18 @@ def sync_rtr_core_to_shared(cfg):
             dst_f = os.path.join(SHARED_DEFAULT_DIR, fname)
             if os.path.exists(src_f):
                 shutil.copy2(src_f, dst_f)
-                os.chmod(dst_f, 0o660)
+                os.chmod(dst_f, 0o640)
                 synced.append(f"{fname} (shared/default)")
         dst_man = os.path.join(SHARED_DEFAULT_DIR, "rastro-rtr-manifest.json")
         with open(dst_man, "w") as f:
             f.write(man_json)
-        os.chmod(dst_man, 0o660)
+        os.chmod(dst_man, 0o640)
         synced.append("rastro-rtr-manifest.json (shared/default)")
         if pub_b64:
             dst_pub = os.path.join(SHARED_DEFAULT_DIR, "update_signing.pub")
             with open(dst_pub, "w", encoding="ascii") as pf:
                 pf.write(pub_b64 + "\n")
-            os.chmod(dst_pub, 0o660)
+            os.chmod(dst_pub, 0o640)
             synced.append("update_signing.pub (shared/default)")
 
     return {"ok": True, "rtr_version": RTR_VERSION, "synced_files": synced, **manifest}
@@ -730,7 +730,8 @@ def _controller_get(cfg, path):
     edr_seam = next((s for s in (cfg.get("seams") or []) if s.get("id") == "edr-rastro"), None)
     base_url = ((edr_seam or {}).get("base_url") or "https://127.0.0.1:55000").rstrip("/")
     tok = _get_endpoint_jwt(base_url)
-    r = requests.get(f"{base_url}{path}", headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=8)
+    # Internal controller loopback TLS
+    r = requests.get(f"{base_url}{path}", headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=8)  # nosec B501
     if r.status_code != 200:
         raise RuntimeError(f"Controller API HTTP {r.status_code}: {r.text[:220]}")
     return r.json()
@@ -745,11 +746,12 @@ def _controller_put_ar(cfg, agent_id, command_name, alert_data=None, arguments=N
         body["arguments"] = arguments
     if alert_data is not None:
         body["alert"] = {"data": alert_data}
+    # Internal controller loopback TLS
     r = requests.put(
         f"{base_url}/active-response?agents_list={agent_id}",
         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
         json=body,
-        verify=False,
+        verify=False,  # nosec B501
         timeout=8,
     )
     if r.status_code != 200:

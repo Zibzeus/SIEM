@@ -125,7 +125,8 @@ def discover_provider_models(base_url, api_key="", auth_cfg=None, timeout=10):
         if u.scheme and u.netloc:
             tags_url = f"{u.scheme}://{u.netloc}/api/tags"
             if ":11434" in u.netloc or "ollama" in u.netloc.lower() or "Connection" in err_msg or "404" in err_msg:
-                r2 = requests.get(tags_url, headers={"Accept": "application/json"}, timeout=min(5, timeout))
+                t_val = 5 if timeout > 5 else timeout
+                r2 = requests.get(tags_url, headers={"Accept": "application/json"}, timeout=t_val)  # nosec B113
                 if r2.status_code < 300:
                     models = _parse_models_payload(r2.json())
                     if models:

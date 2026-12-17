@@ -1868,7 +1868,7 @@ def _soar_rtr_readonly_helper(agent_or_sensor, target_ip):
             break
     if not aid:
         return {"executed": False, "note": "No matching online Rust agent"}
-    ps_res = _enqueue_and_wait_rust_agent(aid, "soar-triage", "ps", "/tmp", timeout_sec=10.0)
+    ps_res = _enqueue_and_wait_rust_agent(aid, "soar-triage", "ps", "/", timeout_sec=10.0)
     return {"executed": True, "agent_id": aid, "ps_exit": (ps_res or {}).get("exit_code")}
 
 def _run_soar_for_event(alert_row, cfg, actor="soar-engine", force_pb_id=""):

@@ -7,14 +7,13 @@ import ipaddress
 import json
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import requests
 import yaml
 
 from connector_auth import authenticated_request
 from correlation_engine import (
-    DEFAULT_CORRELATION_RULES,
     parse_utc_ts,
     run_retrospection,
     utc_str_to_wib,
@@ -775,7 +774,7 @@ def add_iocs(ch_insert, items, tenant_id="rastro-hq"):
             continue
         rows.append(
             {
-                "ioc_id": "ioc-" + hashlib.sha1(val.encode()).hexdigest()[:12],
+                "ioc_id": "ioc-" + hashlib.sha256(val.encode()).hexdigest()[:12],
                 "tenant_id": tenant_id or "rastro-hq",
                 "added_at": now_s,
                 "ioc_type": it.get("ioc_type") or _classify_ioc(val),

@@ -8,7 +8,7 @@ User=root
 Group=wazuh
 WorkingDirectory=/opt/rastrosoc
 EnvironmentFile=-/etc/rastrosoc/rastro.env
-ExecStart=/usr/bin/python3 /opt/rastrosoc/scheduler_daemon.py
+ExecStart=/opt/rastrosoc/.venv/bin/python3 /opt/rastrosoc/scheduler_daemon.py
 Restart=always
 RestartSec=5
 

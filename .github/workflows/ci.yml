@@ -1,0 +1,57 @@
+name: RastroSOC CI & Security Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-backend:
+    name: Python Lint, Pytest & Bandit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - name: Install Python 3.12 & Dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --extra dev
+      - name: Ruff Lint Check
+        run: uv run ruff check backend/ tests/
+      - name: Pytest Suite
+        run: uv run pytest -v
+      - name: Bandit Security Scan
+        run: uv run bandit -r backend/ -ll -c pyproject.toml
+
+  rust-workspace:
+    name: Rust Clippy, Tests & Cargo Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Clippy (-D warnings)
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Cargo Test
+        working-directory: rust
+        run: cargo test --workspace
+      - name: Cargo Audit
+        working-directory: rust
+        run: cargo audit || cargo install cargo-audit --locked && cargo audit
+
+  frontend-assets:
+    name: Frontend JS Syntax & Docs Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check JS Syntax
+        run: node --check assets/rastro-core.js assets/rastro-workflows.js
+      - uses: astral-sh/setup-uv@v4
+      - name: Build Docs Strictly
+        run: uvx --with mkdocs-material mkdocs build --strict -f docs/mkdocs.yml -d /tmp/rastro-docs-site

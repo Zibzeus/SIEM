@@ -153,7 +153,7 @@ def tick_once():
     # 6. Cloud & Identity Read-Only Poller (every 10 min)
     if now - float(st.get("last_cloud_poll_ts") or 0) >= 600:
         try:
-            cres = cloud_connectors.poll_cloud_identity_sources(cfg, backend.ch_insert)
+            cloud_connectors.poll_cloud_identity_sources(cfg, backend.ch_insert)
             st["last_cloud_poll_ts"] = now
             changed = True
         except Exception as e:

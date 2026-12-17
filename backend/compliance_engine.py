@@ -228,7 +228,6 @@ def evaluate_compliance_matrix(ch_query, mitre_data, audit_info, cfg, tenant_pro
     st_pqc_hybrid = "PASS" if (s["pqc_ready"] + s["pqc_hybrid"] > 0) else ("WARN" if s["pqc_total"] > 0 else "GAP")
     st_corr = "PASS" if s["corr_count"] > 0 else ("WARN" if s["total_alerts"] > 0 else "GAP")
     st_hitl = "PASS" if (pol["phase_mode"] in ("phase2_pilot", "phase3_production") and s["policy_rules_cnt"] >= 6 and not pol["auto_approve_tier1"]) else "WARN"
-    st_cwpp = "PASS" if (s["cwpp_workloads"] > 0 and s["cwpp_high_risk"] == 0) else ("WARN" if s["cwpp_workloads"] > 0 or s["cloud_alerts"] > 0 else "WARN")
 
     catalog = [
         # ---- 1. ISO/IEC 27001:2022 (8 controls)

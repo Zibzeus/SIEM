@@ -332,7 +332,7 @@ def query_osv_for_packages(packages, os_id, os_version, listening_procs=None, ke
             if r.status_code != 200:
                 continue
             results = (r.json() or {}).get("results") or []
-            for p, res in zip(chunk, results):
+            for p, res in zip(chunk, results, strict=False):
                 vulns = res.get("vulns") or []
                 for v in vulns[:5]:
                     vid = str(v.get("id") or "").strip()
@@ -655,7 +655,7 @@ def query_osv_app_dependencies(app_deps, kev_by_cve=None):
             if r.status_code != 200:
                 continue
             results = (r.json() or {}).get("results") or []
-            for d, res in zip(chunk, results):
+            for d, res in zip(chunk, results, strict=False):
                 for v in (res.get("vulns") or [])[:5]:
                     vid = str(v.get("id") or "").strip()
                     if vid:
@@ -1363,7 +1363,8 @@ def _inspect_http_headers(ip, port):
     scheme = "https" if port in (443, 8443) else "http"
     url = f"{scheme}://{ip}:{port}/"
     try:
-        r = requests.get(url, timeout=2.0, verify=False, allow_redirects=False)
+        # Active probe inspects TLS/HTTP targets that may carry self-signed certs
+        r = requests.get(url, timeout=2.0, verify=False, allow_redirects=False)  # nosec B501
         hdrs = {k.lower(): v for k, v in r.headers.items()}
         missing = []
         if scheme == "https" and "strict-transport-security" not in hdrs:
@@ -1714,7 +1715,7 @@ def import_scanner_report(raw_text, fmt="auto", actor="admin", ch_query=None, ch
             sev = "medium"
         cvss = float(rec.get("cvss") or 0.0)
         prio = compute_priority(cvss, epss, bool(is_kev), True, sev)
-        fid = "imp:" + hashlib.sha1(f"{asset_id}:{rec['id']}:{rec['pkg']}".encode()).hexdigest()[:14]
+        fid = "imp:" + hashlib.sha256(f"{asset_id}:{rec['id']}:{rec['pkg']}".encode()).hexdigest()[:14]
         f_row = {
             "finding_id": fid,
             "asset_id": asset_id,

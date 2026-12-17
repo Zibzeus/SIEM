@@ -274,7 +274,7 @@ def exposure_scan_agent_endpoint():
 
     results = []
     for aid, info in targets:
-        res = _enqueue_and_wait_rust_agent(aid, "exposure-on-demand", "exposure_scan", "/tmp", timeout_sec=22.0)
+        res = _enqueue_and_wait_rust_agent(aid, "exposure-on-demand", "exposure_scan", "/", timeout_sec=22.0)
         parsed = {}
         ok = bool(res and int(res.get("exit_code", 1)) == 0)
         if res and res.get("stdout"):

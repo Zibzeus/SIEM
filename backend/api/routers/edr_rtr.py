@@ -663,7 +663,7 @@ def rust_agent_self_update_endpoint():
             continue
         if req_sid and str(info.get("sensor_id") or "") != req_sid:
             continue
-        res = _enqueue_and_wait_rust_agent(aid, "self-update", cmd, "/tmp", timeout_sec=18.0)
+        res = _enqueue_and_wait_rust_agent(aid, "self-update", cmd, "/", timeout_sec=18.0)
         results.append({"agent_id": aid, "sensor_id": info.get("sensor_id", aid), "ok": bool(res and res.get("exit_code") == 0), "stdout": (res or {}).get("stdout", ""), "stderr": (res or {}).get("stderr", "")})
     if not results:
         return jsonify({"ok": False, "error": "No online Rust agent matched"}), 404

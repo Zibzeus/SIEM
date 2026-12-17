@@ -678,10 +678,10 @@ def run_network_pqc_audit(target_spec, ports=None, actor="admin", ch_query=None,
         except Exception:
             hostname = ip
 
-        def _scan_one(p):
+        def _scan_one(p, _ip=ip, _host=hostname):
             if p in ssh_set:
-                return probe_ssh_pqc(ip, p)
-            return probe_tls_pqc(ip, p, hostname)
+                return probe_ssh_pqc(_ip, p)
+            return probe_tls_pqc(_ip, p, _host)
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             for res in pool.map(_scan_one, scan_ports):

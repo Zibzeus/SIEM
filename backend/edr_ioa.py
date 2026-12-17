@@ -5,7 +5,6 @@ import json
 import os
 import re
 import time
-import uuid
 import requests
 
 from correlation_engine import utc_str_to_wib
@@ -205,7 +204,7 @@ def _get_server_baselines(agents_raw):
     merged_path = "/var/ossec/etc/shared/default/merged.mg"
     try:
         if os.path.isfile(merged_path):
-            h = hashlib.md5()
+            h = hashlib.md5(usedforsecurity=False)
             with open(merged_path, "rb") as fp:
                 for chunk in iter(lambda: fp.read(65536), b""):
                     h.update(chunk)
@@ -247,10 +246,11 @@ def list_edr_agents(cfg):
     err_msg = ""
     try:
         tok = _get_endpoint_jwt(base_url)
+        # Loopback/internal controller API uses self-signed TLS cert
         r = requests.get(
             f"{base_url.rstrip('/')}/agents?limit=200",
             headers={"Authorization": f"Bearer {tok}"},
-            verify=False,
+            verify=False,  # nosec B501
             timeout=6,
         )
         if r.status_code == 200:
@@ -430,12 +430,6 @@ def build_installer_instructions(os_type="windows", server_ip="10.100.31.111", s
         script_url = f"https://{srv}/rastro-assets/install-rastro-edr.ps1"
         extra = "" if include_cmd_capture else " -SkipSysmon"
         name_arg = f" -SensorName '{sname}'" if sname else ""
-        cmd = (
-            f"powershell -NoProfile -ExecutionPolicy Bypass -Command \""
-            f"[System.Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
-            f"iex ((New-Object Net.WebClient).DownloadString('{script_url}'));\" "
-            f"# Or download & run: .\\install-rastro-edr.ps1 -ServerIP {srv}{name_arg} -Group {grp}{extra}"
-        )
         direct_cmd = (
             f"[Net.ServicePointManager]::ServerCertificateValidationCallback={{$true}}; "
             f"Invoke-WebRequest -Uri '{script_url}' -OutFile \"$env:TEMP\\install-rastro-edr.ps1\"; "
@@ -673,7 +667,7 @@ def _build_falcon_tree_from_rows(rows, root_label="Rastro Sensor Telemetry", roo
     sensor_roots_added = 0
     proc_nodes_added = 0
 
-    for idx, ev in enumerate(events[:80]):
+    for _idx, ev in enumerate(events[:80]):
         sev = _sev_from_level(ev["rule_level"], ev["ioa_id"])
         host_name = ev["host"] if ev["host"] and ev["host"] != "-" else (root_label or ev["source_ip"])
         s_ip = ev["source_ip"] if ev["source_ip"] != "-" else root_ip
@@ -793,7 +787,7 @@ def _build_falcon_tree_from_rows(rows, root_label="Rastro Sensor Telemetry", roo
                 col3_nid = f"dst:{ev['dst_ip']}"
                 upsert_node(
                     col3_nid, "network", 3, ev["dst_ip"],
-                    f"Target Endpoint / External IP",
+                    "Target Endpoint / External IP",
                     severity="high" if sev == "critical" else sev, badge="DST IP",
                     details={
                         "alert_id": ev["alert_id"], "host": host_name, "src_ip": ev["src_ip"],

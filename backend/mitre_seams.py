@@ -284,10 +284,11 @@ def _get_endpoint_jwt(base_url, force_refresh=False):
     ep_pass = os.environ.get("RASTRO_ENDPOINT_API_PASS", "")
     if not ep_pass:
         raise RuntimeError("RASTRO_ENDPOINT_API_PASS not configured")
+    # Internal controller loopback TLS uses self-signed lab cert
     r = requests.post(
         f"{base_url.rstrip('/')}/security/user/authenticate",
         auth=(ep_user, ep_pass),
-        verify=False,
+        verify=False,  # nosec B501
         timeout=5,
     )
     if r.status_code != 200:
@@ -325,11 +326,12 @@ def pull_single_seam(seam, indicator, cfg, ch_query, ti_lookup_fn):
                     "GET", f"{base_url}/agents", seam, params=qparams, verify=bool(seam.get("verify_tls", False)), timeout=6
                 )
             else:
+                # Internal controller loopback TLS uses self-signed lab cert
                 tok = _get_endpoint_jwt(base_url)
-                r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)
+                r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)  # nosec B501
                 if r.status_code == 401:
                     tok = _get_endpoint_jwt(base_url, force_refresh=True)
-                    r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)
+                    r = requests.get(f"{base_url}/agents", params=qparams, headers={"Authorization": f"Bearer {tok}"}, verify=False, timeout=6)  # nosec B501
                     auth_meta["retried_401"] = True
             if r.status_code != 200:
                 raise RuntimeError(f"Endpoint API HTTP {r.status_code}")

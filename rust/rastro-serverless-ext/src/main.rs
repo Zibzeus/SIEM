@@ -65,10 +65,13 @@ fn wib_now() -> String {
     Utc::now().with_timezone(&wib).format("%Y-%m-%d %H:%M:%S WIB").to_string()
 }
 
+#[allow(deprecated)]
 fn build_http_agent(insecure: bool) -> ureq::Agent {
     let mut builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(12));
     if insecure {
-        let cfg = ClientConfig::builder()
+        let cfg = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("ring TLS versions")
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoCertVerifier))
             .with_no_client_auth();

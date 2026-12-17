@@ -505,7 +505,7 @@ def _build_incident(rule, entity_label, window_events):
 
     rid = str(rule.get("id") or "custom-rule")
     sig = f"{rid}|{entity_label}|{first_ev['ts']}|{len(window_events)}"
-    inc_id = "inc-" + hashlib.sha1(sig.encode()).hexdigest()[:14]
+    inc_id = "inc-" + hashlib.sha256(sig.encode()).hexdigest()[:14]
 
     tactic_labels = [f"{tid} ({TACTIC_NAME_MAP.get(tid, tid)})" for tid in tactics]
     top_titles = []

@@ -110,7 +110,7 @@ def create_report_snapshot(ch_query, ch_insert, cfg, report_type="unified", case
             {"label": "Attached Evidence", "value": len(c.get("evidence") or []), "cite": f"Sources: {', '.join(c.get('sources') or ['-'])}"},
             {"label": "SLA Status", "value": c.get("sla_status") or "ON_TRACK", "cite": f"MTTA {c.get('mtta_minutes') or '-'}m"},
         ]
-        for idx, ev in enumerate((c.get("evidence") or [])[:15], start=1):
+        for _idx, ev in enumerate((c.get("evidence") or [])[:15], start=1):
             citations.append({"source": str(ev.get("source") or "siem"), "label": str(ev.get("title") or "")[:90], "ref": f"{ev.get('alert_id') or '-'} @ {ev.get('ts_wib') or '-'}"})
         body_sec = (
             f"<div class='sec'><h3>Executive Summary &amp; Forensic Method</h3>{md_to_html(c.get('ai_report_md') or c.get('summary') or 'No narrative recorded.')}"
@@ -272,7 +272,7 @@ def generate_slide_deck(ch_query, ch_insert, cfg, case_ids, title="", audience="
                 f"Scope: {len(workspaces)} investigation(s) — {c0['case_id']} ({str(c0['severity']).upper()}) on {', '.join(all_entities[:4]) or 'Not recorded'}",
                 f"Verdict: {b0['verdict']} ({b0['confidence_pct']}% confidence; {b0['supporting_count']} supporting vs {b0['contradicting_count']} contradicting signals)",
                 f"Evidence Captured: {total_ev} telemetry events mapped across MITRE {', '.join(all_mitre[:5]) or 'None recorded'}",
-                f"Financial Loss / Customer Records Exposed: Not recorded (verify business impact owner)",
+                "Financial Loss / Customer Records Exposed: Not recorded (verify business impact owner)",
             ],
             "speaker_notes": f"Brief the audience on {deck_title}. Cite ClickHouse telemetry timestamps in WIB ({c0.get('created_at_wib','-')}). Do not extrapolate financial figures marked 'Not recorded'.",
         },
@@ -286,7 +286,7 @@ def generate_slide_deck(ch_query, ch_insert, cfg, case_ids, title="", audience="
                 f"Detection & Triage Speed: MTTA {c0.get('mtta_minutes') if c0.get('mtta_minutes') is not None else 'Not recorded'}m · SLA Target {c0.get('sla_minutes', 60)}m ({c0.get('sla_status', 'ON_TRACK')})",
                 f"Telemetry Gaps ('Would Settle It'): {open_gaps[0] if open_gaps else 'None identified'}",
             ],
-            "speaker_notes": f"Walk through chronological causal chain without guessing. Highlight any missing telemetry gaps transparently so engineering understands sensor blind spots.",
+            "speaker_notes": "Walk through chronological causal chain without guessing. Highlight any missing telemetry gaps transparently so engineering understands sensor blind spots.",
         },
         {
             "index": 3,
@@ -296,7 +296,7 @@ def generate_slide_deck(ch_query, ch_insert, cfg, case_ids, title="", audience="
                 f"Affected Hosts / Identities: {', '.join(all_entities[:6]) or 'Not recorded'}",
                 f"Blast Radius: {b0['method_steps'].get('scope', 'Not recorded')}",
                 f"Containment & HITL Actions: {len(primary.get('approvals') or [])} approval record(s) logged",
-                f"Downtime / Revenue Impact: Not recorded",
+                "Downtime / Revenue Impact: Not recorded",
             ],
             "speaker_notes": "Distinguish verified host/network actions in ClickHouse from business-layer figures that remain 'Not recorded'.",
         },

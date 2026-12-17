@@ -4,8 +4,6 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 import ipaddress
-import json
-import math
 import re
 import socket
 import subprocess
@@ -708,7 +706,11 @@ def web_search_intel(query, cfg=None, max_results=5):
                 timeout=7,
             )
             if r.status_code == 200 and r.text.strip().startswith("<"):
-                root = ET.fromstring(r.text)
+                raw_xml = r.text
+                if "<!DOCTYPE" in raw_xml.upper() or "<!ENTITY" in raw_xml.upper():
+                    raw_xml = ""
+                # DOCTYPE/ENTITY rejected above before parsing RSS XML
+                root = ET.fromstring(raw_xml) if raw_xml else ET.Element("empty")  # nosec B314
                 for item in root.findall(".//item")[: max_results * 2]:
                     t = (item.findtext("title") or "").strip()
                     lk = (item.findtext("link") or "").strip()

@@ -8,7 +8,7 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import requests
 
@@ -209,7 +209,8 @@ def ingest_serverless_events(payload, provider="aws_lambda", ch_insert=None):
             matched.append(("SLS-001", 11, ["T1098"], f"Serverless Code/Config/IAM Modified ({fn}) via {action}"))
 
         # SLS-002: IMDS access or shell execution inside function runtime
-        if any(k in blob for k in ("169.254.169.254", "metadata.google.internal", "/bin/sh", "curl ", "wget ", "/tmp/")):
+        # Detection signature for suspicious shell/IMDS strings in serverless event logs
+        if any(k in blob for k in ("169.254.169.254", "metadata.google.internal", "/bin/sh", "curl ", "wget ", "/tmp/")):  # nosec B108
             matched.append(("SLS-002", 11, ["T1059"], f"Serverless Runtime Suspicious Shell/IMDS Access ({fn})"))
 
         # SLS-003: Resource exhaustion / cryptomining timeout

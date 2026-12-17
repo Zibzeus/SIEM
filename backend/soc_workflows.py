@@ -1056,7 +1056,7 @@ def run_deep_hunt(ch_query, ch_insert, cfg, request_text, max_rounds=3, budget_u
             if lvl >= 8 or risk >= 65 or row.get("proc_cmd"):
                 added_here += 1
                 indicators.append({
-                    "indicator_id": "ind-" + hashlib.sha1(sig.encode()).hexdigest()[:10],
+                    "indicator_id": "ind-" + hashlib.sha256(sig.encode()).hexdigest()[:10],
                     "stage": r_label,
                     "ts_wib": utc_str_to_wib(row.get("ts")),
                     "what_happened": row.get("title") or row.get("rule_id"),

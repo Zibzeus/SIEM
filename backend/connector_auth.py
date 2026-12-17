@@ -10,7 +10,6 @@ Supports:
 """
 import ipaddress
 import json
-import re
 import socket
 import threading
 import time
