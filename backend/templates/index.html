@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=5" />
+  <link rel="stylesheet" href="/rastro-assets/rastro-ui.css?v=6" />
 </head>
 <body>
   <div class="mobile-nav-backdrop" id="mobile-nav-backdrop" onclick="closeMobileNav()"></div>
@@ -25,33 +25,47 @@
       <button class="rail-toggle" id="rail-toggle" onclick="toggleSidebar()" title="Collapse / Expand Sidebar" aria-label="Collapse or expand navigation sidebar">‹</button>
     </div>
     <nav aria-label="Primary Security Modules">
-      <div class="nav-sec">Command &amp; Agentic SOC</div>
-      <div class="nav-item active" data-view="overview" onclick="go('overview', this)" title="Overview">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-text">Overview</span></span>
+      <div class="nav-sec">Work</div>
+      <div class="nav-item active" data-view="overview" onclick="go('overview', this)" title="Mission Control">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="nav-text">Mission Control</span></span>
       </div>
-      <div class="nav-item" data-view="advisor" onclick="go('advisor', this)" title="Agentic SOC">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6v3l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M9 19a3 3 0 0 0 6 0"/></svg><span class="nav-text">Agentic SOC</span></span>
-      </div>
-      <div class="nav-item" data-view="approvals" onclick="go('approvals', this)" title="HITL Approvals">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">HITL Approvals</span></span>
-        <span class="pill" id="nav-apr-cnt">0</span>
+      <div class="nav-item" data-view="triage" onclick="go('triage', this)" title="Triage">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M7 12h10M10 18h4"/></svg><span class="nav-text">Triage</span></span>
+        <span class="pill" id="nav-tri-cnt">0</span>
       </div>
       <div class="nav-item" data-view="cases" onclick="go('cases', this)" title="Investigations">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span class="nav-text">Investigations</span></span>
         <span class="pill" id="nav-case-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="reports" onclick="go('reports', this)" title="Unified Reports">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg><span class="nav-text">Unified Reports</span></span>
+      <div class="nav-item" data-view="approvals" onclick="go('approvals', this)" title="HITL Approvals">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 12 2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">HITL Approvals</span></span>
+        <span class="pill" id="nav-apr-cnt">0</span>
       </div>
 
-      <div class="nav-sec">SIEM &amp; Threat Intel</div>
-      <div class="nav-item" data-view="search" onclick="go('search', this)" title="Log Explorer">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="nav-text">Log Explorer</span></span>
+      <div class="nav-sec">Explore</div>
+      <div class="nav-item" data-view="search" onclick="go('search', this)" title="SIEM Log Explorer">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="nav-text">SIEM Log Explorer</span></span>
         <span class="pill" id="nav-ms">CH</span>
       </div>
-      <div class="nav-item" data-view="correlations" onclick="go('correlations', this)" title="Attack Graph &amp; Rules">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 11 15.3M15.4 7.5 13 15.3M9 6h6"/></svg><span class="nav-text">Attack Graph &amp; Rules</span></span>
-        <span class="pill" id="nav-corr-cnt">0</span>
+      <div class="nav-item" data-view="hunt" onclick="go('hunt', this)" title="Hunt &amp; Deep Hunt">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="nav-text">Hunt &amp; Deep Hunt</span></span>
+      </div>
+      <div class="nav-item" data-view="edr" onclick="go('edr', this)" title="EDR &amp; RTR">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="nav-text">EDR &amp; RTR</span></span>
+        <span class="pill" id="nav-edr-cnt">0</span>
+      </div>
+      <div class="nav-item" data-view="exposure" onclick="go('exposure', this)" title="Exposure &amp; Vuln Mgmt">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg><span class="nav-text">Exposure &amp; Vulns</span></span>
+        <span class="pill" id="nav-exp-cnt">0</span>
+      </div>
+      <div class="nav-item" data-view="cwpp" onclick="go('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span class="nav-text">CWPP (Cloud &amp; K8s)</span></span>
+      </div>
+      <div class="nav-item" data-view="pqc" onclick="go('pqc', this)" title="Posture &amp; PQC (CBOM)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-text">Posture &amp; PQC (CBOM)</span></span>
+      </div>
+      <div class="nav-item" data-view="context-graph" onclick="go('context-graph', this)" title="Context Graph">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.2 7.4 10.7 15.6M16.8 7.4 13.3 15.6M7.5 6h9"/></svg><span class="nav-text">Context Graph</span></span>
       </div>
       <div class="nav-item" data-view="ndr" onclick="go('ndr', this)" title="NDR Detections">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg><span class="nav-text">NDR Detections</span></span>
@@ -64,35 +78,38 @@
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg><span class="nav-text">IOC Sweep &amp; TI</span></span>
       </div>
 
-      <div class="nav-sec">EDR &amp; Active Response</div>
-      <div class="nav-item" data-view="edr" onclick="go('edr', this)" title="EDR Fleet &amp; RTR">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="nav-text">EDR Fleet &amp; RTR</span></span>
-        <span class="pill" id="nav-edr-cnt">0</span>
+      <div class="nav-sec">Report</div>
+      <div class="nav-item" data-view="reports" onclick="go('reports', this)" title="Reports">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/></svg><span class="nav-text">Reports</span></span>
+      </div>
+      <div class="nav-item" data-view="slides" onclick="go('slides', this)" title="Slides (.pptx)">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="nav-text">Slides (.pptx)</span></span>
+      </div>
+      <div class="nav-item" data-view="replay" onclick="go('replay', this)" title="Replay">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="nav-text">Replay</span></span>
       </div>
 
-      <div class="nav-sec">Exposure, CWPP &amp; PQC</div>
-      <div class="nav-item" data-view="exposure" onclick="go('exposure', this)" title="Exposure &amp; Vuln Mgmt">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7v6c0 5 3.8 9.7 9 11 5.2-1.3 9-6 9-11V7l-9-5z"/><path d="M12 8v4M12 16h.01"/></svg><span class="nav-text">Exposure &amp; Vuln Mgmt</span></span>
-        <span class="pill" id="nav-exp-cnt">0</span>
+      <div class="nav-sec">Improve</div>
+      <div class="nav-item" data-view="correlations" onclick="go('correlations', this)" title="Tuning &amp; Attack Graph">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.6 7.5 11 15.3M15.4 7.5 13 15.3M9 6h6"/></svg><span class="nav-text">Tuning &amp; Rules</span></span>
+        <span class="pill" id="nav-corr-cnt">0</span>
       </div>
-      <div class="nav-item" data-view="cwpp" onclick="go('cwpp', this)" title="CWPP (Cloud &amp; K8s)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span class="nav-text">CWPP (Cloud &amp; K8s)</span></span>
-      </div>
-      <div class="nav-item" data-view="pqc" onclick="go('pqc', this)" title="PQC Audit (CBOM)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-text">PQC Audit (CBOM)</span></span>
-      </div>
-
-      <div class="nav-sec">Platform</div>
-      <div class="nav-item" data-view="seams" onclick="go('seams', this)" title="Seams (Pull)">
-        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-text">Seam Registry</span></span>
+      <div class="nav-item" data-view="advisor" onclick="go('advisor', this)" title="Playbooks &amp; Agents">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6v3l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M9 19a3 3 0 0 0 6 0"/></svg><span class="nav-text">Playbooks &amp; Agents</span></span>
       </div>
       <div class="nav-item" data-view="automation" onclick="go('automation', this)" title="SOAR &amp; Drift">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span class="nav-text">SOAR &amp; Drift</span></span>
       </div>
+      <div class="nav-item" data-view="seams" onclick="go('seams', this)" title="Integrations &amp; Seams">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="nav-text">Integrations &amp; Seams</span></span>
+      </div>
+      <div class="nav-item" data-view="tech-stack" onclick="go('tech-stack', this)" title="Tech Stack &amp; Architecture">
+        <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg><span class="nav-text">Tech Stack</span></span>
+      </div>
       <div class="nav-item" data-view="governance" onclick="go('governance', this)" title="Governance &amp; FinOps">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M4 18h16M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 3l8 5H4z"/></svg><span class="nav-text">Governance &amp; FinOps</span></span>
       </div>
-      <div class="nav-item" data-view="settings" onclick="go('settings', this)" title="Settings">
+      <div class="nav-item" data-view="settings" onclick="go('settings', this)" title="Settings &amp; Connectors">
         <span class="nav-lbl"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.67 0-1.25.4-1.51 1z"/></svg><span class="nav-text">Settings</span></span>
       </div>
       <div class="nav-item" data-view="docs" onclick="go('docs', this)" title="Docs">
@@ -133,61 +150,131 @@
     </div>
 
     <main>
-      <!-- ==================== OVERVIEW ==================== -->
+      <!-- ==================== MISSION CONTROL ==================== -->
       <section id="v-overview" class="view active">
-        <div class="kpi-grid">
-          <div class="kpi"><div class="lbl">24h Total Telemetry</div><div class="val" id="ov-total">-</div><div class="sub">ClickHouse Indexed (WIB)</div></div>
-          <div class="kpi sky"><div class="lbl">NDR Detections</div><div class="val txt-info" id="ov-ndr">-</div><div class="sub">Network Sensor Stream</div></div>
-          <div class="kpi crit"><div class="lbl">Critical + High</div><div class="val txt-crit" id="ov-ch">-</div><div class="sub">Priority Detections</div></div>
-          <div class="kpi warn"><div class="lbl">Pending HITL Gate</div><div class="val txt-warn" id="ov-apr">-</div><div class="sub">Awaiting Human Verdict</div></div>
-          <div class="kpi ok"><div class="lbl">Today's AI Spend</div><div class="val txt-ok" id="ov-cost">-</div><div class="sub">FinOps Token Guard</div></div>
-        </div>
-
-        <div class="card">
-          <div class="card-hdr">
-            <div>
-              <h3>Sensor Fleet &amp; Telemetry Sources</h3>
-              <div class="card-sub">Select an enrolled sensor or log source IP to inspect executed commands, kernel syscalls (execve/ptrace), and process tree.</div>
-            </div>
-            <div class="flex gap-8">
-              <button class="btn sm" onclick="go('edr', document.querySelector('[data-view=edr]'))">Open EDR &amp; Kernel</button>
-              <button class="btn sm" onclick="go('automation', document.querySelector('[data-view=automation]'))">Heartbeat Watchdog</button>
-            </div>
+        <div id="mc-triage-banner" class="mc-banner">
+          <div>
+            <span class="pill warn" id="mc-banner-badge">TRIAGE</span>
+            <span class="txt-sm txt-hi fw-600" id="mc-banner-text">Loading triage recommendations across live ClickHouse telemetry...</span>
+            <span class="txt-xs muted ml-4">Triage recommends; nothing starts until you approve.</span>
           </div>
-          <div id="ov-sensor-strip" class="sensor-grid mb-10"></div>
-          <div id="ov-sources" class="chips mt-4"></div>
-          <div id="ov-hb" class="txt-sm muted mt-8"></div>
-        </div>
-
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-hdr">
-              <h3>Top Risky Entities (RBA Score)</h3>
-              <button class="btn sm primary" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Falcon Threat Graph</button>
-            </div>
-            <div class="tbl-wrap">
-              <table><thead><tr><th>Entity IP</th><th>RBA</th><th>Alerts</th><th>Last Seen (WIB)</th></tr></thead><tbody id="ov-rba-body"></tbody></table>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-hdr">
-              <h3>Latest NDR Detections</h3>
-              <button class="btn sm" onclick="go('ndr', document.querySelector('[data-view=ndr]'))">View All</button>
-            </div>
-            <div class="tbl-wrap">
-              <table><thead><tr><th>Time (WIB)</th><th>Source IP</th><th>Title</th><th>Src -&gt; Dst</th><th>Risk</th></tr></thead><tbody id="ov-ndr-body"></tbody></table>
-            </div>
+          <div class="flex gap-6">
+            <button class="btn sm primary" onclick="go('triage')">Open Triage Queue</button>
+            <button class="btn sm" onclick="go('approvals')">HITL Approvals</button>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-hdr">
-            <h3>Recent AI Advisories</h3>
-            <button class="btn sm" onclick="go('approvals', document.querySelector('[data-view=approvals]'))">Review Queue</button>
+        <div class="mc-layout">
+          <div>
+            <div class="mc-strip-3">
+              <div class="mc-stat-card" onclick="go('approvals')">
+                <div class="txt-xs muted fw-700">WAITING FOR YOU</div>
+                <div class="mc-num txt-warn" id="mc-waiting-cnt">0</div>
+                <div class="txt-xs muted" id="mc-waiting-sub">Pending human approval before external action</div>
+              </div>
+              <div class="mc-stat-card" onclick="go('cases')">
+                <div class="txt-xs muted fw-700">RUNNING CASES</div>
+                <div class="mc-num txt-info" id="mc-running-cnt">0</div>
+                <div class="txt-xs muted" id="mc-running-sub">Active &amp; investigating workflows</div>
+              </div>
+              <div class="mc-stat-card" onclick="go('triage')">
+                <div class="txt-xs muted fw-700">RECOMMENDED BY TRIAGE</div>
+                <div class="mc-num txt-accent" id="mc-triage-cnt">0</div>
+                <div class="txt-xs muted" id="mc-triage-sub">Devices flagged for investigation</div>
+              </div>
+            </div>
+
+            <div class="grid-2 mb-12">
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Recent Verdicts</h3>
+                  <button class="btn sm" onclick="go('cases')">All Cases</button>
+                </div>
+                <div id="mc-verdicts-list"><div class="muted txt-sm">Loading recent investigation &amp; advisory verdicts...</div></div>
+              </div>
+              <div class="card mb-0">
+                <div class="card-hdr">
+                  <h3>Runs That Stopped With an Error</h3>
+                  <button class="btn sm" onclick="go('hunt')">Deep Hunt</button>
+                </div>
+                <div id="mc-errors-list"><div class="muted txt-sm">Checking failed &amp; interrupted runs...</div></div>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi"><div class="lbl">24h Total Telemetry</div><div class="val" id="ov-total">-</div><div class="sub">ClickHouse Indexed (WIB)</div></div>
+              <div class="kpi sky"><div class="lbl">NDR Detections</div><div class="val txt-info" id="ov-ndr">-</div><div class="sub">Network Sensor Stream</div></div>
+              <div class="kpi crit"><div class="lbl">Critical + High</div><div class="val txt-crit" id="ov-ch">-</div><div class="sub">Priority Detections</div></div>
+              <div class="kpi warn"><div class="lbl">Pending HITL Gate</div><div class="val txt-warn" id="ov-apr">-</div><div class="sub">Awaiting Human Verdict</div></div>
+              <div class="kpi ok"><div class="lbl">Today's AI Spend</div><div class="val txt-ok" id="ov-cost">-</div><div class="sub">FinOps Token Guard</div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <div>
+                  <h3>Sensor Fleet &amp; Telemetry Sources</h3>
+                  <div class="card-sub">Select an enrolled sensor or log source IP to inspect executed commands, kernel syscalls (execve/ptrace), and process tree.</div>
+                </div>
+                <div class="flex gap-8">
+                  <button class="btn sm" onclick="go('edr', document.querySelector('[data-view=edr]'))">Open EDR &amp; Kernel</button>
+                  <button class="btn sm" onclick="go('automation', document.querySelector('[data-view=automation]'))">Heartbeat Watchdog</button>
+                </div>
+              </div>
+              <div id="ov-sensor-strip" class="sensor-grid mb-10"></div>
+              <div id="ov-sources" class="chips mt-4"></div>
+              <div id="ov-hb" class="txt-sm muted mt-8"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-hdr">
+                  <h3>Top Risky Entities (RBA Score)</h3>
+                  <button class="btn sm primary" onclick="go('correlations', document.querySelector('[data-view=correlations]'))">Open Falcon Threat Graph</button>
+                </div>
+                <div class="tbl-wrap">
+                  <table><thead><tr><th>Entity IP</th><th>RBA</th><th>Alerts</th><th>Last Seen (WIB)</th></tr></thead><tbody id="ov-rba-body"></tbody></table>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-hdr">
+                  <h3>Latest NDR Detections</h3>
+                  <button class="btn sm" onclick="go('ndr', document.querySelector('[data-view=ndr]'))">View All</button>
+                </div>
+                <div class="tbl-wrap">
+                  <table><thead><tr><th>Time (WIB)</th><th>Source IP</th><th>Title</th><th>Src -&gt; Dst</th><th>Risk</th></tr></thead><tbody id="ov-ndr-body"></tbody></table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <h3>Recent AI Advisories</h3>
+                <button class="btn sm" onclick="go('approvals', document.querySelector('[data-view=approvals]'))">Review Queue</button>
+              </div>
+              <div class="tbl-wrap">
+                <table><thead><tr><th>Time (WIB)</th><th>Title</th><th>Verdict</th><th>Model</th></tr></thead><tbody id="ov-adv-body"></tbody></table>
+              </div>
+            </div>
           </div>
-          <div class="tbl-wrap">
-            <table><thead><tr><th>Time (WIB)</th><th>Title</th><th>Verdict</th><th>Model</th></tr></thead><tbody id="ov-adv-body"></tbody></table>
-          </div>
+
+          <aside aria-label="Operational Health Rail">
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Agents</h3><span class="mono txt-xs muted" id="mc-agents-status">-</span></div>
+              <div id="mc-rail-agents"><div class="muted txt-xs">Loading AI &amp; EDR roles...</div></div>
+            </div>
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Connections</h3><span class="mono txt-xs muted" id="mc-conn-status">-</span></div>
+              <div id="mc-rail-conns"><div class="muted txt-xs">Loading live connectors...</div></div>
+            </div>
+            <div class="card mb-10">
+              <div class="card-hdr mb-6"><h3>Estate</h3><span class="mono txt-xs muted" id="mc-estate-status">-</span></div>
+              <div id="mc-rail-estate"><div class="muted txt-xs">Loading estate coverage...</div></div>
+            </div>
+            <div class="card mb-0">
+              <div class="card-hdr mb-6"><h3>Today (UTC+7 / WIB)</h3></div>
+              <div id="mc-rail-today"><div class="muted txt-xs">Loading model cost &amp; velocity...</div></div>
+            </div>
+          </aside>
         </div>
       </section>
 
@@ -849,8 +936,8 @@
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Post-Quantum Cryptography (PQC) Readiness &amp; CycloneDX 1.6 CBOM</h3>
-              <div class="card-sub">Audit TLS 1.3 ML-KEM hybrid KEX, SSH KEXINIT, host crypto libraries/certificates against NIST FIPS 203/204/205 &amp; CNSA 2.0, and detect Harvest-Now-Decrypt-Later (HNDL) risks.</div>
+              <h3>Posture &amp; Post-Quantum Cryptography (CBOM)</h3>
+              <div class="card-sub">On-demand inspection of TLS/SSH PQC readiness, X.509 certificates, cyber hygiene, and ClickHouse/agent coverage.</div>
             </div>
             <div class="flex flex-wrap gap-8">
               <button class="btn primary sm" onclick="runPqcAuditScan()">Run PQC Audit (TLS &amp; SSH)</button>
@@ -858,38 +945,80 @@
               <button class="btn sm" onclick="loadPqcAudit()">Refresh</button>
             </div>
           </div>
-          <div id="pqc-action-banner" class="banner-info"></div>
-          <div class="pqc-progress-wrap">
-            <div class="flex justify-between items-center flex-wrap gap-8">
-              <div>
-                <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
-                <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
+
+          <div class="subtabs">
+            <button class="subtab active" data-tab="pqc-cbom-tab" onclick="switchTab('pqc','pqc-cbom-tab',this)">Post-Quantum / CBOM</button>
+            <button class="subtab" data-tab="pqc-certs-tab" onclick="switchTab('pqc','pqc-certs-tab',this); loadPostureSubtab('certificates')">Certificates</button>
+            <button class="subtab" data-tab="pqc-hygiene-tab" onclick="switchTab('pqc','pqc-hygiene-tab',this); loadPostureSubtab('cyber_hygiene')">Cyber Hygiene</button>
+            <button class="subtab" data-tab="pqc-coverage-tab" onclick="switchTab('pqc','pqc-coverage-tab',this); loadPostureSubtab('coverage')">Coverage</button>
+          </div>
+
+          <details class="disclosure-box">
+            <summary><span>What this checks &amp; What it cannot see (Epistemic Boundary)</span><span class="mono txt-xs muted">Expand details</span></summary>
+            <div class="disclosure-grid">
+              <div><b class="txt-ok">What it checks:</b><div class="muted mt-4">Live TLS 1.3 ML-KEM / X25519MLKEM768 handshakes, SSH KEXINIT algorithms, host OpenSSL/crypto inventory reported by Rust sensors, X.509 certificate chains stored in CBOM telemetry, CIS posture checks, and ClickHouse table coverage.</div></div>
+              <div><b class="txt-warn">What it cannot see:</b><div class="muted mt-4">Unscanned dark subnets outside RFC1918 targets, TLS inspection terminated behind external load balancers without a mirror/sensor, or air-gapped hosts without an active Rust agent or scheduled probe. Nothing runs blindly in the background without an explicit Run trigger.</div></div>
+            </div>
+          </details>
+
+          <div id="pqc-cbom-tab" class="tab-pane active">
+            <div id="pqc-action-banner" class="banner-info"></div>
+            <div class="pqc-progress-wrap">
+              <div class="flex justify-between items-center flex-wrap gap-8">
+                <div>
+                  <span class="txt-sm fw-700 txt-hi">POST-QUANTUM CRYPTOGRAPHY MIGRATION PROGRESS</span>
+                  <span class="muted mono txt-sm" id="pqc-k-total">0 crypto items</span>
+                </div>
+                <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
               </div>
-              <span class="mono fw-700 txt-accent" id="pqc-k-score">-</span>
+              <div class="pqc-progress-bar" id="pqc-progress-bar">
+                <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
+                <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
+                <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
+                <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
+              </div>
+              <div class="pqc-stats-row">
+                <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
+                <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
+                <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
+                <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
+              </div>
             </div>
-            <div class="pqc-progress-bar" id="pqc-progress-bar">
-              <div class="pqc-seg ready" id="pqc-bar-ready" style="width:0%"></div>
-              <div class="pqc-seg agile" id="pqc-bar-agile" style="width:0%"></div>
-              <div class="pqc-seg hndl" id="pqc-bar-hndl" style="width:0%"></div>
-              <div class="pqc-seg crit" id="pqc-bar-crit" style="width:0%"></div>
+            <div class="flex gap-8 flex-wrap items-end mb-12">
+              <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
+              <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
+              <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
             </div>
-            <div class="pqc-stats-row">
-              <span class="txt-ok">Hybrid-PQC Ready: <b id="pqc-k-ready">0</b> (<span id="pqc-k-kex">0 PQC KEX</span>)</span>
-              <span class="txt-warn">Crypto-Agile: <b id="pqc-k-agile">0</b></span>
-              <span class="txt-crit">HNDL High Risk: <b id="pqc-k-hndl">0</b></span>
-              <span class="txt-crit">Deprecated / Critical: <b id="pqc-k-crit">0</b></span>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
+                <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
+              </table>
             </div>
           </div>
-          <div class="flex gap-8 flex-wrap items-end mb-12">
-            <div class="field min-w-200"><label>Target IP / CIDR (RFC1918)</label><input id="pqc-scan-target" type="text" value="10.100.31.111" placeholder="10.100.31.111" /></div>
-            <div class="field min-w-150"><label>Ports (optional)</label><input id="pqc-scan-ports" type="text" placeholder="22,443,8443" /></div>
-            <div class="field min-w-150"><label>Grade Filter</label><select id="pqc-grade-filter" onchange="loadPqcAudit()"><option value="">All Grades</option><option value="Hybrid-PQC Ready">Hybrid-PQC Ready</option><option value="Crypto-Agile">Crypto-Agile</option><option value="HNDL High Risk">HNDL High Risk</option><option value="Deprecated / Critical">Deprecated / Critical</option></select></div>
+
+          <div id="pqc-certs-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">On-demand inspection of X.509 &amp; TLS certificate observations from CBOM and network probes.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('certificates', true)">Run Certificate Check</button>
+            </div>
+            <div id="posture-certs-out" class="muted txt-sm">Click "Run Certificate Check" to evaluate live TLS certificate telemetry.</div>
           </div>
-          <div class="tbl-wrap">
-            <table>
-              <thead><tr><th>Target / Host</th><th>Layer</th><th>Protocol &amp; KEX</th><th>Cipher &amp; Public Key</th><th>Quantum Grade</th><th>Score</th><th>NIST / Remediation</th></tr></thead>
-              <tbody id="exp-pqc-tb"><tr><td colspan="7" class="muted">Click "Run PQC Audit (TLS &amp; SSH)" or trigger a Rust agent v1.4.0 scan to inspect PQC readiness.</td></tr></tbody>
-            </table>
+
+          <div id="pqc-hygiene-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">On-demand CIS posture failures, exposed management ports, and open security findings.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('cyber_hygiene', true)">Run Cyber Hygiene Check</button>
+            </div>
+            <div id="posture-hygiene-out" class="muted txt-sm">Click "Run Cyber Hygiene Check" to query live CIS posture and open port findings.</div>
+          </div>
+
+          <div id="pqc-coverage-tab" class="tab-pane">
+            <div class="flex justify-between items-center mb-10 flex-wrap gap-8">
+              <div class="muted txt-sm">Visibility check across active syslog streams, Rust EDR fleet, and NDR detection pipelines.</div>
+              <button class="btn primary sm" onclick="loadPostureSubtab('coverage', true)">Run Coverage Check</button>
+            </div>
+            <div id="posture-coverage-out" class="muted txt-sm">Click "Run Coverage Check" to measure real telemetry coverage across the estate.</div>
           </div>
         </div>
       </section>
@@ -1026,14 +1155,20 @@
               <div class="flex gap-6 mb-8">
                 <select id="inv-filter-status" onchange="renderInvestigationList()" class="w-auto">
                   <option value="">All Status</option>
+                  <option value="ACTIVE">Active (Open / Investigating)</option>
                   <option value="OPEN">OPEN</option>
                   <option value="INVESTIGATING">INVESTIGATING</option>
-                  <option value="CONTAINED">CONTAINED</option>
-                  <option value="RESOLVED">RESOLVED</option>
+                  <option value="CONTAINED">Concluded / Contained</option>
+                  <option value="RESOLVED">Resolved / Verdict</option>
+                  <option value="STOPPED">Stopped</option>
                 </select>
                 <input id="inv-filter-q" type="text" class="flex-1" placeholder="Filter ID, title, or IP..." oninput="renderInvestigationList()" />
               </div>
               <div id="cases-list" class="inv-list"><div class="muted txt-sm">Loading investigations...</div></div>
+              <div class="subcard mt-8">
+                <div class="txt-xs fw-700 muted mb-4">RECENTLY ENDED</div>
+                <div id="cases-recently-ended" class="txt-xs muted">No concluded cases yet.</div>
+              </div>
             </div>
 
             <div id="inv-detail-pane" class="subcard">
@@ -2156,64 +2291,351 @@
         <iframe id="docs-frame" src="/rastro-docs/" class="docs-frame"></iframe>
       </section>
 
-      <!-- ==================== UNIFIED REPORTS CENTER ==================== -->
+      <!-- ==================== REPORTS (PROVENANCE 3-COL + UNIFIED EXPORT) ==================== -->
       <section id="v-reports" class="view">
+        <div class="card mb-10">
+          <div class="subtabs mb-0">
+            <button class="subtab active" data-tab="rep-3col-tab" onclick="switchTab('rep','rep-3col-tab',this); loadReportSnapshots()">Provenance-Verified Case &amp; Platform Reports</button>
+            <button class="subtab" data-tab="rep-unified-tab" onclick="switchTab('rep','rep-unified-tab',this)">Unified Multi-Module Export (1d–30d)</button>
+          </div>
+        </div>
+
+        <div id="rep-3col-tab" class="tab-pane active">
+          <div class="card mb-10">
+            <div class="card-hdr mb-0">
+              <div>
+                <h3>Provenance-Verified Reports</h3>
+                <div class="card-sub">Immutable HTML snapshots with SHA-256 source and document checksums to detect post-report case drift.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <select id="rep-snap-src-type" class="w-auto">
+                  <option value="unified">Unified Platform Snapshot</option>
+                  <option value="case">Single Case Snapshot</option>
+                </select>
+                <select id="rep-snap-case-id" class="w-auto"></select>
+                <select id="rep-snap-days" class="w-auto">
+                  <option value="1">1d Window</option>
+                  <option value="7" selected>7d Window</option>
+                  <option value="14">14d Window</option>
+                  <option value="30">30d Window</option>
+                </select>
+                <button class="btn primary sm" onclick="createReportSnapshot()">+ Write Snapshot</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rep3-grid">
+            <div class="card">
+              <div class="flex gap-6 mb-8">
+                <input id="rep-snap-q" type="text" placeholder="Filter report title or ID..." oninput="loadReportSnapshots()" />
+              </div>
+              <div id="rep-snap-list" class="scroll-360"><div class="muted txt-sm">Loading saved reports...</div></div>
+            </div>
+            <div class="card">
+              <div id="rep-snap-center"><div class="muted txt-sm">Select a saved report on the left or click "+ Write Snapshot" to generate a checksummed HTML report.</div></div>
+            </div>
+            <div class="card">
+              <h4 class="m-0 mb-8">Provenance &amp; Integrity</h4>
+              <div id="rep-snap-prov"><div class="muted txt-xs">Select a report to verify Source checksum and Document checksum.</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="rep-unified-tab" class="tab-pane">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3>Unified Multi-Module Security Reports</h3>
+                <div class="card-sub">Aggregate SIEM/NDR, EDR/IOA/RTR, Exposure/CIS, PQC CBOM, CWPP, MITRE/SOAR &amp; Governance into one customizable report.</div>
+              </div>
+              <div class="flex flex-wrap gap-6">
+                <button class="btn primary sm" onclick="loadUnifiedReport()">Generate Preview</button>
+                <button class="btn good sm" onclick="openUnifiedReport('html', false)">Open HTML / Print PDF</button>
+                <button class="btn sm" onclick="openUnifiedReport('html', true)">Download .html</button>
+                <button class="btn sm" onclick="openUnifiedReport('json', true)">Download .json</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-8 mb-10">
+              <span class="txt-xs fw-700 muted">TIMEFRAME:</span>
+              <div class="flex flex-wrap gap-6" id="rep-presets">
+                <button class="btn sm" data-days="1" onclick="setReportDays(1, this)">Last 1 Day</button>
+                <button class="btn sm primary" data-days="7" onclick="setReportDays(7, this)">Last 7 Days</button>
+                <button class="btn sm" data-days="14" onclick="setReportDays(14, this)">Last 14 Days</button>
+                <button class="btn sm" data-days="21" onclick="setReportDays(21, this)">Last 21 Days</button>
+                <button class="btn sm" data-days="30" onclick="setReportDays(30, this)">Last 30 Days</button>
+              </div>
+              <div class="flex items-center gap-6">
+                <span class="txt-xs muted">Custom Days (1-90):</span>
+                <input id="rep-custom-days" type="number" min="1" max="90" value="7" class="w-auto mono" />
+                <button class="btn sm" onclick="setReportDays(document.getElementById('rep-custom-days').value, null)">Apply</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-12 mb-8">
+              <span class="txt-xs fw-700 muted">MODULES:</span>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="siem" checked /> SIEM &amp; NDR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="edr" checked /> EDR &amp; RTR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="exposure" checked /> Exposure &amp; CIS</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="pqc" checked /> PQC CBOM</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="cwpp" checked /> CWPP Cloud/K8s</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="mitre_soar" checked /> MITRE, Cases &amp; SOAR</label>
+              <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="governance" checked /> Governance &amp; FinOps</label>
+              <label class="flex items-center gap-4 txt-sm txt-accent"><input type="checkbox" id="rep-include-ai" /> Include AI Executive Narrative</label>
+            </div>
+
+            <div class="txt-xs muted mono" id="rep-meta">Select timeframe and click "Generate Preview" or open printable HTML/PDF.</div>
+          </div>
+
+          <div class="kpi-grid" id="rep-kpis">
+            <div class="kpi"><div class="lbl">Alerts in Window</div><div class="val" id="rk-alerts">-</div><div class="sub" id="rk-alerts-sub">SIEM + NDR</div></div>
+            <div class="kpi"><div class="lbl">EDR Sensors</div><div class="val" id="rk-edr">-</div><div class="sub" id="rk-edr-sub">IOA Hits: -</div></div>
+            <div class="kpi crit"><div class="lbl">Open Exposure</div><div class="val txt-crit" id="rk-exp">-</div><div class="sub" id="rk-exp-sub">Crit/High: -</div></div>
+            <div class="kpi ok"><div class="lbl">PQC Readiness</div><div class="val txt-accent" id="rk-pqc">-</div><div class="sub" id="rk-pqc-sub">HNDL Risk: -</div></div>
+            <div class="kpi"><div class="lbl">CWPP Workloads</div><div class="val" id="rk-cwpp">-</div><div class="sub" id="rk-cwpp-sub">Privileged: -</div></div>
+            <div class="kpi ok"><div class="lbl">Compliance Score</div><div class="val txt-ok" id="rk-comp">-</div><div class="sub" id="rk-comp-sub">Audit: -</div></div>
+          </div>
+
+          <div class="grid-2" id="rep-preview-grid">
+            <div class="card"><div class="muted txt-sm">Loading unified platform security report preview...</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TRIAGE (DEVICE-GROUPED + SINGLE QUEUE) ==================== -->
+      <section id="v-triage" class="view">
         <div class="card">
           <div class="card-hdr">
             <div>
-              <h3>Unified Multi-Module Security Reports</h3>
-              <div class="card-sub">Aggregate SIEM/NDR, EDR/IOA/RTR, Exposure/CIS, PQC CBOM, CWPP, MITRE/SOAR &amp; Governance into one customizable report.</div>
+              <h3>Human-First Triage</h3>
+              <div class="card-sub">Device-grouped risk recommendations with kill-chain progression and a ranked single-detection queue.</div>
             </div>
             <div class="flex flex-wrap gap-6">
-              <button class="btn primary sm" onclick="loadUnifiedReport()">Generate Preview</button>
-              <button class="btn good sm" onclick="openUnifiedReport('html', false)">Open HTML / Print PDF</button>
-              <button class="btn sm" onclick="openUnifiedReport('html', true)">Download .html</button>
-              <button class="btn sm" onclick="openUnifiedReport('json', true)">Download .json</button>
+              <select id="triage-tr" class="w-auto" onchange="loadTriage()">
+                <option value="24h" selected>Last 24h</option>
+                <option value="7d">Last 7d</option>
+                <option value="30d">Last 30d</option>
+              </select>
+              <button class="btn sm primary" id="tri-mode-dev" onclick="switchTriageMode('devices')">Grouped by Device</button>
+              <button class="btn sm" id="tri-mode-q" onclick="switchTriageMode('queue')">Single Detections</button>
+              <button class="btn sm" onclick="loadTriage()">Refresh</button>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-8 mb-10">
-            <span class="txt-xs fw-700 muted">TIMEFRAME:</span>
-            <div class="flex flex-wrap gap-6" id="rep-presets">
-              <button class="btn sm" data-days="1" onclick="setReportDays(1, this)">Last 1 Day</button>
-              <button class="btn sm primary" data-days="7" onclick="setReportDays(7, this)">Last 7 Days</button>
-              <button class="btn sm" data-days="14" onclick="setReportDays(14, this)">Last 14 Days</button>
-              <button class="btn sm" data-days="21" onclick="setReportDays(21, this)">Last 21 Days</button>
-              <button class="btn sm" data-days="30" onclick="setReportDays(30, this)">Last 30 Days</button>
+          <div id="tri-devices-pane">
+            <div class="subtabs" id="tri-bucket-tabs">
+              <button class="subtab active" data-bucket="recommended" onclick="setTriageBucket('recommended', this)">Recommended (<span id="tri-cnt-recommended">0</span>)</button>
+              <button class="subtab" data-bucket="needs_look" onclick="setTriageBucket('needs_look', this)">Needs a look (<span id="tri-cnt-needs_look">0</span>)</button>
+              <button class="subtab" data-bucket="watching" onclick="setTriageBucket('watching', this)">Watching (<span id="tri-cnt-watching">0</span>)</button>
+              <button class="subtab" data-bucket="not_a_concern" onclick="setTriageBucket('not_a_concern', this)">Not a concern (<span id="tri-cnt-not_a_concern">0</span>)</button>
+              <button class="subtab" data-bucket="investigating" onclick="setTriageBucket('investigating', this)">Investigating (<span id="tri-cnt-investigating">0</span>)</button>
             </div>
-            <div class="flex items-center gap-6">
-              <span class="txt-xs muted">Custom Days (1-90):</span>
-              <input id="rep-custom-days" type="number" min="1" max="90" value="7" class="w-auto mono" />
-              <button class="btn sm" onclick="setReportDays(document.getElementById('rep-custom-days').value, null)">Apply</button>
-            </div>
+            <div id="tri-devices-list"><div class="muted txt-sm">Loading device triage groups from ClickHouse...</div></div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-12 mb-8">
-            <span class="txt-xs fw-700 muted">MODULES:</span>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="siem" checked /> SIEM &amp; NDR</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="edr" checked /> EDR &amp; RTR</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="exposure" checked /> Exposure &amp; CIS</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="pqc" checked /> PQC CBOM</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="cwpp" checked /> CWPP Cloud/K8s</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="mitre_soar" checked /> MITRE, Cases &amp; SOAR</label>
-            <label class="flex items-center gap-4 txt-sm"><input type="checkbox" class="rep-sec-cb" value="governance" checked /> Governance &amp; FinOps</label>
-            <label class="flex items-center gap-4 txt-sm txt-accent"><input type="checkbox" id="rep-include-ai" /> Include AI Executive Narrative</label>
+          <div id="tri-queue-pane" class="hidden">
+            <div class="triage-split">
+              <div class="tbl-wrap scroll-360">
+                <table>
+                  <thead><tr><th>Risk</th><th>Detection</th><th>Entity</th><th>Source</th><th>Count</th></tr></thead>
+                  <tbody id="tri-queue-tb"><tr><td colspan="5" class="muted">Loading queue...</td></tr></tbody>
+                </table>
+              </div>
+              <div id="tri-queue-detail" class="subcard"><div class="muted txt-sm">Select a detection candidate on the left to inspect its structured signal summary.</div></div>
+            </div>
           </div>
-
-          <div class="txt-xs muted mono" id="rep-meta">Select timeframe and click "Generate Preview" or open printable HTML/PDF.</div>
         </div>
+      </section>
 
-        <div class="kpi-grid" id="rep-kpis">
-          <div class="kpi"><div class="lbl">Alerts in Window</div><div class="val" id="rk-alerts">-</div><div class="sub" id="rk-alerts-sub">SIEM + NDR</div></div>
-          <div class="kpi"><div class="lbl">EDR Sensors</div><div class="val" id="rk-edr">-</div><div class="sub" id="rk-edr-sub">IOA Hits: -</div></div>
-          <div class="kpi crit"><div class="lbl">Open Exposure</div><div class="val txt-crit" id="rk-exp">-</div><div class="sub" id="rk-exp-sub">Crit/High: -</div></div>
-          <div class="kpi ok"><div class="lbl">PQC Readiness</div><div class="val txt-accent" id="rk-pqc">-</div><div class="sub" id="rk-pqc-sub">HNDL Risk: -</div></div>
-          <div class="kpi"><div class="lbl">CWPP Workloads</div><div class="val" id="rk-cwpp">-</div><div class="sub" id="rk-cwpp-sub">Privileged: -</div></div>
-          <div class="kpi ok"><div class="lbl">Compliance Score</div><div class="val txt-ok" id="rk-comp">-</div><div class="sub" id="rk-comp-sub">Audit: -</div></div>
+      <!-- ==================== HUNT & DEEP HUNT ==================== -->
+      <section id="v-hunt" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Threat Hunt, Autonomous Deep Hunt &amp; Period Comparison</h3>
+              <div class="card-sub">On-demand hypothesis-driven hunting across SIEM logs, EDR commands, and NDR metadata with bounded LLM rounds and budget caps.</div>
+            </div>
+          </div>
+
+          <div class="subtabs">
+            <button class="subtab active" data-tab="hunt-std-tab" onclick="switchTab('hunt','hunt-std-tab',this)">Indicators &amp; Standard Hunt</button>
+            <button class="subtab" data-tab="hunt-deep-tab" onclick="switchTab('hunt','hunt-deep-tab',this); loadDeepHuntsList()">Deep Hunt (Multi-Round)</button>
+            <button class="subtab" data-tab="hunt-cmp-tab" onclick="switchTab('hunt','hunt-cmp-tab',this)">Metric Comparison</button>
+          </div>
+
+          <details class="disclosure-box">
+            <summary><span>What this checks &amp; What it cannot see</span><span class="mono txt-xs muted">Expand boundaries</span></summary>
+            <div class="disclosure-grid">
+              <div><b class="txt-ok">What this checks:</b><div class="muted mt-4">Indexed syslog/CEF/EDR alerts, ExtraHop NDR detections, Shadow-AI / external API indicators, attack-map pairs, and baseline vs current volume comparisons inside ClickHouse.</div></div>
+              <div><b class="txt-warn">What it cannot see:</b><div class="muted mt-4">Unmonitored east-west traffic without NDR spans, deleted local host logs before agent enrollment, or encrypted DNS/DoH payloads where only destination IP metadata is visible.</div></div>
+            </div>
+          </details>
+
+          <div id="hunt-std-tab" class="tab-pane active">
+            <div class="flex flex-wrap gap-8 items-end mb-12">
+              <div class="field min-w-160">
+                <label>Hunt Focus</label>
+                <select id="hunt-type">
+                  <option value="indicators">Indicators &amp; Anomalies</option>
+                  <option value="attack_map">Attack Map (Src → Dst)</option>
+                  <option value="shadow_ai">Shadow AI &amp; LLM Exfil</option>
+                  <option value="new_rare_connections">New &amp; Rare Connections</option>
+                  <option value="top_10">Top 10 Active Rules</option>
+                </select>
+              </div>
+              <div class="field flex-1 min-w-200"><label>Filter Query / Entity (optional)</label><input id="hunt-q" type="text" placeholder="e.g. 10.100.31.111, ssh, T1003, openai..." /></div>
+              <div class="field w-auto"><label>Window</label><select id="hunt-tr"><option value="24h" selected>24h</option><option value="7d">7d</option><option value="30d">30d</option></select></div>
+              <button class="btn primary" onclick="runStdHunt()">Run On-Demand Hunt</button>
+            </div>
+            <div id="hunt-std-out" class="muted txt-sm">Select a Hunt Focus and click "Run On-Demand Hunt" — nothing polls in the background.</div>
+          </div>
+
+          <div id="hunt-deep-tab" class="tab-pane">
+            <div class="subcard mb-12">
+              <div class="flex flex-wrap gap-8 items-end">
+                <div class="field flex-1 min-w-200"><label>Hunt Hypothesis / Request</label><input id="dh-req" type="text" placeholder="e.g. Check lateral SSH movement and credential dumping on internal endpoints over last 7 days" /></div>
+                <div class="field w-auto"><label>Max Rounds</label><input id="dh-rounds" type="number" min="1" max="5" value="3" class="mono" /></div>
+                <div class="field w-auto"><label>Budget Cap ($)</label><input id="dh-budget" type="number" step="0.1" min="0.1" max="10" value="1.0" class="mono" /></div>
+                <div class="field w-auto"><label>Window</label><select id="dh-tr"><option value="24h">24h</option><option value="7d" selected>7d</option><option value="30d">30d</option></select></div>
+                <button class="btn primary" onclick="runDeepHunt()">Start Deep Hunt</button>
+              </div>
+            </div>
+            <div class="dh-grid">
+              <div class="subcard scroll-360" id="dh-list"><div class="muted txt-sm">Loading Deep Hunt sessions...</div></div>
+              <div class="subcard" id="dh-detail"><div class="muted txt-sm">Select a Deep Hunt session or start a new bounded run.</div></div>
+            </div>
+          </div>
+
+          <div id="hunt-cmp-tab" class="tab-pane">
+            <div class="flex flex-wrap gap-8 items-end mb-12">
+              <div class="field flex-1 min-w-200"><label>1. Scope (IP, rule, or blank for all estate)</label><input id="cmp-scope" type="text" placeholder="All estate or entity IP / keyword" /></div>
+              <div class="field w-auto"><label>2. Current Period (hours)</label><input id="cmp-pa" type="number" min="1" max="720" value="24" class="mono" /></div>
+              <div class="field w-auto"><label>Baseline Period (hours)</label><input id="cmp-pb" type="number" min="1" max="720" value="24" class="mono" /></div>
+              <div class="field w-auto"><label>3. Comparison Approach</label><select id="cmp-approach"><option value="volume_and_entities">Volume &amp; Entity Delta</option><option value="severity_shift">Severity Distribution Shift</option></select></div>
+              <button class="btn primary" onclick="runComparison()">Run Comparison</button>
+            </div>
+            <div id="hunt-cmp-out" class="muted txt-sm">Build a period comparison above to measure telemetry deltas without fabricated root causes.</div>
+          </div>
         </div>
+      </section>
 
-        <div class="grid-2" id="rep-preview-grid">
-          <div class="card"><div class="muted txt-sm">Loading unified platform security report preview...</div></div>
+      <!-- ==================== CONTEXT GRAPH ==================== -->
+      <section id="v-context-graph" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Unified Context Graph &amp; Path Analysis</h3>
+              <div class="card-sub">Estate-wide entity relationships across Devices, IPs, Users, Workloads, and Threat Indicators.</div>
+            </div>
+            <div class="flex flex-wrap gap-6">
+              <button class="btn sm primary" id="cg-mode-graph" onclick="toggleContextView('graph')">Graph</button>
+              <button class="btn sm" id="cg-mode-table" onclick="toggleContextView('table')">Table</button>
+              <button class="btn sm" onclick="loadContextGraph()">Refresh</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-8 items-end mb-12">
+            <div class="field w-auto"><label>Time Window</label><select id="cg-tr" onchange="loadContextGraph()"><option value="24h">24h</option><option value="7d" selected>7d</option><option value="30d">30d</option></select></div>
+            <div class="field w-auto"><label>Scope</label><select id="cg-scope" onchange="loadContextGraph()"><option value="all">All Traffic &amp; Alerts</option><option value="critical">Critical / High Only</option></select></div>
+            <div class="field w-auto"><label>Entity Type</label><select id="cg-etype" onchange="loadContextGraph()"><option value="all">All Types</option><option value="device">Device</option><option value="ip">IP Address</option><option value="user">User</option><option value="workload">Workload / Pod</option><option value="domain">Domain / Rule</option></select></div>
+            <div class="field flex-1 min-w-200"><label>Search Entity</label><input id="cg-q" type="text" placeholder="Search IP, hostname, user..." onkeydown="if(event.key==='Enter') loadContextGraph()" /></div>
+            <button class="btn primary" onclick="loadContextGraph()">Apply</button>
+          </div>
+
+          <div class="cg-layout">
+            <div>
+              <div id="cg-svg-wrap" class="falcon-canvas"><div id="cg-svg" class="p-10 muted txt-sm">Loading Context Graph...</div></div>
+              <div id="cg-table-wrap" class="tbl-wrap hidden">
+                <table><thead><tr><th>Node ID</th><th>Type</th><th>Label</th><th>Risk</th><th>Events</th><th>Status</th></tr></thead><tbody id="cg-table-tb"></tbody></table>
+              </div>
+              <div class="subcard mt-10">
+                <div class="flex flex-wrap gap-8 items-end">
+                  <div class="field flex-1 min-w-160"><label>Path Analysis: Source Node</label><select id="cg-path-src"></select></div>
+                  <div class="field flex-1 min-w-160"><label>Target Node</label><select id="cg-path-dst"></select></div>
+                  <button class="btn sm primary" onclick="runContextPathAnalysis()">Find Shortest Path</button>
+                </div>
+                <div id="cg-path-out" class="mono txt-xs muted mt-6">Select source and target nodes to trace shortest hop path.</div>
+              </div>
+            </div>
+            <aside class="subcard">
+              <h4 class="m-0 mb-8">Estate &amp; Selected Entity</h4>
+              <div id="cg-rail"><div class="muted txt-xs">Click any node in Graph or Table to inspect entity telemetry and pivot actions.</div></div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SLIDES (.PPTX BUILDER) ==================== -->
+      <section id="v-slides" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Executive &amp; Board Slide Deck Builder (.pptx)</h3>
+              <div class="card-sub">Generate structured briefings with Speaker Notes directly from verified Investigation Cases and export as PowerPoint (.pptx).</div>
+            </div>
+            <div class="flex gap-6">
+              <button class="btn sm" onclick="loadSlidesView()">Refresh</button>
+            </div>
+          </div>
+          <div class="subcard mb-12">
+            <div class="grid-2 gap-8">
+              <div class="field"><label>Deck Title</label><input id="sl-title" type="text" placeholder="e.g. Q4 Security Incident &amp; Exposure Executive Briefing" /></div>
+              <div class="field"><label>Audience</label><input id="sl-audience" type="text" value="Board &amp; Executive Leadership" /></div>
+            </div>
+            <div class="field">
+              <label>Select Investigations to Include:</label>
+              <div id="sl-case-picker" class="flex flex-wrap gap-8"></div>
+            </div>
+            <button class="btn primary sm" onclick="generateSlideDeck()">Generate Slide Deck</button>
+          </div>
+          <div class="dh-grid">
+            <div class="subcard scroll-360" id="sl-list"><div class="muted txt-sm">Loading slide decks...</div></div>
+            <div class="subcard" id="sl-preview"><div class="muted txt-sm">Select a slide deck or click "Generate Slide Deck" to preview slides, speaker notes, and download .pptx.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== REPLAY ==================== -->
+      <section id="v-replay" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>Forensic Step-by-Step Replay</h3>
+              <div class="card-sub">Immutable timeline of agent actions, policy gate checks, HITL decisions, and case milestones from audit_ledger.</div>
+            </div>
+            <div class="flex gap-6">
+              <input id="rp-case-filter" type="text" class="w-auto mono" placeholder="Filter Case / Target ID..." />
+              <button class="btn sm primary" onclick="loadReplayView()">Load Replay</button>
+            </div>
+          </div>
+          <div id="rp-timeline"><div class="muted txt-sm">Loading audit &amp; tool-call replay timeline...</div></div>
+        </div>
+      </section>
+
+      <!-- ==================== TECH STACK & HOW RASTROSOC IS BUILT ==================== -->
+      <section id="v-tech-stack" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3>How RastroSOC is Built — Architecture &amp; Guardrails</h3>
+              <div class="card-sub">Core operational principles: telemetry from ClickHouse &amp; wire/host seams, structured agentic cases, and strict human approval for external changes.</div>
+            </div>
+          </div>
+          <div class="ts-pillar-grid">
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 1</div><div class="fw-600 txt-hi mt-4">Evidence from ClickHouse, EDR &amp; Wire</div><div class="txt-xs muted mt-4">No invented logs or synthetic assertions. Unavailable metrics render honestly as "Not recorded".</div></div>
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 2</div><div class="fw-600 txt-hi mt-4">Agents Finish the Structured Case</div><div class="txt-xs muted mt-4">Triage &amp; Lead Agents produce verifiable hypotheses, confidence calibration, and explicit Would Settle It gaps.</div></div>
+            <div class="subcard"><div class="txt-xs muted fw-700">PRINCIPLE 3</div><div class="fw-600 txt-hi mt-4">Humans Approve External Changes</div><div class="txt-xs muted mt-4">Every firewall block, host isolate, or RTR command requires Policy Gate + HITL approval.</div></div>
+          </div>
+          <div class="subtabs">
+            <button class="subtab active" data-tab="ts-overview" onclick="switchTechStackTab('overview', this)">Overview</button>
+            <button class="subtab" data-tab="ts-arch" onclick="switchTechStackTab('architecture', this)">Architecture</button>
+            <button class="subtab" data-tab="ts-stack" onclick="switchTechStackTab('stack', this)">Tech Stack</button>
+            <button class="subtab" data-tab="ts-ai" onclick="switchTechStackTab('ai', this)">AI Layer</button>
+            <button class="subtab" data-tab="ts-agents" onclick="switchTechStackTab('agents', this)">Agents</button>
+            <button class="subtab" data-tab="ts-evidence" onclick="switchTechStackTab('evidence', this)">Evidence &amp; Provenance</button>
+            <button class="subtab" data-tab="ts-guardrails" onclick="switchTechStackTab('guardrails', this)">Guardrails</button>
+          </div>
+          <div id="ts-content" class="subcard"></div>
         </div>
       </section>
     </main>
@@ -2358,7 +2780,7 @@
     }
 
     function switchTab(group, tabId, btn) {
-      const secId = { corr: 'v-correlations', edr: 'v-edr', exp: 'v-exposure', auto: 'v-automation', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings' }[group];
+      const secId = { corr: 'v-correlations', edr: 'v-edr', exp: 'v-exposure', auto: 'v-automation', adv: 'v-advisor', gov: 'v-governance', set: 'v-settings', pqc: 'v-pqc', rep: 'v-reports', hunt: 'v-hunt' }[group];
       const sec = document.getElementById(secId);
       if (!sec) return;
       sec.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
@@ -2635,28 +3057,40 @@
       }
       document.getElementById('v-' + view).classList.add('active');
       const titles = {
-        overview: 'Command & Agentic SOC — Overview',
-        search: 'SIEM & Threat Intel — Log Explorer',
-        correlations: 'SIEM & Threat Intel — Attack Graph & Rules',
-        edr: 'EDR & Active Response — Fleet & RTR',
-        exposure: 'Exposure & Vuln Management — Attack Surface & CVEs',
-        pqc: 'Post-Quantum Cryptography — PQC Audit & CBOM',
-        cwpp: 'Cloud Workload Protection — K8s, Containers & Serverless',
-        ndr: 'SIEM & Threat Intel — NDR Detections',
-        mitre: 'SIEM & Threat Intel — MITRE ATT&CK',
-        iocs: 'SIEM & Threat Intel — IOC Sweep & TI',
-        cases: 'Command & Agentic SOC — Investigations',
-        approvals: 'Command & Agentic SOC — HITL Approvals',
-        advisor: 'Command & Agentic SOC — Agentic SOC',
-        reports: 'Command & Agentic SOC — Unified Reports',
-        seams: 'Platform — Seam Registry (Pull)',
-        automation: 'Platform — SOAR, Fleet & Drift',
-        governance: 'Platform — Governance & FinOps',
-        settings: 'Platform — Settings & Connectors',
-        docs: 'Platform — Docs Portal'
+        overview: 'Work — Mission Control',
+        triage: 'Work — Human-First Triage',
+        cases: 'Work — Investigations & Forensic Cases',
+        approvals: 'Work — HITL Approvals',
+        search: 'Explore — SIEM Log Explorer',
+        hunt: 'Explore — Hunt & Deep Hunt',
+        edr: 'Explore — EDR & RTR',
+        exposure: 'Explore — Exposure & Vuln Management',
+        cwpp: 'Explore — CWPP (Cloud, K8s & Serverless)',
+        pqc: 'Explore — Posture & PQC (CBOM)',
+        'context-graph': 'Explore — Context Graph & Path Analysis',
+        ndr: 'Explore — NDR Detections',
+        mitre: 'Explore — MITRE ATT&CK',
+        iocs: 'Explore — IOC Sweep & TI',
+        reports: 'Report — Provenance Reports & Export',
+        slides: 'Report — Executive Slides (.pptx)',
+        replay: 'Report — Forensic Replay',
+        correlations: 'Improve — Tuning & Attack Graph',
+        advisor: 'Improve — Playbooks & Agents',
+        automation: 'Improve — SOAR, Fleet & Drift',
+        seams: 'Improve — Integrations & Seams',
+        'tech-stack': 'Improve — How RastroSOC is Built',
+        governance: 'Improve — Governance & FinOps',
+        settings: 'Improve — Settings & Connectors',
+        docs: 'Improve — Docs Portal'
       };
       document.getElementById('view-title').textContent = titles[view] || 'RastroSOC';
-      if (view === 'overview') loadOverview();
+      if (view === 'overview') { loadOverview(); if (typeof loadMissionControl === 'function') loadMissionControl(); }
+      if (view === 'triage' && typeof loadTriage === 'function') loadTriage();
+      if (view === 'hunt' && typeof loadHuntView === 'function') loadHuntView();
+      if (view === 'context-graph' && typeof loadContextGraph === 'function') loadContextGraph();
+      if (view === 'slides' && typeof loadSlidesView === 'function') loadSlidesView();
+      if (view === 'replay' && typeof loadReplayView === 'function') loadReplayView();
+      if (view === 'tech-stack' && typeof switchTechStackTab === 'function') switchTechStackTab('overview');
       if (view === 'search') runSearch();
       if (view === 'ndr') loadNDR();
       if (view === 'edr') loadEdr();
@@ -2669,7 +3103,7 @@
       if (view === 'cases') loadCases();
       if (view === 'seams') loadSeams();
       if (view === 'advisor') loadAdvisorView();
-      if (view === 'reports') loadUnifiedReport();
+      if (view === 'reports') { loadUnifiedReport(); if (typeof loadReportSnapshots === 'function') loadReportSnapshots(); }
       if (view === 'approvals') loadApprovals();
       if (view === 'automation') loadAutomation();
       if (view === 'governance') loadGovernance();
@@ -4605,7 +5039,11 @@
       const stFilt = document.getElementById('inv-filter-status')?.value || '';
       const qFilt = (document.getElementById('inv-filter-q')?.value || '').trim().toLowerCase();
       const filtered = _casesCache.filter(c => {
-        if (stFilt && c.status !== stFilt) return false;
+        if (stFilt === 'ACTIVE') {
+          if (!['OPEN', 'INVESTIGATING'].includes(c.status)) return false;
+        } else if (stFilt && c.status !== stFilt) {
+          return false;
+        }
         if (qFilt) {
           const hay = `${c.case_id} ${c.title} ${c.entity_ip} ${c.assignee}`.toLowerCase();
           if (!hay.includes(qFilt)) return false;
@@ -4616,22 +5054,44 @@
         const isAct = c.case_id === _activeInvestigationId;
         const sevCls = c.severity === 'critical' ? 'crit' : (c.severity === 'high' ? 'high' : 'med');
         const stCls = (c.status === 'RESOLVED' || c.status === 'CLOSED') ? 'ok' : (c.status === 'INVESTIGATING' ? 'info' : 'warn');
-        const evCnt = (c.evidence || []).length;
-        return `<div class="inv-item ${isAct ? 'active' : ''}" onclick="selectInvestigation('${esc(c.case_id)}')">
+        const ev = c.evidence || [];
+        const srcs = ev.map(x => String(x.source || '').toLowerCase());
+        const hasL = srcs.some(s => s.includes('siem') || s.includes('syslog') || s.includes('wazuh'));
+        const hasE = srcs.some(s => s.includes('edr') || s.includes('rtr') || s.includes('kernel'));
+        const hasN = srcs.some(s => s.includes('ndr') || s.includes('extrahop'));
+        const hasP = srcs.some(s => s.includes('pqc') || s.includes('exp') || s.includes('cis'));
+        const conf = Number((c.brief && c.brief.confidence) || 0);
+        return `<div class="case-list-row ${isAct ? 'active' : ''}" onclick="selectInvestigation('${esc(c.case_id)}')">
           <div class="flex justify-between items-center gap-6 mb-4">
             <span class="mono fw-700 txt-accent">${esc(c.case_id)}</span>
             <div class="flex gap-4">
+              ${conf ? `<span class="pill">${conf}%</span>` : ''}
               <span class="lvl ${sevCls}">${esc(String(c.severity||'high').toUpperCase())}</span>
               <span class="pill ${stCls}">${esc(c.status)}</span>
             </div>
           </div>
           <div class="fw-600 txt-hi mb-4">${esc(c.title)}</div>
           <div class="flex justify-between items-center txt-xs muted mono">
-            <span>${esc(c.entity_ip || 'No Entity IP')} · ${evCnt} detections</span>
+            <span class="flex gap-4 items-center">
+              <span class="src-badge ${hasL?'on':''}" title="Logs">L</span>
+              <span class="src-badge ${hasE?'on':''}" title="EDR">E</span>
+              <span class="src-badge ${hasN?'on':''}" title="NDR">N</span>
+              <span class="src-badge ${hasP?'on':''}" title="Posture">P</span>
+              <span>${esc(c.entity_ip || 'No Entity IP')} · ${ev.length}</span>
+            </span>
             <span>${esc(c.created_at_wib || '')}</span>
           </div>
         </div>`;
       }).join('') : '<div class="muted txt-sm p-10">No investigations match current filter. Click "+ New Investigation" to open one and collect detections.</div>';
+      const endedBox = document.getElementById('cases-recently-ended');
+      if (endedBox) {
+        const ended = _casesCache.filter(c => ['CONTAINED', 'RESOLVED', 'CLOSED', 'STOPPED'].includes(c.status)).slice(0, 5);
+        endedBox.innerHTML = ended.length ? ended.map(c => `
+          <div class="mc-verdict-row" onclick="selectInvestigation('${esc(c.case_id)}')">
+            <span class="mono txt-accent">${esc(c.case_id)}</span>
+            <span class="pill">${esc(c.status)}</span>
+          </div>`).join('') : '<span class="muted">No concluded cases yet.</span>';
+      }
     }
 
     function selectInvestigation(cid) {
@@ -4646,9 +5106,10 @@
       if (!pane) return;
       const c = _casesCache.find(x => x.case_id === _activeInvestigationId);
       if (!c) {
-        pane.innerHTML = '<div class="muted txt-sm">No investigation selected. Click <b>+ New Investigation</b> above or collect detections from <b>Attack Graph &amp; Rules -> Incident Stories</b>.</div>';
+        pane.innerHTML = '<div class="muted txt-sm">No investigation selected. Click <b>+ New Investigation</b> above or collect detections from <b>Tuning &amp; Rules -> Incident Stories</b>.</div>';
         return;
       }
+      setTimeout(() => { if (typeof loadCaseWorkspace === 'function') loadCaseWorkspace(c.case_id); }, 10);
       const evRows = (c.evidence || []).map((ev, idx) => {
         const mts = (ev.mitre_ids || []).map(m => `<span class="chip" onclick="jumpSearch('mitre:${esc(m)}')">${esc(m)}</span>`).join(' ');
         const lvl = Number(ev.rule_level || 0);
@@ -4686,10 +5147,15 @@
           <div class="action-row">
             <a class="btn sm good" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html" target="_blank">HTML / Print PDF</a>
             <a class="btn sm" href="/rastro-api/reports/case/${encodeURIComponent(c.case_id)}.html?download=1">Download .html</a>
+            <button class="btn sm" onclick="go('replay'); document.getElementById('rp-case-filter').value='${esc(c.case_id)}'; loadReplayView()">Open Replay</button>
             <button class="btn sm danger" onclick="deleteActiveInvestigation('${esc(c.case_id)}')">Delete</button>
           </div>
         </div>
 
+        <div id="case-ws3-root" class="mb-12"><div class="muted txt-sm">Loading 3-column forensic case workspace...</div></div>
+
+        <details class="disclosure-box mt-8">
+          <summary><span>Case Metadata Editor, Detection Collector &amp; Notes (${(c.evidence||[]).length} Detections · ${(c.notes||[]).length} Notes)</span><span class="mono txt-xs muted">Expand to edit</span></summary>
         <div class="grid-2 gap-8 mb-8">
           <div class="field"><label>Investigation Title</label><input id="inv-ed-title" type="text" value="${esc(c.title)}" /></div>
           <div class="field"><label>Primary Entity IPs (e.g. ip1 &lt;-&gt; ip2)</label><input id="inv-ed-ip" type="text" class="mono" value="${esc(c.entity_ip||'')}" /></div>
@@ -4744,7 +5210,8 @@
             <button class="btn primary sm" onclick="addCaseNoteInline('${esc(c.case_id)}')">+ Add Note</button>
           </div>
           <div class="inc-steps scroll-240">${notesHtml}</div>
-        </div>`;
+        </div>
+        </details>`;
     }
 
     async function _populateCorrelationPicker(targetElId) {
@@ -4884,25 +5351,31 @@
     }
 
     const CMDK_ITEMS = [
-      { label: 'Command Center — Overview', hint: 'Dashboard KPIs & fleet', run: () => go('overview') },
-      { label: 'ClickHouse Fast Search', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
-      { label: 'Attack Graph & Correlations', hint: 'Falcon tree & RBA entities', run: () => go('correlations') },
-      { label: 'EDR Fleet & Kernel Telemetry', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
-      { label: 'Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, Open Ports', run: () => go('exposure') },
-      { label: 'Quantum / PQC Readiness & CBOM', hint: 'ML-KEM, HNDL risk, CycloneDX 1.6', run: () => go('pqc') },
-      { label: 'Kubernetes & Serverless CWPP', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => go('cwpp') },
-      { label: 'NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
-      { label: 'MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
-      { label: 'IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
-      { label: 'Investigations Workbench & Reports', hint: 'Collect Correlation/Retrospection detections, SLA', run: () => go('cases') },
-      { label: 'Unified Security Reports (1d–30d)', hint: 'All-module HTML/PDF & JSON reports', run: () => go('reports') },
-      { label: 'HITL Approvals Gate', hint: 'Approve containment & remediation', run: () => go('approvals') },
-      { label: 'AI Advisor & SKILL.md Studio', hint: 'Custom agents & SOP playbooks', run: () => go('advisor') },
-      { label: 'Seam Registry (Pull Context)', hint: 'Zero-copy telemetry seams', run: () => go('seams') },
-      { label: 'SOAR, Drift & Cloud/K8s', hint: 'Playbooks, ticketing, K8s & serverless', run: () => go('automation') },
-      { label: 'Governance, Compliance & Users', hint: 'RBAC, 2FA, FinOps & Audit Ledger', run: () => go('governance') },
-      { label: 'Settings & Connectors', hint: 'Models, webhooks & integrations', run: () => go('settings') },
-      { label: 'Documentation Portal (In-App)', hint: 'Interactive guides & Mermaid architecture', run: () => go('docs') },
+      { label: 'Work — Mission Control', hint: 'Waiting for You, Triage & Verdicts', run: () => go('overview') },
+      { label: 'Work — Human-First Triage', hint: 'Device kill-chain groups & queue', run: () => go('triage') },
+      { label: 'Work — Investigations (3-Col)', hint: 'Brief, Hypotheses, Would Settle It & Replay', run: () => go('cases') },
+      { label: 'Work — HITL Approvals Gate', hint: 'Approve containment & remediation', run: () => go('approvals') },
+      { label: 'Explore — SIEM Log Explorer', hint: 'Simple Search DSL & WIB histogram', run: () => go('search') },
+      { label: 'Explore — Hunt & Deep Hunt', hint: 'Bounded multi-round hunt & metric compare', run: () => go('hunt') },
+      { label: 'Explore — Context Graph', hint: 'Entity graph, Table & Path analysis', run: () => go('context-graph') },
+      { label: 'Explore — EDR Fleet & RTR', hint: 'Sensors, RTR shell, IOAs & installers', run: () => go('edr') },
+      { label: 'Explore — Exposure & Vuln Management', hint: 'OS/App SBOM CVEs, CIS posture, Open Ports', run: () => go('exposure') },
+      { label: 'Explore — Posture & PQC (CBOM)', hint: 'ML-KEM, Certificates, Cyber Hygiene, Coverage', run: () => go('pqc') },
+      { label: 'Explore — CWPP (Cloud & K8s)', hint: 'DaemonSet v1.4.0, Lambda Ext & containers', run: () => go('cwpp') },
+      { label: 'Explore — NDR Detections (ExtraHop)', hint: 'Network CEF telemetry', run: () => go('ndr') },
+      { label: 'Explore — MITRE ATT&CK Coverage', hint: '14 Enterprise tactics matrix', run: () => go('mitre') },
+      { label: 'Explore — IOC Sweep & Threat Intel', hint: 'STIX / MISP watchlist sweep', run: () => go('iocs') },
+      { label: 'Report — Provenance Reports', hint: '3-col SHA-256 checksummed reports & PDF/HTML', run: () => go('reports') },
+      { label: 'Report — Executive Slides (.pptx)', hint: 'Board decks + speaker notes export', run: () => go('slides') },
+      { label: 'Report — Forensic Replay', hint: 'Step-by-step audit & tool timeline', run: () => go('replay') },
+      { label: 'Improve — Tuning & Attack Graph', hint: 'Falcon tree, Sigma, correlation & RBA', run: () => go('correlations') },
+      { label: 'Improve — Playbooks & Agents', hint: 'Custom agents, RAG & SKILL.md SOPs', run: () => go('advisor') },
+      { label: 'Improve — Integrations & Seams', hint: 'Zero-copy pull seams', run: () => go('seams') },
+      { label: 'Improve — How RastroSOC is Built (Tech Stack)', hint: 'Architecture, AI layer & guardrails', run: () => go('tech-stack') },
+      { label: 'Improve — SOAR, Drift & Automation', hint: 'Playbooks, ticketing, K8s & serverless', run: () => go('automation') },
+      { label: 'Improve — Governance, Compliance & Users', hint: 'RBAC, 2FA, FinOps & Audit Ledger', run: () => go('governance') },
+      { label: 'Improve — Settings & Connectors', hint: 'Models, auth flows & webhooks', run: () => go('settings') },
+      { label: 'Improve — Documentation Portal', hint: 'Interactive guides & Mermaid architecture', run: () => go('docs') },
       { label: 'Action: Trigger Rust Agent Exposure Scan', hint: 'Run live CVE + CIS + SBOM scan', run: () => { go('exposure'); triggerAgentExposureScan(''); } },
       { label: 'Action: Check Exposure Drifts Now', hint: 'Detect port/KEV/CIS/TLS regressions', run: () => { go('automation'); switchTab('auto','auto-drift-tab',null); checkDriftsNow(); } },
       { label: 'Action: Sync CISA KEV Feed', hint: 'Refresh Known Exploited CVEs', run: () => { go('exposure'); syncKevFeed(); } },
@@ -6093,8 +6566,9 @@
     loadHealth();
     const h = (location.hash || '').replace('#', '');
     if (h && document.querySelector(`[data-view="${h}"]`)) go(h, document.querySelector(`[data-view="${h}"]`));
-    else loadOverview();
+    else { loadOverview(); if (typeof loadMissionControl === 'function') loadMissionControl(); }
   </script>
+  <script src="/rastro-assets/rastro-workflows.js?v=1"></script>
   <div id="toast-stack" aria-live="polite"></div>
   <div id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick Jump Command Palette" onclick="if(event.target===this)closeCmdK()">
     <div class="cmdk-box">

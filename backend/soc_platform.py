@@ -93,6 +93,12 @@ def _hydrate_case(r):
         evidence = json.loads(r.get("evidence_json") or "[]")
     except Exception:
         evidence = []
+    try:
+        brief = json.loads(r.get("brief_json") or "{}")
+        if not isinstance(brief, dict):
+            brief = {}
+    except Exception:
+        brief = {}
 
     c_dt = parse_utc_ts(r.get("created_at"))
     a_dt = parse_utc_ts(r.get("ack_ts"))
@@ -144,6 +150,7 @@ def _hydrate_case(r):
         "ai_report_md": r.get("ai_report_md") or "",
         "notes": notes,
         "evidence": evidence,
+        "brief": brief,
     }
 
 
@@ -162,7 +169,7 @@ def list_cases(ch_query, tenant_id=None):
                 mitre_techniques, toString(c.first_alert_ts) AS first_alert_ts,
                 if(isNull(c.ack_ts), '', toString(assumeNotNull(c.ack_ts))) AS ack_ts,
                 if(isNull(c.resolved_ts), '', toString(assumeNotNull(c.resolved_ts))) AS resolved_ts,
-                sla_minutes, summary, ai_report_md, notes_json, evidence_json
+                sla_minutes, summary, ai_report_md, notes_json, evidence_json, brief_json
             FROM rastrosoc.cases AS c FINAL
             {where}
             ORDER BY c.updated_at DESC
@@ -197,7 +204,7 @@ def get_case(ch_query, case_id):
                 mitre_techniques, toString(c.first_alert_ts) AS first_alert_ts,
                 if(isNull(c.ack_ts), '', toString(assumeNotNull(c.ack_ts))) AS ack_ts,
                 if(isNull(c.resolved_ts), '', toString(assumeNotNull(c.resolved_ts))) AS resolved_ts,
-                sla_minutes, summary, ai_report_md, notes_json, evidence_json
+                sla_minutes, summary, ai_report_md, notes_json, evidence_json, brief_json
             FROM rastrosoc.cases AS c FINAL
             WHERE case_id = {cid:String}
             LIMIT 1
@@ -233,6 +240,7 @@ def upsert_case(ch_insert, case_obj):
         "ai_report_md": case_obj.get("ai_report_md") or "",
         "notes_json": json.dumps(case_obj.get("notes") or [], ensure_ascii=False),
         "evidence_json": json.dumps(case_obj.get("evidence") or [], ensure_ascii=False),
+        "brief_json": json.dumps(case_obj.get("brief") or {}, ensure_ascii=False),
     }
     ch_insert("rastrosoc.cases", [row])
     return row
@@ -309,6 +317,8 @@ def update_case(ch_query, ch_insert, case_id, patch, actor="admin"):
     for lf in ("sources", "mitre_tactics", "mitre_techniques", "evidence"):
         if lf in patch and isinstance(patch[lf], list):
             cur[lf] = patch[lf]
+    if "brief" in patch and isinstance(patch["brief"], dict):
+        cur["brief"] = patch["brief"]
     if "sla_minutes" in patch and patch["sla_minutes"] is not None:
         cur["sla_minutes"] = int(patch["sla_minutes"])
     if patch.get("note"):

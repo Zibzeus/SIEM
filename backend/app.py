@@ -102,6 +102,17 @@ from soc_platform import (
     update_case,
     upsert_case,
 )
+import reporting_artifacts
+import soc_workflows
+
+_WF_TABLES_READY = False
+
+
+def _ensure_workflow_tables():
+    global _WF_TABLES_READY
+    if not _WF_TABLES_READY:
+        soc_workflows.ensure_workflow_tables(ch_query)
+        _WF_TABLES_READY = True
 
 CONFIG_PATH = "/etc/rastrosoc/config.json"
 SKILLS_DIR = "/opt/rastrosoc/skills"
@@ -4808,7 +4819,7 @@ def rust_agent_self_update_endpoint():
 def exposure_summary_endpoint():
     nocache = request.args.get("nocache") == "1"
     if not nocache:
-        cached = _cache_get("exposure:summary", ttl=6.0)
+        cached = _cache_get("exposure:summary", 6.0)
         if cached is not None:
             return jsonify(cached)
     res = exposure_engine.get_exposure_summary(ch_query)
@@ -5859,6 +5870,384 @@ def test_notify():
             test_cfg,
         )
     return jsonify({"ok": True, "results": res})
+
+
+# =========================================================================
+# AGENTIC SOC WORKFLOW ROUTES (Mission Control, Triage, 3-Col Case,
+# Hunt / Deep Hunt, On-Demand Posture, Context Graph, Provenance Reports,
+# Slides PPTX, Replay)
+# =========================================================================
+
+
+@app.route("/rastro-api/mission-control")
+@require_auth(is_api=True)
+def mission_control_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    tid = str(request.args.get("tenant_id") or "rastro-hq").strip()
+    return jsonify(soc_workflows.build_mission_control(ch_query, cfg, list_edr_agents, tenant_id=tid))
+
+
+@app.route("/rastro-api/triage/devices")
+@require_auth(is_api=True)
+def triage_devices_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    bucket = str(request.args.get("bucket") or "").strip()
+    tr = str(request.args.get("time_range") or "24h").strip()
+    return jsonify(soc_workflows.build_triage_devices(ch_query, cfg=cfg, bucket=bucket, time_range=tr))
+
+
+@app.route("/rastro-api/triage/queue")
+@require_auth(is_api=True)
+def triage_queue_endpoint():
+    _ensure_workflow_tables()
+    tr = str(request.args.get("time_range") or "24h").strip()
+    lim = min(120, max(10, int(request.args.get("limit") or 60)))
+    return jsonify(soc_workflows.build_triage_queue(ch_query, time_range=tr, limit=lim))
+
+
+@app.route("/rastro-api/triage/action", methods=["POST"])
+@require_auth(is_api=True)
+def triage_action_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    ekey = str(body.get("entity_key") or "").strip()
+    act = str(body.get("action") or "").strip().lower()
+    note = str(body.get("note") or "").strip()
+    days = int(body.get("days") or 30)
+    tid = str(body.get("tenant_id") or "rastro-hq").strip()
+
+    def _create_case_from_triage(entity_key, sev, evidence, actor):
+        cid = "CASE-" + datetime.now(timezone.utc).strftime("%Y%m%d-") + str(uuid.uuid4())[:6].upper()
+        rec = {
+            "case_id": cid,
+            "tenant_id": tid,
+            "title": f"Triage Escalation: {entity_key}",
+            "severity": sev,
+            "status": "OPEN",
+            "assignee": actor,
+            "entity_ip": entity_key,
+            "sla_minutes": 60 if sev in ("critical", "high") else 240,
+            "summary": f"Escalated from Agentic SOC Triage with {len(evidence)} correlated detections on {entity_key}.",
+            "ai_report_md": f"Triage escalation for `{entity_key}` ({len(evidence)} evidence items attached).",
+            "evidence": evidence,
+            "notes": [{"ts_wib": utc_str_to_wib(utc_now_ms()), "author": actor, "note": note or "Escalated from Triage"}],
+        }
+        upsert_case(ch_insert, rec)
+        append_audit("triage_escalate", actor, "human", "escalate_triage_to_case", target=cid, policy_decision="ALLOW", evidence_refs=entity_key)
+        return get_case(ch_query, cid)
+
+    try:
+        res = soc_workflows.apply_triage_action(
+            ch_query, ch_insert, ekey, act,
+            actor=request.rastro_user, note=note, days=days, create_case_fn=_create_case_from_triage,
+        )
+        append_audit("triage_action", request.rastro_user, "human", f"triage_{act}", target=ekey, policy_decision="ALLOW")
+        return jsonify(res)
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.route("/rastro-api/cases/<cid>/workspace")
+@require_auth(is_api=True)
+def case_workspace_endpoint(cid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    ws = soc_workflows.build_case_workspace(ch_query, cfg, cid)
+    if not ws:
+        return jsonify({"error": "Case not found"}), 404
+    return jsonify(ws)
+
+
+@app.route("/rastro-api/cases/<cid>/brief", methods=["POST"])
+@require_auth(is_api=True)
+def case_brief_endpoint(cid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    if not has_permission(resolve_user_rbac(request.rastro_user, cfg), "write_case"):
+        return jsonify({"error": "RBAC forbidden"}), 403
+    body = request.get_json(silent=True) or {}
+    updated = soc_workflows.save_case_brief(ch_query, ch_insert, cid, body, actor=request.rastro_user)
+    if not updated:
+        return jsonify({"error": "Case not found"}), 404
+    append_audit("case_mgmt", request.rastro_user, "human", "update_case_brief", target=cid, policy_decision="ALLOW")
+    return jsonify({"ok": True, "workspace": soc_workflows.build_case_workspace(ch_query, cfg, cid)})
+
+
+@app.route("/rastro-api/cases/<cid>/ask", methods=["POST"])
+@require_auth(is_api=True)
+def case_ask_endpoint(cid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    body = request.get_json(silent=True) or {}
+    question = str(body.get("question") or "").strip()
+    if not question:
+        return jsonify({"ok": False, "error": "Question is required"}), 400
+    res = soc_workflows.ask_case_agent(
+        ch_query, ch_insert, cfg, cid, question,
+        call_llm_fn=call_llm_metered, actor=request.rastro_user,
+    )
+    if not res.get("ok"):
+        return jsonify(res), 404 if res.get("error") == "Case not found" else 400
+    append_audit("case_agent_ask", request.rastro_user, "lead_agent", "ask_follow_up", target=cid, policy_decision="ALLOW_TIER0_READ")
+    return jsonify(res)
+
+
+@app.route("/rastro-api/cases/<cid>/propose-hitl", methods=["POST"])
+@require_auth(is_api=True)
+def case_propose_hitl_endpoint(cid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    c = get_case(ch_query, cid)
+    if not c:
+        return jsonify({"error": "Case not found"}), 404
+    body = request.get_json(silent=True) or {}
+    a_type = str(body.get("action_type") or "block_ip").strip()
+    a_tier = int(body.get("action_tier") or 2)
+    target = str(body.get("target") or c.get("entity_ip") or "").strip()
+    if not target:
+        return jsonify({"error": "Target entity is required for HITL proposal"}), 400
+    tid = str(body.get("tenant_id") or c.get("tenant_id") or "rastro-hq").strip()
+    p_decision, p_reason = evaluate_policy_gate(
+        a_type, a_tier, target, cfg, tenant_id=tid,
+        actor_role=resolve_user_rbac(request.rastro_user, cfg)["role"],
+    )
+    now_dt = datetime.now(timezone.utc)
+    exp_dt = now_dt + timedelta(hours=12)
+    app_id = "apr-" + uuid.uuid4().hex[:10]
+    approval = {
+        "id": app_id,
+        "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "expires_at": exp_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "alert_id": cid,
+        "detection_id": cid,
+        "title": str(body.get("title") or f"{a_type} on {target} ({cid})"),
+        "src_ip": c.get("entity_ip") or target,
+        "dst_ip": target,
+        "action_tier": a_tier,
+        "action_type": a_type,
+        "target": target,
+        "proposed_params": json.dumps({"case_id": cid, "policy_decision": p_decision, "policy_reason": p_reason, "owner": body.get("owner") or "SOC Analyst"}),
+        "ai_verdict": str((c.get("brief") or {}).get("verdict") or "Under Investigation"),
+        "ai_confidence": int((c.get("brief") or {}).get("confidence_pct") or 75),
+        "ai_summary": str(body.get("summary") or c.get("summary") or f"Recommended {a_type} from Case {cid}"),
+        "cited_evidence": f"case_id={cid} entity={target} owner={request.rastro_user}",
+        "status": "PENDING",
+        "decided_by": "",
+        "decided_at": now_dt.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+        "decision_note": "",
+        "human_verdict": "",
+        "execution_result": "",
+    }
+    ch_insert("rastrosoc.approval_queue", [approval])
+    send_telegram_hitl_card(approval, cfg)
+    append_audit("harness_proposal", request.rastro_user, "case_workspace", a_type, target=target, policy_decision=p_decision, evidence_refs=cid, details={"approval_id": app_id})
+    return jsonify({"ok": True, "approval": approval})
+
+
+@app.route("/rastro-api/hunt/run", methods=["POST"])
+@require_auth(is_api=True)
+def hunt_run_endpoint():
+    _ensure_workflow_tables()
+    body = request.get_json(silent=True) or {}
+    htype = str(body.get("hunt_type") or "indicators").strip()
+    q = str(body.get("query") or "").strip()
+    tr = str(body.get("time_range") or "24h").strip()
+    res = soc_workflows.run_standard_hunt(ch_query, hunt_type=htype, query=q, time_range=tr)
+    append_audit("hunt_query", request.rastro_user, "human", f"hunt_{htype}", target=q or htype, policy_decision="ALLOW_TIER0_READ")
+    return jsonify(res)
+
+
+@app.route("/rastro-api/hunt/deep", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def hunt_deep_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    if request.method == "GET":
+        lim = min(60, max(5, int(request.args.get("limit") or 30)))
+        return jsonify({"ok": True, "hunts": soc_workflows.list_deep_hunts(ch_query, limit=lim)})
+    body = request.get_json(silent=True) or {}
+    req_txt = str(body.get("request") or "").strip()
+    if not req_txt:
+        return jsonify({"ok": False, "error": "Hunt hypothesis / request is required"}), 400
+    max_r = int(body.get("max_rounds") or 3)
+    budget = float(body.get("budget_usd") or 1.0)
+    tr = str(body.get("time_range") or "7d").strip()
+    res = soc_workflows.run_deep_hunt(
+        ch_query, ch_insert, cfg, req_txt,
+        max_rounds=max_r, budget_usd=budget, time_range=tr,
+        actor=request.rastro_user, call_llm_fn=call_llm_metered,
+    )
+    append_audit("deep_hunt", request.rastro_user, "deep_hunt_agent", "run_deep_hunt", target=(res or {}).get("hunt_id", ""), policy_decision="ALLOW_TIER0_READ")
+    return jsonify({"ok": True, "hunt": res})
+
+
+@app.route("/rastro-api/hunt/deep/<hid>")
+@require_auth(is_api=True)
+def hunt_deep_detail_endpoint(hid):
+    _ensure_workflow_tables()
+    h = soc_workflows.get_deep_hunt(ch_query, hid)
+    if not h:
+        return jsonify({"error": "Deep hunt not found"}), 404
+    return jsonify({"ok": True, "hunt": h})
+
+
+@app.route("/rastro-api/hunt/compare", methods=["POST"])
+@require_auth(is_api=True)
+def hunt_compare_endpoint():
+    _ensure_workflow_tables()
+    body = request.get_json(silent=True) or {}
+    scope = str(body.get("scope") or "").strip()
+    pa = int(body.get("period_a_hours") or 24)
+    pb = int(body.get("period_b_hours") or 24)
+    approach = str(body.get("approach") or "volume_and_entities").strip()
+    return jsonify(soc_workflows.run_metric_comparison(ch_query, scope=scope, period_a_hours=pa, period_b_hours=pb, approach=approach))
+
+
+@app.route("/rastro-api/posture/check", methods=["POST"])
+@require_auth(is_api=True)
+def posture_check_endpoint():
+    _ensure_workflow_tables()
+    body = request.get_json(silent=True) or {}
+    ctype = str(body.get("check_type") or "certificates").strip()
+    append_audit("posture_check", request.rastro_user, "human", f"posture_{ctype}", target=ctype, policy_decision="ALLOW_TIER0_READ")
+    return jsonify(soc_workflows.run_posture_check(ch_query, check_type=ctype))
+
+
+@app.route("/rastro-api/context-graph")
+@require_auth(is_api=True)
+def context_graph_endpoint():
+    _ensure_workflow_tables()
+    tr = str(request.args.get("time_range") or "7d").strip()
+    scope = str(request.args.get("scope") or "all").strip()
+    etype = str(request.args.get("entity_type") or "all").strip()
+    q = str(request.args.get("q") or "").strip()
+    return jsonify(soc_workflows.build_context_graph(ch_query, time_range=tr, scope=scope, entity_type=etype, q=q))
+
+
+@app.route("/rastro-api/context-graph/path", methods=["POST"])
+@require_auth(is_api=True)
+def context_graph_path_endpoint():
+    _ensure_workflow_tables()
+    body = request.get_json(silent=True) or {}
+    src_id = str(body.get("src_id") or "").strip()
+    dst_id = str(body.get("dst_id") or "").strip()
+    tr = str(body.get("time_range") or "7d").strip()
+    graph = soc_workflows.build_context_graph(ch_query, time_range=tr)
+    return jsonify(soc_workflows.find_context_path(graph, src_id, dst_id))
+
+
+@app.route("/rastro-api/reports/snapshots", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def report_snapshots_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    if request.method == "GET":
+        st = str(request.args.get("status") or "").strip()
+        q = str(request.args.get("q") or "").strip()
+        lim = min(100, max(10, int(request.args.get("limit") or 60)))
+        return jsonify({"ok": True, "reports": reporting_artifacts.list_report_snapshots(ch_query, status=st, q=q, limit=lim)})
+    body = request.get_json(silent=True) or {}
+    rtype = str(body.get("report_type") or "unified").strip()
+    cid = str(body.get("case_id") or "").strip()
+    days = max(1, min(90, int(body.get("days") or 7)))
+    tid = str(body.get("tenant_id") or "rastro-hq").strip()
+    try:
+        snap = reporting_artifacts.create_report_snapshot(
+            ch_query, ch_insert, cfg,
+            report_type=rtype, case_id=cid, days=days, tenant_id=tid,
+            actor=request.rastro_user, unified_collector_fn=_collect_unified_report,
+            case_ws_fn=soc_workflows.build_case_workspace,
+        )
+        append_audit("report_snapshot", request.rastro_user, "human", "generate_report_snapshot", target=snap["report_id"], policy_decision="ALLOW")
+        return jsonify({"ok": True, "report": snap})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.route("/rastro-api/reports/snapshots/<rid>")
+@require_auth(is_api=True)
+def report_snapshot_detail_endpoint(rid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    snap = reporting_artifacts.get_report_snapshot_verified(ch_query, cfg, rid, case_ws_fn=soc_workflows.build_case_workspace)
+    if not snap:
+        return jsonify({"error": "Report snapshot not found"}), 404
+    return jsonify({"ok": True, "report": snap})
+
+
+@app.route("/rastro-api/reports/snapshots/<rid>.html")
+@require_auth(is_api=False)
+def report_snapshot_html_endpoint(rid):
+    _ensure_workflow_tables()
+    cfg = load_config()
+    snap = reporting_artifacts.get_report_snapshot_verified(ch_query, cfg, rid, case_ws_fn=soc_workflows.build_case_workspace)
+    if not snap:
+        return Response("Report snapshot not found", status=404, mimetype="text/plain")
+    return Response(snap.get("html_content") or "", mimetype="text/html; charset=utf-8")
+
+
+@app.route("/rastro-api/slides", methods=["GET", "POST"])
+@require_auth(is_api=True)
+def slides_endpoint():
+    _ensure_workflow_tables()
+    cfg = load_config()
+    if request.method == "GET":
+        lim = min(60, max(10, int(request.args.get("limit") or 40)))
+        return jsonify({"ok": True, "decks": reporting_artifacts.list_slide_decks(ch_query, limit=lim)})
+    body = request.get_json(silent=True) or {}
+    cids = body.get("case_ids") or []
+    title = str(body.get("title") or "").strip()
+    audience = str(body.get("audience") or "Board & Executive Leadership").strip()
+    try:
+        deck = reporting_artifacts.generate_slide_deck(
+            ch_query, ch_insert, cfg, cids,
+            title=title, audience=audience, actor=request.rastro_user,
+            case_ws_fn=soc_workflows.build_case_workspace,
+        )
+        append_audit("slides_generate", request.rastro_user, "human", "generate_slide_deck", target=deck["deck_id"], policy_decision="ALLOW")
+        return jsonify({"ok": True, "deck": deck})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.route("/rastro-api/slides/<did>")
+@require_auth(is_api=True)
+def slide_deck_detail_endpoint(did):
+    _ensure_workflow_tables()
+    deck = reporting_artifacts.get_slide_deck(ch_query, did)
+    if not deck:
+        return jsonify({"error": "Slide deck not found"}), 404
+    return jsonify({"ok": True, "deck": deck})
+
+
+@app.route("/rastro-api/slides/<did>.pptx")
+@require_auth(is_api=False)
+def slide_deck_pptx_endpoint(did):
+    _ensure_workflow_tables()
+    deck = reporting_artifacts.get_slide_deck(ch_query, did)
+    if not deck:
+        return Response("Slide deck not found", status=404, mimetype="text/plain")
+    pptx_bytes = reporting_artifacts.export_slide_deck_pptx(deck)
+    append_audit("slides_export", request.rastro_user, "human", "export_pptx", target=did, policy_decision="ALLOW")
+    return Response(
+        pptx_bytes,
+        mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": f'attachment; filename="RastroSOC_{did}.pptx"'},
+    )
+
+
+@app.route("/rastro-api/replay")
+@require_auth(is_api=True)
+def replay_endpoint():
+    _ensure_workflow_tables()
+    cid = str(request.args.get("case_id") or "").strip()
+    lim = min(200, max(20, int(request.args.get("limit") or 120)))
+    return jsonify(soc_workflows.build_replay_timeline(ch_query, case_id=cid, limit=lim))
 
 
 if __name__ == "__main__":
