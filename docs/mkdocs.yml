@@ -4,6 +4,7 @@ site_url: https://10.100.31.111/rastro-docs/
 
 theme:
   name: material
+  custom_dir: overrides
   font: false
   logo: assets/rastro-mark.png
   favicon: assets/favicon.ico
@@ -37,7 +38,6 @@ extra_css:
   - stylesheets/rastro.css
 
 extra_javascript:
-  - javascripts/mermaid.min.js
   - javascripts/mermaid-init.js
 
 plugins:
